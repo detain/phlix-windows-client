@@ -520,9 +520,28 @@ The project uses GitHub Actions for continuous integration:
    - Create the GitHub Release with the NSIS + APPX installers, `SHA256SUMS.txt`, and — attached verbatim, never hand-written — electron-builder's own `latest.yml` updater feed plus the installer's `.blockmap` (differential downloads)
    - Publish them **UNSIGNED**: no Authenticode certificate is provisioned for this repo yet (signing in `build.yml` is an annotated inactive sketch; `docs/signing.md` carries the status and the future path). SmartScreen reporting "Unknown Publisher" on downloaded installers is therefore the expected reality — see *First run: "Windows protected your PC"* above
 
-> **Note:** The tag-triggered chain was repaired on 2026-10-29 (see CHANGELOG — the
-> release job had two deterministically-failing steps and had never executed, as no
-> `v*` tag exists yet). The first tag push is its end-to-end proving run.
+> **The versioned-release lane is unproven (tag census measured 2026-12-01).** The
+> tag-triggered chain was repaired on 2026-10-29 (see CHANGELOG — the release job had
+> two deterministically-failing steps and had never executed). It has still never
+> executed: `origin` carries exactly one tag — the rolling `latest` — and no `v*.*.*`
+> tag has ever been pushed. Every leg of the versioned path above is therefore
+> proven-on-paper only: the tag-gated `release` job run itself, the `version-check`
+> drift gate, the `latest.yml` feed attachment, and the app's update checks behaving
+> against a live stable release (today they 404 quietly, exactly as *Getting updates*
+> describes). The first real versioned publish will be that lane's debut end-to-end
+> run.
+>
+> **Rehearsal is an owner release-process decision, deliberately not taken from the
+> repo side.** The lane can be exercised without shipping anything anyone should
+> install: point a scratch `v*.*.*` tag at a throwaway commit whose `package.json`
+> carries the matching number (`version-check` fails a mismatched tag — itself one of
+> the legs rehearsal proves), let the tag chain run end to end, then immediately
+> withdraw the resulting release per *Bad release?* step 1 (pre-release flag). Real
+> clients stay inert throughout: `allowPrerelease`/`autoDownload` are both `false`
+> and `allowDowngrade` stays `false` (never set in this repo), so a scratch feed
+> entry at or below the installed version is never accepted. Whether to rehearse on
+> a scratch tag first, or to let the first real versioned release be the proving run,
+> is reserved to the owner; no scratch tag has been pushed and none is planned here.
 
 ### Bad release? Withdrawing and rolling back
 
