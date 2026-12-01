@@ -42,16 +42,23 @@ import { SafeStorageTokenStore } from './safeStorageTokenStore';
 /** Module-level cleanup references — cleared after each run to support re-boot. */
 let _cleanupBridge: (() => void) | null = null;
 let _cleanupDeeplink: (() => void) | null = null;
+// phlix-windows-040: the WIN-52 launch-theme reporter installs a MutationObserver;
+// its unsubscribe lives in this registry like its siblings, so re-boot flows
+// (gate-failure teardown -> Retry) dispose the prior observer instead of stacking.
+let _cleanupThemeReporter: (() => void) | null = null;
 
 /**
- * Runs all registered renderer teardown functions (bridge, deeplink listeners).
- * Safe to call multiple times; each cleanup is nullified after running.
+ * Runs all registered renderer teardown functions (bridge, deeplink listeners,
+ * launch-theme reporter). Safe to call multiple times; each cleanup is nullified
+ * after running.
  */
 function cleanupRenderer(): void {
   _cleanupBridge?.();
   _cleanupBridge = null;
   _cleanupDeeplink?.();
   _cleanupDeeplink = null;
+  _cleanupThemeReporter?.();
+  _cleanupThemeReporter = null;
 }
 
 /** True once ./overlay has been imported (its module-load mount ran for that boot). */
@@ -751,7 +758,9 @@ export async function boot(): Promise<void> {
 
   app.mount('#phlix-app');
   // WIN-52: mirror the active theme's --bg to main for next launch's window chrome.
-  startLaunchThemeReporter(window.electronAPI);
+  // phlix-windows-040: the returned unsubscribe is registered in the renderer
+  // lifecycle cleanup (dropping it stacked one MutationObserver per re-boot).
+  _cleanupThemeReporter = startLaunchThemeReporter(window.electronAPI);
 
   // M-WINDOWS-01: Vue owns the window now — retire the pre-JS boot splash.
   document.getElementById('boot-splash')?.remove();

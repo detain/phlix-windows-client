@@ -9,6 +9,12 @@ export function readThemeBackground(root: HTMLElement = document.documentElement
   return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) ? raw : null;
 }
 
+/**
+ * Starts the reporter and returns its unsubscribe handle: calling it
+ * disconnects the installed MutationObserver. The handle is part of the
+ * function's contract (phlix-windows-040) — callers MUST register it in a
+ * lifecycle teardown, or every (re-)boot stacks another live observer.
+ */
 export function startLaunchThemeReporter(
   bridge: { setLaunchBackground?: (color: string) => Promise<unknown> } | undefined,
   root: HTMLElement = document.documentElement
