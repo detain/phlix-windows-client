@@ -32,13 +32,30 @@ phlix://<host>/<value>
 > `src/renderer/i18n/windows-own/`; invites: open the link in the browser
 > where it arrived; with notifications off the refusal is only logged) and
 > never pushes the route (were it pushed, the router
-> would fall to the `/app/:pathMatch(.*)*` 404 view). They become live
-> user-facing targets with the v0.99.12 connection-seam rider. All app routes live under the `/app` history
+> would fall to the `/app/:pathMatch(.*)*` 404 view). They stay
+> refused on this client until hub mode becomes enterable in a shipped
+> build — see README *Hub Mode (not yet enterable)*. All app routes live
+> under the `/app` history
 > base; an unprefixed path would only match the 404 catch-all. The
 > parser ↔ route-record pin (built over the hub route set) lives in
 > `tests/unit/deepLinkRouteContract.test.ts`.
 
 > **Note:** The `'internal'` host is also accepted by the parser (for notification click-action routing) but is omitted from this table as it is an implementation detail, not a user-facing link type. It is not a bypass: an internal path is emitted only when it is exactly `/app` or `/app/`-rooted segment-exactly (`/appevil` is refused), and it runs through the same traversal, null-byte and length gates (≤1024 chars) as every other host — so every path the parser accepts resolves to at least the `/app/:pathMatch(.*)*` 404 view in every app mode, and the renderer is never handed a dead off-base path [M-WINDOWS-15].
+
+> **No producer today (finding phlix-windows-070):** Nothing in the estate mints
+> `phlix://` URLs today — a `grep` for `phlix://` over `phlix-server/src`,
+> `phlix-hub/src` and `phlix-ui/src` returns zero hits. Hub invites in
+> particular are **https hub links** (the hub builds the share URL from its
+> base URL: `InviteLinkHandler::normalizeUrl()` produces
+> `<hub-base-url>/invite/<token>`), meant to be opened in a browser; the hub
+> never hands out a `phlix://accept-invite/...` URL, and no server/hub
+> surface produces `phlix://media/...`, `phlix://play/...` or
+> `phlix://server/...` either. The grammar above is what the app *accepts*,
+> not what anything *emits*: links arrive only from outside the estate
+> (manually typed, external tooling, or a future producer). The hub-mode
+> arms in particular are refused with the honest notice described above on
+> every launch today, and the refusal telemetry (redacted log lines plus the
+> one-per-drain dialog) stays exactly as documented.
 
 ## Value Formats
 
