@@ -24,6 +24,19 @@ function isPiPSupported(): boolean {
 }
 
 /**
+ * `requestPictureInPicture()` rejects with DOMException subclasses. Only the
+ * not-supported class means "this content/runtime can never PiP" and justifies
+ * retiring the persisted opt-in; transient rejections (NotAllowedError: no
+ * user activation at this moment, window unfocused, autoplay-policy timing)
+ * must leave the preference intact so the next play retries (phlix-windows-051).
+ */
+function isPipNotSupportedError(err: unknown): boolean {
+  const name =
+    typeof err === 'object' && err !== null && 'name' in err ? (err as { name: unknown }).name : undefined;
+  return name === 'NotSupportedError';
+}
+
+/**
  * Cached video element reference — only re-resolved when the element itself changes.
  * Using a module-level cache avoids repeated querySelector calls on every state change.
  */
@@ -188,9 +201,19 @@ const PiPButton = defineComponent({
         if (!savedPref.value || !pipSupported.value || !playing) return;
         const video = getActiveVideo();
         if (video && !document.pictureInPictureElement) {
-          video.requestPictureInPicture().catch(() => {
-            // PiP rejected (e.g., not the active tab) — clear pref
-            clearAutoPiPPref();
+          video.requestPictureInPicture().catch((err: unknown) => {
+            if (isPipNotSupportedError(err)) {
+              // Permanent class: this media/runtime can never enter PiP, so
+              // the auto opt-in is theater — retire it (with a log trail).
+              log.warn('[PiPButton] Auto-PiP not supported — clearing preference:', err);
+              clearAutoPiPPref();
+              return;
+            }
+            // Transient class (e.g. NotAllowedError — unfocused window, no
+            // activation this moment): keep the user's persisted opt-in and
+            // retry on the next play; silently deleting what the user
+            // re-enabled through the dialogs was the defect (phlix-windows-051).
+            log.warn('[PiPButton] Auto-PiP rejected — keeping preference for next play:', err);
           });
         }
       }

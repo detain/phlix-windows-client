@@ -5,9 +5,21 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { mount, flushPromises } from '@vue/test-utils';
 import { reactive, nextTick } from 'vue';
+import log from 'electron-log';
 import PiPButton, { peekPiPVideoCache } from '@/components/PiPButton';
+
+// electron-log is module-mocked repo-style so the auto-PiP rejection paths can
+// pin their log trail (phlix-windows-051) without touching the real transport.
+vi.mock('electron-log', () => ({
+  default: {
+    initialize: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
+  }
+}));
 
 // Mock usePlayerStore — reactive so the component's watchers (auto-PiP on play,
 // per-item listener re-sync) observe state transitions the same way they do
@@ -358,5 +370,110 @@ describe('PiPButton listener capture + cache release (WIN-11)', () => {
       element: null,
       id: null
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// phlix-windows-051 (S-windows-18): the auto-PiP rejection used to treat
+// EVERY requestPictureInPicture throw as "unsupported" and clear the saved
+// opt-in. A transient NotAllowedError (window unfocused, no activation at
+// this moment) silently deleted a preference the user had re-enabled through
+// multiple dialogs. Law now: NotAllowedError keeps the persisted opt-in and
+// logs (the next play retries); only the NotSupportedError class retires it.
+// Both directions pinned below.
+// ---------------------------------------------------------------------------
+describe('PiPButton auto-PiP rejection classes (phlix-windows-051)', () => {
+  const STORAGE_KEY = 'phlix-pip-enabled';
+  let video: HTMLVideoElement;
+  let requestMock: ReturnType<typeof vi.fn>;
+  let querySpy: ReturnType<typeof vi.spyOn>;
+
+  function supportPiP(): void {
+    Object.defineProperty(document, 'pictureInPictureEnabled', {
+      value: true,
+      configurable: true
+    });
+    Object.defineProperty(document, 'pictureInPictureElement', {
+      value: null,
+      writable: true,
+      configurable: true
+    });
+  }
+
+  function makeRejectingVideo(error: Error): void {
+    video = document.createElement('video');
+    Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+    requestMock = vi.fn().mockRejectedValue(error);
+    (video as HTMLVideoElement & { requestPictureInPicture: () => Promise<never> }).requestPictureInPicture =
+      requestMock;
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockPlayer.playing = false;
+    mockPlayer.current = null;
+    vi.mocked(log.warn).mockClear();
+  });
+
+  afterEach(() => {
+    querySpy?.mockRestore();
+  });
+
+  it('NotAllowedError keeps the persisted opt-in, logs, and the next play retries', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    makeRejectingVideo(new DOMException('window not focused', 'NotAllowedError'));
+
+    const wrapper = mount(PiPButton, { global: { stubs: { teleport: true } } });
+    mockPlayer.playing = true;
+    await flushPromises();
+
+    expect(requestMock, 'opt-in saved + playing: the auto-PiP attempt fires').toHaveBeenCalledTimes(1);
+    expect(
+      log.warn,
+      'the transient rejection must leave a log trail'
+    ).toHaveBeenCalledWith(expect.stringContaining('[PiPButton] Auto-PiP rejected'), expect.anything());
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'a transient NotAllowedError must NOT wipe the user-persisted opt-in'
+    ).toBe('true');
+
+    // The opt-in survived, so the next play must try again (the retry law).
+    mockPlayer.playing = false;
+    await nextTick();
+    mockPlayer.playing = true;
+    await flushPromises();
+
+    expect(requestMock, 'kept preference: the following play retries auto-PiP').toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
+
+    wrapper.unmount();
+  });
+
+  it('NotSupportedError clears the persisted opt-in and the preference stops retrying', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    makeRejectingVideo(new DOMException('protected media', 'NotSupportedError'));
+
+    const wrapper = mount(PiPButton, { global: { stubs: { teleport: true } } });
+    mockPlayer.playing = true;
+    await flushPromises();
+
+    expect(requestMock, 'opt-in saved + playing: the auto-PiP attempt fires').toHaveBeenCalledTimes(1);
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'the not-supported class is permanent — the opt-in is retired with it'
+    ).toBeNull();
+
+    // Retired, so a later play must NOT keep hammering an impossible attempt.
+    mockPlayer.playing = false;
+    await nextTick();
+    mockPlayer.playing = true;
+    await flushPromises();
+
+    expect(requestMock, 'cleared preference: no further auto-PiP attempts').toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
   });
 });
