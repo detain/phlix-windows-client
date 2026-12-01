@@ -46,7 +46,7 @@ phlix://<host>/<value>
 > `phlix://` URLs today — a `grep` for `phlix://` over `phlix-server/src`,
 > `phlix-hub/src` and `phlix-ui/src` returns zero hits. Hub invites in
 > particular are **https hub links** (the hub builds the share URL from its
-> base URL: `InviteLinkHandler::normalizeUrl()` produces
+> base URL: `InviteLinkHandler::createInviteLink()` produces
 > `<hub-base-url>/invite/<token>`), meant to be opened in a browser; the hub
 > never hands out a `phlix://accept-invite/...` URL, and no server/hub
 > surface produces `phlix://media/...`, `phlix://play/...` or
