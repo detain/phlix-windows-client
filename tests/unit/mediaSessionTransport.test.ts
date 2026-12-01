@@ -36,6 +36,25 @@ describe('stop clears the SMTC transport (M-WINDOWS-22)', () => {
     expect(() => clearMediaSessionTransport()).not.toThrow();
   });
 
+  it('still clears positionState when the playbackState setter throws (phlix-windows-049)', () => {
+    // The spec allows InvalidStateError on setting playbackState='none' in
+    // some session states. One swallowing try around BOTH clears let that
+    // throw skip the position reset, leaving a stale positionState behind the
+    // idle session card; each surface must fail independently.
+    const setPositionState = vi.fn();
+    const ms: { setPositionState: ReturnType<typeof vi.fn> } = { setPositionState };
+    Object.defineProperty(ms, 'playbackState', {
+      configurable: true,
+      set() {
+        throw new Error('InvalidStateError: cannot set playbackState');
+      },
+    });
+    Object.defineProperty(globalThis.navigator, 'mediaSession', { configurable: true, value: ms });
+    expect(() => clearMediaSessionTransport()).not.toThrow();
+    expect(setPositionState).toHaveBeenCalledTimes(1);
+    expect(setPositionState).toHaveBeenCalledWith();
+  });
+
   it('the bridge calls the clear in its no-media arm (wiring pin)', () => {
     const bridge = readFileSync(resolve(root, 'src/renderer/electronBridge.ts'), 'utf-8');
     expect(bridge).toMatch(/import \{[^}]*clearMediaSessionTransport[^}]*\} from '\.\/mediaSession'/);

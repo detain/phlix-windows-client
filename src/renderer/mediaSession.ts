@@ -29,18 +29,27 @@
  * own gap to fill: the bridge calls this from its no-media arm (the same
  * tick that zeroes the taskbar progress bar). positionState is cleared by
  * the no-argument call per spec; older surfaces without the API no-op.
+ * phlix-windows-049: the two clears run in INDEPENDENT try blocks. The spec
+ * allows the playbackState setter to reject (InvalidStateError) in some
+ * session states; one shared swallow let that throw skip the position reset
+ * and leave a stale positionState behind the idle session card.
  */
 export function clearMediaSessionTransport(): void {
   if (typeof navigator === 'undefined' || !navigator.mediaSession) {
     return;
   }
+  const ms = navigator.mediaSession as MediaSession & {
+    setPositionState?: (state?: MediaPositionState) => void;
+  };
   try {
-    const ms = navigator.mediaSession as MediaSession & {
-      setPositionState?: (state?: MediaPositionState) => void;
-    };
     ms.playbackState = 'none';
+  } catch {
+    // SMTC state surface unavailable (old Electron, exotic embedder) — the
+    // position clear below still runs.
+  }
+  try {
     ms.setPositionState?.();
   } catch {
-    // SMTC surface unavailable (old Electron, exotic embedder) — nothing to clear.
+    // SMTC position surface unavailable — nothing further to clear.
   }
 }
