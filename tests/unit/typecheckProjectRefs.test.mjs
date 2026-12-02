@@ -19,10 +19,24 @@
  *     in step order (the tests project resolves the same outputs);
  *  3. the pre-existing trio of type steps keeps its exact names — the cure
  *     inserts a step, it never renames the checks.
+ *
+ * S-windows-38 addendum (finding phlix-windows-058): the SAME emitted .d.ts
+ * that the laws above depend on were being copied into the packaged asar by
+ * the `dist/**` entry of build.files — type-build artifacts are not runtime
+ * code and have no business shipping to users. The asar gate therefore lives
+ * in package.json (a negated, dist-scoped exclusion of the emitted type
+ * declarations), NEVER in tsconfig.main.json: silencing or
+ * redirecting declaration emit (declaration:false or a declarationDir
+ * outside dist/) would starve the project-reference resolution this file's
+ * header documents and re-open the deferred-9 TS6305 red. Pin law: .d.ts stay
+ * emitted into dist (build side) and stay out of the asar (package side).
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+
+const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8'));
+const mainTsconfig = JSON.parse(readFileSync(resolve(__dirname, '../../tsconfig.main.json'), 'utf-8'));
 
 const wf = (name) =>
   readFileSync(resolve(__dirname, '../../.github/workflows', name), 'utf-8');
@@ -61,4 +75,25 @@ describe('Type Check jobs build the composite main project before the renderer p
       }
     });
   }
+});
+
+describe('S-windows-38 — emitted .d.ts ship to disk for the refs but stay out of the asar', () => {
+  it('main project still emits declarations into dist/ (ref-resolution face unchanged)', () => {
+    // composite forces declaration:true; with no declarationDir the .d.ts land
+    // beside the .js under outDir — exactly what the project-reference passes
+    // above resolve. This half of the law must NEVER be "fixed" via tsconfig.
+    expect(mainTsconfig.compilerOptions.composite).toBe(true);
+    expect(mainTsconfig.compilerOptions.declarationDir, 'declarationDir would relocate the .d.ts the refs resolve').toBeUndefined();
+    expect(mainTsconfig.compilerOptions.outDir).toBe('dist');
+  });
+
+  it('build.files packs dist/ yet carries the dist-scoped .d.ts exclusion', () => {
+    expect(pkg.build.files).toContain('dist/**');
+    expect(pkg.build.files, 'asar must not ship type-build artifacts (phlix-windows-058)').toContain('!dist/**/*.d.ts');
+  });
+
+  it('every negated files entry is the scoped dist exclusion — no unscoped !**/*.d.ts collateral', () => {
+    const negated = pkg.build.files.filter((p) => p.startsWith('!'));
+    expect(negated).toEqual(['!dist/**/*.d.ts']);
+  });
 });

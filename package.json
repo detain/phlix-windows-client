@@ -64,6 +64,7 @@
     },
     "files": [
       "dist/**",
+      "!dist/**/*.d.ts",
       "build/**",
       "package.json"
     ],
