@@ -527,12 +527,12 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
 
   it('Space inside the player route actuates EXACTLY ONE handler (both layers installed)', () => {
     // Faithful replica of the vendored engine's installed arms for the keys
-    // the relay mirrors (dist/shortcuts-BqUhFpRJ.js b()'s arms switch :295-331 —
-    // Space→playPause :296, ArrowLeft/Right→seekBy(∓5) :299-300), attached at
-    // document level exactly like the real installer `x()`/`i()` (:333-341;
-    // re-measured at the .27 install 2026-11-11 — the chunk re-hashed from
-    // shortcuts-Ck2yBFUB.js at the .26 bump and md5-ident across the .26→.27
-    // bump, the arms are byte-equivalent).
+    // the relay mirrors (the @phlix/ui shortcuts module's dispatch arms —
+    // Space → playPause, ArrowLeft/Right → seekBy(∓5) — cited by symbol:
+    // re-measured at the installed v1.0.3 chunk 2026-12-01; the arms are
+    // byte-equivalent from the first anchors through the current install,
+    // and the chunk file names rotate per release, so they are never
+    // citable coordinates).
     const engine = { playPause: vi.fn(), seekBy: vi.fn() };
     const engineKeydown = (ev: Event) => {
       const e = ev as KeyboardEvent;
@@ -680,10 +680,12 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
  * vendored engine's route, but it was hijacking every chord of its three
  * keys — Ctrl/Cmd+Arrow (word navigation), Alt+Arrow (browser history) and
  * Ctrl/Cmd+Space all became transport actions because `e.code` is modifier-
- * agnostic. The vendored installer `b()` refuses exactly the ctrl/meta/alt
- * set (@phlix/ui v0.99.27 dist/shortcuts-BqUhFpRJ.js:335 inside the installer's `i()`;
- * historically anchored at v0.99.10's shortcuts-Ck2yBFUB.js:318 — the chunk re-hashed at
- * the .26 bump, same refusal); off-route the
+ * agnostic. The vendored installer refuses exactly the ctrl/meta/alt
+ * set (the @phlix/ui shortcuts module's installer gate — cited by symbol:
+ * re-measured at the installed v1.0.3 chunk 2026-12-01 as `e.ctrlKey ||
+ * e.metaKey || e.altKey || <text-target guard>`; the same refusal the law
+ * was first pinned against at the v0.99.10 and v0.99.27 era chunks, both
+ * since re-hashed); off-route the
  * relay now mirrors that gate precisely — Shift stays ungated, and bare-key
  * relay is untouched (the original suite above pins both).
  */
@@ -753,8 +755,8 @@ describe('installFocusGuard modifier gate — engine parity (R-WINDOWS-11)', () 
  * arm on the IN-APP playback path. The normal path never fires any
  * `media-*` IPC event — the vendored @phlix/ui player drives the reactive
  * pinia store directly (its transport actions ARE the store's own
- * play/pause/updateProgress in
- * node_modules/@phlix/ui/dist/usePlayerStore-D8A_gb_c.js). Every test here
+ * play/pause/updateProgress — the @phlix/ui `usePlayerStore` setup store,
+ * cited by symbol: the dist chunk hash rotates per release). Every test here
  * therefore mutates ONLY a reactive fake store and never calls `api.fire`:
  * red on the parent commit because no watcher existed — the three surface
  * senders received zero calls for the entire in-app session.

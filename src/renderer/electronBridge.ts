@@ -16,7 +16,9 @@ import { clearMediaSessionTransport } from './mediaSession';
 //
 // M-WINDOWS-14 note: the optional `title`/`artist`/`album`/`artwork` fields
 // this interface once declared do NOT exist on the real store
-// (node_modules/@phlix/ui/dist/usePlayerStore-D8A_gb_c.js setup-store return) —
+// (the @phlix/ui `usePlayerStore` setup store's returned object — cited by
+// symbol: the dist chunk file name carries a build hash that rotates per
+// release, so it is never a citable coordinate) —
 // they were the type-level fiction that let the old updateMeta helper
 // fabricate a `{ title: 'Phlix' }` SMTC stub. The store itself feeds rich
 // metadata via `setCurrent`; removed, and no code path may re-read
@@ -101,7 +103,7 @@ interface OsSurfaceSenders {
  *
  * The seam: all three playback drivers — the vendored `@phlix/ui` player
  * engine (in-app clicks; its play/pause ARE the store's own actions,
- * `usePlayerStore-D8A_gb_c.js` `U()`/`W()`), the tray/menu/SMTC IPC handlers
+ * `usePlayerStore`'s `play()`/`pause()`), the tray/menu/SMTC IPC handlers
  * below, and the global keydown relay — mutate the SAME pinia store. Its
  * `playing` / `position` / `duration` / `current` fields are refs, so a
  * `watch` sees every transition from every path. The store is the single
@@ -127,7 +129,7 @@ interface OsSurfaceSenders {
  *
  * SMTC metadata / playbackState / positionState are deliberately NOT mirrored:
  * the vendored store already feeds them itself on every transition (the very
- * `U()`/`W()`/`setCurrent` actions), for both paths. ONE exception holds the
+ * `play()`/`pause()`/`setCurrent` actions), for both paths. ONE exception holds the
  * other side (M-WINDOWS-22): the store's feed has no STOP arm — it never
  * clears the transport back to 'none' — so the no-media mirror below calls
  * `clearMediaSessionTransport()` for exactly that gap.
@@ -192,8 +194,8 @@ const PLAYER_ROUTE_PREFIX = '/app/player/';
 /**
  * Returns true when the given element is a text-entry control that should
  * consume keydown events without relaying them to the media-bridge. Mirrors
- * the vendored engine's text guard (`v()`, @phlix/ui v0.99.10
- * dist/shortcuts-Ck2yBFUB.js:269-276): INPUT/TEXTAREA/SELECT, contentEditable,
+ * the vendored engine's text guard (the @phlix/ui shortcuts module's
+ * text-target check): INPUT/TEXTAREA/SELECT, contentEditable,
  * and ARIA textbox/searchbox roles all keep their own arrow/space typing.
  */
 function isTextInput(el: Element | null): boolean {
@@ -211,7 +213,8 @@ function isTextInput(el: Element | null): boolean {
 /**
  * Returns true when Space on the focused element must keep its NATIVE
  * activation behavior instead of becoming a transport toggle. Mirrors the
- * vendored engine's button guard (`_()`, dist/shortcuts-Ck2yBFUB.js:263-267:
+ * vendored engine's button guard (the @phlix/ui shortcuts module's
+ * button-target check:
  * `button`, `a`, or `role="button"` skip the Space arm) — without it, a
  * focused "Login"/"Connect" button would be preventDefault()-ed into playing
  * media instead of activating. Applied to Space only, exactly like the engine.
@@ -232,10 +235,11 @@ function isButtonActivation(el: Element | null): boolean {
  *
  * Trust boundary (M-WINDOWS-13): the vendored @phlix/ui bundle owns these keys
  * on its own player page. Its engine installs a second document-level keydown
- * listener while PlayerPage is mounted (v0.99.10 dist/PlayerPage-BAxWiTto.js
- * :2740-2767 → installer `b()`, dist/shortcuts-Ck2yBFUB.js:316-324; dispatch
- * `y()` :277-311 — Space → playPause :279, ArrowLeft/Right → seekBy(∓5)
- * :282-283). Both listeners fire on the same event (document-level bubble
+ * listener while PlayerPage is mounted — the @phlix/ui shortcuts module's
+ * installer attaches it there (armed from the PlayerPage mount path;
+ * dispatch: Space → playPause, ArrowLeft/Right → seekBy(∓5) — cited by
+ * symbol; re-measured at the installed v1.0.3 chunks 2026-12-01). Both
+ * listeners fire on the same event (document-level bubble
  * listeners cannot see each other), so inside the player route one physical
  * keypress would actuate both: Space toggles play→pause→play (stuttered
  * no-op) and Arrows seek a net ∓15s (relay ∓10 + engine ∓5) against a help
@@ -263,10 +267,11 @@ export function installFocusGuard(player: BridgePlayer): () => void {
     // dev/browser contexts reshape freely.)
     if (location.pathname.startsWith(PLAYER_ROUTE_PREFIX)) return;
 
-    // Engine parity (R-WINDOWS-11): the vendored installer `b()` ignores every
-    // chord carrying a ctrl/meta/alt modifier (@phlix/ui v0.99.10
-    // dist/shortcuts-Ck2yBFUB.js:318 — `e.ctrlKey || e.metaKey || e.altKey ||
-    // v(e.target)`), so inside the player those chords are already free.
+    // Engine parity (R-WINDOWS-11): the vendored installer refuses chords
+    // carrying a ctrl/meta/alt modifier — cited by symbol: its keydown gate
+    // checks `e.ctrlKey || e.metaKey || e.altKey || <text-target guard>`;
+    // re-measured at the installed v1.0.3 chunk 2026-12-01 — so inside the
+    // player those chords are already free.
     // Off-route the relay was the sole interceptor and hijacked them:
     // Ctrl/Cmd+Arrow (word navigation), Alt+Arrow (history back/forward) and
     // Ctrl/Cmd+Space all became transport actions. The relay now refuses the
