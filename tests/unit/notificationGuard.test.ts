@@ -129,10 +129,19 @@ describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', (
   });
 
   it('every autoUpdater arm routes through notifyUser, unthrottled but pref-gated', () => {
+    // S-windows-03 (phlix-windows-011) rotation: the update-downloaded arm's
+    // body moved into the exported handleUpdateDownloaded (declared ABOVE the
+    // arms, delegated at registration). The slice now starts at that
+    // definition so the pipeline law keeps its teeth — stripping notifyUser
+    // (or throttle:false) from the extracted handler reddens this pin exactly
+    // as it did when the call sat inline.
     const updaterArms = mainSource.slice(
-      mainSource.indexOf("autoUpdater.on('update-available'"),
+      mainSource.indexOf('export function handleUpdateDownloaded'),
       mainSource.indexOf("autoUpdater.on('error'")
     );
+    // Registration must delegate — an inlined bypass of the named handler
+    // would escape the audit surface this slice covers.
+    expect(updaterArms).toMatch(/autoUpdater\.on\('update-downloaded', handleUpdateDownloaded\)/);
     // MW-112 rotation: the two USER-INITIATED reply arms (available-manual,
     // not-available) now answer through answerManualCheck, whose first act is
     // always notifyUser (its dialog is the pref-off fallback, not a second

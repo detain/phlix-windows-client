@@ -199,6 +199,19 @@ installer from the [releases page](https://github.com/detain/phlix-windows-clien
 and installing over the old one. Release notes for versioned releases appear on that same
 page; the rolling build’s notes name the `master` commit it was built from.
 
+**What the flow looks like once a stable feed exists** (measured against `src/main/index.ts`):
+nothing is downloaded until the user accepts the *Update available* prompt — a toast when
+notifications are on, a dialog with *Download*/*Later* when they are off (`autoDownload` is
+`false`). After a download completes, the install is offered on **two independent surfaces**:
+the *Update ready* toast click, and a Help → *Restart to install Phlix <version>* menu row
+that materialises for as long as a downloaded update is staged — the menu row exists
+regardless of the `notificationsEnabled` pref, so opting out of notifications never strands
+a staged update. An explicit install runs electron-updater's `quitAndInstall(false, false)`,
+which under this app's assisted NSIS installer (`oneClick: false`) opens the installer
+wizard — it is **not** a silent swap. Quitting the app first also applies a staged update:
+`autoInstallOnAppQuit` is deliberately never set, and the library default (true) means the
+update installs on quit.
+
 **If an update ever breaks things.** Versioned releases are permanent and the update
 feed points at exactly one version at a time; if a published build turns out to be
 bad, the maintainers withdraw it (see *Bad release? Withdrawing and rolling back*
@@ -310,7 +323,7 @@ as the product name **Phlix**, while a from-source run uses the package name
 | Setting (electron-store key) | Default | Description |
 |---------|---------|-------------|
 | `minimizeToTray` | `true` | Closing the window hides it to the tray instead of quitting. To bring it back: click or double-click the tray icon, use the tray menu's **Show Phlix** entry, or launch the app again — the single-instance lock routes the launch to the running window and restores it |
-| `notificationsEnabled` | `true` | Gates the *spontaneous* desktop notifications the app raises (update toasts included). A **manual** check always answers: with notifications on, the reply is a toast; with them off, the reply is a modal dialog — user-initiated commands never go silent. Toggle from the **View** menu or the tray menu (the two checkboxes stay in sync); a flip takes effect immediately |
+| `notificationsEnabled` | `true` | Gates the *spontaneous* desktop notifications the app raises (update toasts included). A **manual** check always answers: with notifications on, the reply is a toast; with them off, the reply is a modal dialog — user-initiated commands never go silent. An update that finished downloading ALSO always surfaces its install affordance in the Help menu (*Restart to install …*), so opting out of notifications never strands a staged update. Toggle from the **View** menu or the tray menu (the two checkboxes stay in sync); a flip takes effect immediately |
 | `serverUrl` | (none) | Persisted direct media server URL (`app:get/set-server-url`) |
 | `deviceId` | Auto-generated | Stable per-install device id `windows-<uuid>` (`app:get-device-id`) |
 
@@ -568,9 +581,14 @@ If a versioned release turns out to be broken, the goal is to stop the updater f
 from pointing at it **before** more clients download it, and to plan manual recovery
 for clients that already installed it. The feed is the `latest.yml` asset attached to
 the most recent **non-prerelease** GitHub release: `autoUpdater.allowPrerelease` and
-`autoDownload` are both `false` (`src/main/index.ts`), so nothing is ever
-force-installed — a download starts only when the user clicks *Install update*, and
-`quitAndInstall` runs only on their explicit *Restart* click.
+`autoDownload` are both `false` (`src/main/index.ts`), so the feed never even downloads
+without the user accepting the *Update available* prompt. But an accepted update does
+install: `autoInstallOnAppQuit` is deliberately never set — the library default (true)
+means quitting the app installs a staged update — and the explicit install (toast click
+or Help → *Restart to install Phlix …*) calls `quitAndInstall(false, false)`, which under
+the `oneClick: false` assisted NSIS build runs the visible installer wizard, not a silent
+swap. (S-windows-03 truth pass: an unaccepted download never installs behind the user's
+back; once accepted, quit-time application is the shipped behaviour.)
 
 1. **Withdraw the release from the feed.** Edit the bad release on GitHub and check
    *pre-release*. The updater skips pre-releases, so the feed rolls back to the
@@ -599,6 +617,16 @@ force-installed — a download starts only when the user clicks *Install update*
 
 The note above applies here too: none of this has executed end-to-end yet, and the
 first real bad release is the rehearsal for this section.
+
+### Could not verify (owner Windows box)
+
+S-windows-03 was executed on Linux. Unit pins cover the logic: the install row's
+materialisation in the rebuilt Help menu (with notifications on **and** off), its click
+wiring to `quitAndInstall(false, false)`, the state gating (row absent when nothing is
+staged), the renderer `update:downloaded` announcement, and the opt-out silence law. What
+could **not** be exercised here is the interactive UX on real Windows: the visible NSIS
+assisted installer wizard the explicit install opens, and native toast rendering and
+click-through. Both need an owner interactive Windows box to verify end-to-end.
 
 ### Windows installer
 

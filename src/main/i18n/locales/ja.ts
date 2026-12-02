@@ -42,6 +42,7 @@ export const ja = {
     help: 'ヘルプ',
     about: 'Phlix について',
     checkForUpdates: '更新を確認',
+    installUpdate: 'Phlix {version} をインストールして再起動',
     notifications: '通知',
     keyboardShortcutsHint: 'ショートカット: Space・←・→ (プレイヤー以外で有効)'
   },

@@ -128,7 +128,7 @@ vi.mock('electron', () => ({
 }));
 
 import '../../src/main/index';
-import { ipcMain, BrowserWindow, dialog } from 'electron';
+import { ipcMain, BrowserWindow, Menu, dialog } from 'electron';
 
 // MW-112: the electron mock replaces this with vi.fn(); vi.mocked gives the test
 // sites their mock-handle types (tsconfig.test lib predates the overload types).
@@ -300,5 +300,51 @@ describe('MW-112: manual-check replies answer even when the toast refuses', () =
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0].options.title).toBe("You're on the latest version");
     expect(showMessageBoxMock).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-03 (phlix-windows-011): the headline cure. The M-WINDOWS-40 opt-
+// out silence above is correct for UNSOLICITED toasts — but the old arm made
+// the toast click the ONLY quitAndInstall path, so opting out of
+// notifications stranded a fully-downloaded update with no way to install it
+// from a prompt. The fix keeps the silence AND rebuilds the application menu
+// before the (refused) toast attempt, so the Help menu carries a
+// 'Restart to install Phlix <version>' row regardless of the pref.
+// Red on the parent: the arm never rebuilds menus after clear, so the last
+// recorded template holds no install row.
+// ---------------------------------------------------------------------------
+type MenuItemLikeS03 = {
+  label?: string;
+  submenu?: MenuItemLikeS03[];
+  click?: (...args: unknown[]) => void;
+};
+
+describe('S-windows-03: install affordance survives notification opt-out', () => {
+  it('with notifications off, the downloaded arm stays silent but surfaces an install row in the rebuilt menu', () => {
+    prefs.notificationsEnabled = false;
+    recorded.length = 0;
+    (Menu.buildFromTemplate as unknown as ReturnType<typeof vi.fn>).mockClear();
+    mockAutoUpdater.quitAndInstall.mockClear();
+
+    handlers['update-downloaded']({ version: '9.9.9', releaseDate: '2026-01-01' });
+
+    // Opt-out silence law (M-WINDOWS-40) — menu rebuild is NOT a toast.
+    expect(toasts()).toHaveLength(0);
+
+    // The rebuild happened: a template recorded AFTER the arm carries the
+    // install row in the Help submenu.
+    const templates = (Menu.buildFromTemplate as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .map((c: unknown[]) => c[0])
+      .filter(Array.isArray) as MenuItemLikeS03[][];
+    const withRow = templates
+      .reverse()
+      .find((t) => t.some((item) => item.label === 'Help' && item.submenu?.some((s) => s.label === 'Restart to install Phlix 9.9.9')));
+    const help = withRow?.find((item) => item.label === 'Help');
+    const row = help?.submenu?.find((item) => item.label === 'Restart to install Phlix 9.9.9');
+    if (!row?.click) throw new Error('no Help-menu install row after downloaded arm with notifications off');
+    row.click();
+    // Shared install path with the toast click: NON-silent, assisted wizard.
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
   });
 });

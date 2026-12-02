@@ -44,6 +44,7 @@ export const pt_BR = {
     help: 'Ajuda',
     about: 'Sobre o Phlix',
     checkForUpdates: 'Verificar atualizações',
+    installUpdate: 'Reiniciar para instalar o Phlix {version}',
     notifications: 'Notificações',
     keyboardShortcutsHint: 'Atalhos: Espaço, ←, → (fora do player)'
   },

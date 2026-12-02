@@ -1019,6 +1019,56 @@ function ensurePowerBlocker(start: boolean): void {
   }
 }
 
+/**
+ * S-windows-03 (phlix-windows-011): the single install path for a staged
+ * update. Shared by the downloaded toast's click and the Help-menu row so
+ * both surfaces mean the same command. `isQuitting` first (the before-quit
+ * law then lets the exit through instead of hiding to tray); the two false
+ * flags mean NON-silent — under the NSIS `oneClick: false` config this
+ * opens the assisted installer wizard, it is not a silent swap.
+ */
+function installDownloadedUpdate(): void {
+  isQuitting = true;
+  autoUpdater.quitAndInstall(false, false);
+}
+
+/**
+ * S-windows-03 (phlix-windows-011): the update-downloaded arm, extracted as
+ * the single named handler (exported so S-windows-28's wiring work can
+ * delegate rather than re-extract). Two changes beyond shape:
+ *
+ * 1. The install affordance no longer rides the toast. The old arm routed
+ *    its ONLY quitAndInstall through `notifyUser`'s onClick and ignored the
+ *    boolean return — with notifications off or unsupported the click never
+ *    existed, so a user who opted out had NO way to install a staged
+ *    update. `createMenu()` now runs BEFORE the toast attempt: the Help
+ *    menu carries an install row for as long as the status is 'downloaded',
+ *    independent of toast delivery (a menu rebuild is not a notification —
+ *    the opt-out silence law stays honored; the tray keeps no install row,
+ *    so only the application menu is rebuilt).
+ * 2. The renderer 'update:downloaded' message is kept verbatim (S-windows-04
+ *    builds the in-app surface on top of it).
+ */
+export function handleUpdateDownloaded(info: { version: string }): void {
+  updateState.status = 'downloaded';
+  updateState.version = info.version;
+  log.info(`[updater] Update downloaded: ${info.version}`);
+
+  // W4.9: Notify renderer — do NOT auto-restart silently
+  mainWindow?.webContents.send('update:downloaded', { version: info.version });
+
+  // phlix-windows-011: materialise the menu affordance BEFORE the toast is
+  // even attempted, so it exists when notifyUser below declines.
+  createMenu();
+
+  // W4.7/M-WINDOWS-40: pref-gated install prompt — user chooses when to
+  // restart; the click wiring shares the menu row's install path.
+  notifyUser(t('updater.readyTitle'), t('updater.readyBody', { version: info.version }), {
+    throttle: false,
+    onClick: installDownloadedUpdate
+  });
+}
+
 // W4.9: Auto-updater — user-controlled update with notification on ready
 function setupAutoUpdater(): void {
   autoUpdater.logger = log;
@@ -1106,24 +1156,10 @@ function setupAutoUpdater(): void {
     mainWindow?.webContents.send('update:progress', { percent: progress.percent });
   });
 
-  autoUpdater.on('update-downloaded', (info) => {
-    updateState.status = 'downloaded';
-    updateState.version = info.version;
-    log.info(`[updater] Update downloaded: ${info.version}`);
-
-    // W4.9: Notify renderer — do NOT auto-restart silently
-    mainWindow?.webContents.send('update:downloaded', { version: info.version });
-
-    // W4.7/M-WINDOWS-40: pref-gated install prompt — user chooses when to
-    // restart; the click wiring rides through notifyUser's onClick option.
-    notifyUser(t('updater.readyTitle'), t('updater.readyBody', { version: info.version }), {
-      throttle: false,
-      onClick: () => {
-        isQuitting = true;
-        autoUpdater.quitAndInstall(false, false);
-      }
-    });
-  });
+  // S-windows-03 (phlix-windows-011): thin registration — the arm body now
+  // lives in the exported handleUpdateDownloaded above (menu affordance
+  // independent of toast delivery + delegation point for S-windows-28).
+  autoUpdater.on('update-downloaded', handleUpdateDownloaded);
 
   autoUpdater.on('error', (err) => {
     // M-WINDOWS-12: an error terminates the in-flight check; consume any
@@ -1518,6 +1554,16 @@ export function buildAppMenuTemplate(): Electron.MenuItemConstructorOptions[] {
       submenu: [
         { label: t('menu.about'), click: () => showAbout() },
         { type: 'separator' },
+        // S-windows-03 (phlix-windows-011): install affordance independent of
+        // toast delivery — materialised by handleUpdateDownloaded's menu
+        // rebuild whenever a staged update is waiting. Opting out of
+        // notifications must never strand a downloaded update un-installable.
+        ...(updateState.status === 'downloaded'
+          ? ([{
+              label: t('menu.installUpdate', { version: updateState.version ?? '' }),
+              click: () => installDownloadedUpdate()
+            }] satisfies Electron.MenuItemConstructorOptions[])
+          : []),
         { label: t('menu.checkForUpdates'), click: () => {
           if (updateState.status === 'downloading' || updateState.status === 'checking') return;
           // M-WINDOWS-12: remember the user asked — the check's terminal

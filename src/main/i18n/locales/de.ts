@@ -42,6 +42,7 @@ export const de = {
     help: 'Hilfe',
     about: 'Über Phlix',
     checkForUpdates: 'Nach Updates suchen',
+    installUpdate: 'Neu starten, um Phlix {version} zu installieren',
     notifications: 'Benachrichtigungen',
     keyboardShortcutsHint: 'Tastenkürzel: Leertaste, ←, → (außerhalb des Players)'
   },

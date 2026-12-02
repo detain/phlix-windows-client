@@ -42,6 +42,7 @@ export const fr = {
     help: 'Aide',
     about: 'À propos de Phlix',
     checkForUpdates: 'Rechercher des mises à jour',
+    installUpdate: 'Redémarrer pour installer Phlix {version}',
     notifications: 'Notifications',
     keyboardShortcutsHint: 'Raccourcis : Espace, ←, → (hors du lecteur)'
   },

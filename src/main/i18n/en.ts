@@ -37,6 +37,7 @@ export const en = {
     help: 'Help',
     about: 'About Phlix',
     checkForUpdates: 'Check for updates',
+    installUpdate: 'Restart to install Phlix {version}',
     notifications: 'Notifications',
     keyboardShortcutsHint: 'Shortcuts: Space, ←, → (outside the player)'
   },

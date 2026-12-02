@@ -43,6 +43,7 @@ export const it = {
     help: 'Guida',
     about: 'Informazioni su Phlix',
     checkForUpdates: 'Controlla aggiornamenti',
+    installUpdate: 'Riavvia per installare Phlix {version}',
     notifications: 'Notifiche',
     keyboardShortcutsHint: 'Scorciatoie: Spazio, ←, → (fuori dal player)'
   },

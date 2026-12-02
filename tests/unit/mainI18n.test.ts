@@ -55,6 +55,9 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'menu.help': 'Help',
   'menu.about': 'About Phlix',
   'menu.checkForUpdates': 'Check for updates',
+  // S-windows-03 (phlix-windows-011): install-row label — born in the catalog
+  // (R-WINDOWS-09 precedent), not an extracted literal.
+  'menu.installUpdate': 'Restart to install Phlix {version}',
   // Batch-4 (M6/m11 review) addition (born in the catalog, M-WINDOWS-12
   // precedent): the notifications preference checkbox (View menu + tray).
   'menu.notifications': 'Notifications',

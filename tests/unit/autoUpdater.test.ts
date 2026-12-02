@@ -164,6 +164,7 @@ import '../../src/main/index';
 // logs, and menu labels are resolved through the SAME t() the app used.
 import { ipcMain, Menu } from 'electron';
 import { t as tMain } from '../../src/main/i18n';
+import { buildAppMenuTemplate } from '../../src/main/index';
 
 describe('autoUpdater state machine', () => {
   // Note: `handlers` is sourced from vi.hoisted() — do NOT redeclare here.
@@ -507,5 +508,54 @@ describe('WIN-9: periodic recheck stays armed while an update is available', () 
     const i = src.indexOf('Periodic check error');
     const gate = src.slice(Math.max(0, i - 500), i);
     expect(gate).toContain("updateState.status === 'available'");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-03 (phlix-windows-011): a staged update earns a menu install
+// affordance independent of toast delivery. The old arm routed its ONLY
+// quitAndInstall through the notify toast's click — with notifications off
+// the install path did not exist. These legs drive the REAL
+// handlers['update-downloaded'] emission and the REAL buildAppMenuTemplate,
+// red on the parent commit (no installUpdate key in the catalog: tMain
+// throws; no install row in any template).
+// ---------------------------------------------------------------------------
+describe('S-windows-03: downloaded update earns a menu install affordance', () => {
+  it('the Help menu carries the install row while an update is downloaded, and its click installs', () => {
+    handlers['update-downloaded']({ version: '1.0.1', releaseDate: '2026-01-01' });
+    expect(getUpdateStatus().status).toBe('downloaded');
+
+    mockAutoUpdater.quitAndInstall.mockClear();
+    const template = buildAppMenuTemplate() as unknown as MenuItemLike[];
+    const help = template.find((item) => item.label === tMain('menu.help'));
+    const row = help?.submenu?.find(
+      (item) => item.label === tMain('menu.installUpdate', { version: '1.0.1' })
+    );
+    if (!row?.click) throw new Error('Help menu "installUpdate" entry not found while downloaded');
+    row.click();
+    // Shared install path with the toast click: NON-silent, assisted wizard.
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
+  });
+
+  it('the install row disappears when no update is staged', () => {
+    handlers['checking-for-update']();
+    handlers['update-not-available']({ version: '1.0.0', releaseDate: '2026-01-01' });
+
+    const template = buildAppMenuTemplate() as unknown as MenuItemLike[];
+    const help = template.find((item) => item.label === tMain('menu.help'));
+    const stale = help?.submenu?.find(
+      (item) => item.label === tMain('menu.installUpdate', { version: '1.0.1' })
+    );
+    expect(stale).toBeUndefined();
+  });
+
+  // Preservation pin (green at parent BY DESIGN — it guards the extraction):
+  // the renderer 'update:downloaded' announcement must survive the arm being
+  // moved into handleUpdateDownloaded (S-windows-04 builds its in-app
+  // surface on exactly this message).
+  it('the arm still announces the download to the renderer', () => {
+    handlers['update-downloaded']({ version: '1.0.2', releaseDate: '2026-01-01' });
+    const send = (windows[0].webContents as { send: ReturnType<typeof vi.fn> }).send;
+    expect(send).toHaveBeenCalledWith('update:downloaded', { version: '1.0.2' });
   });
 });
