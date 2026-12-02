@@ -44,7 +44,7 @@ Three Electron processes wired by `contextBridge`. The renderer boots `@phlix/ui
 | `src/renderer/components/` | Local player overlay components: `PlayerSupplement.tsx` (panel) · `SleepTimer.tsx` · `PiPButton.tsx` (Vue JSX/TSX, not React). |
 | `src/renderer/mediaSession.ts` | `navigator.mediaSession` / SMTC action handlers. |
 | `src/renderer/i18n/` | windows-own catalogs (7 locales) + vendored ui-locale-bundles + `overrides/`. |
-| `src/renderer/resolveConfig.ts` | Pure exported `resolveAppConfig({hub, serverUrl, envUrl})`: returns `{app:'hub', apiBase:hub.hubUrl}` when `hub.hubUrl` set AND `connectionMode !== 'direct'`, else `{app:'server', apiBase}` with serverUrl → envUrl → `http://localhost:8096`. No Electron/DOM deps — unit-testable. |
+| `src/renderer/resolveConfig.ts` | Pure exported `resolveAppConfig({hub, serverUrl, envUrl})`: returns `{app:'hub', apiBase:hub.hubUrl}` when `hub.hubUrl` set AND `connectionMode !== 'direct'`, else `{app:'server', apiBase}` with serverUrl → envUrl → an EMPTY base. The empty base is the law (M-WINDOWS-07 corrected this row): `main.ts` passes `requireConnection: true`, so an empty base routes the user to the shared `@phlix/ui` first-run Connect screen instead of guessing a localhost address — that fallback is retired; never revive it in docs. No Electron/DOM deps — unit-testable. |
 | `src/renderer/electronBridge.ts` | `installElectronBridge(app)` pulls `$pinia`/`$router` off `app.config.globalProperties`, resolves `usePlayerStore(pinia)`, delegates to the pure `wireElectronBridge(player, router)`. Maps Electron media/window IPC → the phlix-ui player store + router: play-pause toggles `play()`/`pause()` off `player.playing`; stop → `closePlayer()`; open-settings → `router.push('/app/settings')`. `rewind`/`forward` relative-seek via `player.seekBy(∓10)` (phlix-ui v0.52.0 command bus). No-op outside Electron; returns a single cleanup that unregisters every listener. |
 | `src/renderer/index.html` | Mounts `#phlix-app` + `#player-supplement-root`, loads `/main.ts`. CSP locked to self + `https: http: blob:` media + `ws:` connect. |
 | `src/renderer/types/electron.d.ts` | `window.electronAPI` typings (incl. `HubConfig`, `getServerUrl`/`setServerUrl`/`getDeviceId`). |
@@ -80,8 +80,8 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 ## Testing
 
 - Vitest with `jsdom` env (`vitest.config.mts`, `@vitejs/plugin-vue`), setup file `src/renderer/test-setup.ts` mocks `localStorage`.
-- Includes glob: `tests/**/*.test.ts` and `tests/**/*.test.tsx`.
-- Coverage via `@vitest/coverage-v8` (`v8` provider), reporters `text`/`json`/`html`; all source including `src/main/**` and `src/preload/**` is covered (58% floor enforced in CI).
+- Includes globs: `tests/**/*.test.ts`, `tests/**/*.test.tsx` and `tests/**/*.test.mjs` — the `.mjs` glob carries the plain-Node ESM law pins (copyright, docsCopyTruth, lockwalk, audit-gate, signingPosturePolicy, contractsPin) authored outside the TypeScript project (`tsconfig.json` only includes `src/renderer`).
+- Coverage via `@vitest/coverage-v8` (`v8` provider), reporters `text`/`json`/`html`/`lcov` — `lcov` is load-bearing, not cosmetic: CI uploads `coverage/lcov.info` to Codecov and Codacy, and without the reporter both uploads silently no-op; all source including `src/main/**` and `src/preload/**` is covered (`lines: 54` threshold enforced in `vitest.config.mts` — the authoritative gate).
 - Test files: `tests/unit/resolveConfig.test.ts` (app-mode/apiBase resolution), `tests/unit/electronBridge.test.ts` (`wireElectronBridge` + `installElectronBridge`), `tests/unit/main.test.ts` (`boot()` entry — hub/direct/browser-fallback/env-fallback).
 - Path alias: `@` → `src/renderer/` (both `vite.config.mts` and `vitest.config.mts`).
 

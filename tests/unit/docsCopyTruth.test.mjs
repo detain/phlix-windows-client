@@ -265,3 +265,54 @@ describe('README keyboard-shortcuts truth (w10/L1)', () => {
     expect(section, 'the click surfaces keep routing regardless of focus').toMatch(/regardless of focus/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// S-windows-39 (phlix-windows-002 / -029 / -030 / -067): CLAUDE.md is AGENTS.md's
+// Caliber twin and rotted silently — it still taught the retired
+// `http://localhost:8096` boot fallback (an agent "restoring" it would undo the
+// M-WINDOWS-07 empty-base security law), claimed a 58% coverage floor the config
+// never had, and BOTH docs omitted the `lcov` reporter (CI uploads lcov.info to
+// Codecov + Codacy) and the *.test.mjs include glob (the plain-Node law-pin
+// corpus — this file among them). The guard now reads CLAUDE.md with the same
+// law as AGENTS.md and pins the test-tooling sentences against vitest.config.mts,
+// the single authority.
+// ---------------------------------------------------------------------------
+
+const vitestConfig = read('vitest.config.mts');
+
+describe('resolveConfig law in the CLAUDE.md twin + localhost:8096 fail-loud (phlix-windows-002)', () => {
+  it('CLAUDE.md file-table row describes the empty-base fallback, not the retired localhost guess', () => {
+    const line = claude.split('\n').find((l) => l.includes('resolveConfig.ts'));
+    expect(line, 'CLAUDE.md resolveConfig row present').toBeDefined();
+    expect(line).not.toMatch(/localhost:8096/);
+    expect(line).toMatch(/empty/i);
+    expect(line).toMatch(/Connect/i);
+  });
+  it('no agent doc may revive the localhost:8096 fallback prose', () => {
+    expect(agents, 'AGENTS.md: retired-guess prose must not return').not.toMatch(/localhost:8096/);
+    expect(claude, 'CLAUDE.md: retired-guess prose must not return').not.toMatch(/localhost:8096/);
+  });
+});
+
+describe('test-tooling sentences are true to vitest.config.mts in both agent docs (phlix-windows-029 / -030 / -067)', () => {
+  it('the authority itself holds the shape the docs teach: three globs, lcov reporter, lines: 54', () => {
+    expect(vitestConfig).toMatch(/include:\s*\[[^\]]*'tests\/\*\*\/\*\.test\.ts'[^\]]*'tests\/\*\*\/\*\.test\.tsx'[^\]]*'tests\/\*\*\/\*\.test\.mjs'[^\]]*\]/s);
+    expect(vitestConfig).toMatch(/reporter:\s*\[[^\]]*'lcov'[^\]]*\]/s);
+    expect(vitestConfig).toMatch(/lines:\s*54\b/);
+  });
+  for (const [name, doc] of [['AGENTS.md', agents], ['CLAUDE.md', claude]]) {
+    it(`${name} enumerates all three test globs including *.test.mjs (phlix-windows-030)`, () => {
+      expect(doc, `${name}: tests/**/*.test.ts glob`).toContain('tests/**/*.test.ts');
+      expect(doc, `${name}: tests/**/*.test.tsx glob`).toContain('tests/**/*.test.tsx');
+      expect(doc, `${name}: the .mjs law-pin corpus must be visible to agents`).toContain('tests/**/*.test.mjs');
+    });
+    it(`${name} names the lcov reporter and the CI upload it feeds (phlix-windows-067)`, () => {
+      expect(doc, `${name}: lcov is listed among the reporters`).toMatch(/`lcov`/);
+      expect(doc, `${name}: the lcov.info upload purpose is stated`).toMatch(/lcov\.info/);
+    });
+    it(`${name} states the real coverage floor (lines: 54), not the fabricated 58% (phlix-windows-029)`, () => {
+      expect(doc, `${name}: the vitest.config.mts threshold is quoted`).toMatch(/lines: 54/);
+      expect(doc, `${name}: 58% floor prose must not return`).not.toMatch(/58\s*%/);
+    });
+  }
+});
