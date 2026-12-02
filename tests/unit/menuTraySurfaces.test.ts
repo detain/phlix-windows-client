@@ -435,6 +435,118 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 });
 
 // ---------------------------------------------------------------------------
+// windows-005 [review phlix-windows-client]: the app-menu Playback transport
+// rows sent media-* IPC unconditionally while the tray rows and thumbar trio
+// already mirror session liveness (MW-114) — dead-but-clickable menu rows are
+// the same "row that lies" class. The menu now follows the same mirror, and
+// refreshTransportSurfaces() rebuilds the application menu on the liveness
+// transition (still change-gated, never per tick).
+// ---------------------------------------------------------------------------
+describe('windows-005 — Playback-menu transport rows mirror session liveness', () => {
+  type Row = { label?: unknown; enabled?: unknown; type?: unknown; accelerator?: unknown };
+  const TRANSPORT_LABELS = ['Play/Pause', 'Stop', 'Rewind 10s', 'Forward 10s'];
+
+  function fireProgress(payload: unknown): void {
+    const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
+    if (!handler) throw new Error('playback:progress handler was not registered');
+    const win = tracks.windows[0];
+    if (!win) throw new Error('boot window missing');
+    handler({ sender: win.webContents }, payload);
+  }
+
+  function playbackRows(): Row[] {
+    return (menu.buildPlaybackMenuTemplate() as unknown as Row[]).filter(
+      (r) => r.type !== 'separator' && TRANSPORT_LABELS.includes(String(r.label))
+    );
+  }
+
+  function lastAppMenuPlaybackRows(): Row[] {
+    const built = tracks.applicationMenus[tracks.applicationMenus.length - 1] as
+      | { template?: Array<{ label?: unknown; submenu?: Row[] }> }
+      | undefined;
+    const playback = built?.template?.find((item) => item.label === 'Playback');
+    if (!playback?.submenu) throw new Error('application menu has no Playback submenu');
+    return playback.submenu.filter(
+      (r) => r.type !== 'separator' && TRANSPORT_LABELS.includes(String(r.label))
+    );
+  }
+
+  function deadAgain(): void {
+    // Deterministic dead baseline regardless of test order: a total-0 tick
+    // ends any live session (and is a change-gated no-op when already dead).
+    fireProgress({ current: 500, total: 0 });
+  }
+
+  it('transport rows are DISABLED while no session is live (template + set menu)', () => {
+    deadAgain();
+    const rows = playbackRows();
+    expect(rows.map((r) => r.label)).toEqual(TRANSPORT_LABELS);
+    for (const row of rows) {
+      expect(row.enabled, `row ${String(row.label)} must state the dead session`).toBe(false);
+    }
+    for (const row of lastAppMenuPlaybackRows()) {
+      expect(row.enabled, 'the set application menu still renders live rows').toBe(false);
+    }
+  });
+
+  it('a live tick enables the menu rows AND rebuilds the set application menu', () => {
+    deadAgain();
+    const before = tracks.appMenusRebuilt.count;
+    fireProgress({ current: 0, total: 1000 });
+    expect(tracks.appMenusRebuilt.count, 'app menu not rebuilt on the liveness transition').toBeGreaterThan(before);
+    for (const row of playbackRows()) {
+      expect(row.enabled, `row ${String(row.label)} ignored the live session`).toBe(true);
+    }
+    for (const row of lastAppMenuPlaybackRows()) {
+      expect(row.enabled, 'the set application menu does not carry the live rows').toBe(true);
+    }
+  });
+
+  it('session end disables again, and redundant dead ticks never rebuild', () => {
+    fireProgress({ current: 0, total: 1000 }); // precondition: live
+    const beforeEnd = tracks.appMenusRebuilt.count;
+    fireProgress({ current: 500, total: 0 });
+    expect(tracks.appMenusRebuilt.count, 'death transition must rebuild the menu').toBeGreaterThan(beforeEnd);
+    for (const row of playbackRows()) {
+      expect(row.enabled, `row ${String(row.label)} never retired with the session`).toBe(false);
+    }
+    const steady = tracks.appMenusRebuilt.count;
+    fireProgress({ current: 700, total: 0 });
+    expect(tracks.appMenusRebuilt.count, 'per-tick rebuild is forbidden (change-gated law)').toBe(steady);
+  });
+
+  it('a refused (untrusted-sender) tick never enables the menu rows', () => {
+    deadAgain();
+    const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
+    expect(handler).toBeDefined();
+    const before = tracks.appMenusRebuilt.count;
+    handler!({ sender: { fake: true } }, { current: 0, total: 1000 });
+    expect(tracks.appMenusRebuilt.count, 'an untrusted tick must not move the surfaces').toBe(before);
+    for (const row of playbackRows()) {
+      expect(row.enabled).toBe(false);
+    }
+  });
+
+  it('non-transport rows are exempt: F11 stays ungated, the hint row stays info-only', () => {
+    deadAgain();
+    const dead = menu.buildPlaybackMenuTemplate() as unknown as Row[];
+    const fsDead = dead.find((r) => r.label === 'Fullscreen');
+    expect(fsDead?.accelerator).toBe('F11');
+    expect(fsDead?.enabled, 'Fullscreen is a real command even with no media').not.toBe(false);
+
+    fireProgress({ current: 0, total: 1000 });
+    const live = menu.buildPlaybackMenuTemplate() as unknown as Row[];
+    const fsLive = live.find((r) => r.label === 'Fullscreen');
+    expect(fsLive?.accelerator).toBe('F11');
+    expect(fsLive?.enabled, 'Fullscreen must not inherit the transport gate').not.toBe(false);
+    const hintLive = live.find((r) => String(r.label).startsWith('Shortcuts:'));
+    expect(hintLive?.enabled, 'the hint row stays disabled whatever the session').toBe(false);
+    expect(hintLive?.click, 'the hint row stays clickless').toBeUndefined();
+    deadAgain();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // MW-114 fold (w13L10 review minor #4): the session-liveness mirror was
 // zeroed by neither death path. render-process-gone and 'closed' already
 // zero the PLAYBACK mirrors (m13 law: isPlaying/trayTooltipPlaying) but left

@@ -1226,27 +1226,27 @@ export function createTray(): void {
  * through the i18n locale captured on ready. Exported for unit-testing of menu
  * configuration.
  * m10 (review gameux #3): the transport rows used to DISPLAY `Space`/`Left`/
- * `Right` while carrying `registerAccelerator: false` — Electron rendered the
- * shortcut text, but the menu bound nothing; the keys work via the renderer-
- * side document relay (`src/renderer/electronBridge.ts`, window-scoped and
- * text-input-aware) and the vendored player's own engine. A menu row that
- * advertises a global hotkey it does not register is a promise the shell
- * breaks whenever focus sits elsewhere, so the transport rows now carry no
- * accelerator at all. F11 stays displayed: it IS a real registered menu
- * accelerator.
+ * `Right` while carrying `registerAccelerator: false` — a promise the menu
+ * bound nothing; the keys work via the renderer-side document relay
+ * (`src/renderer/electronBridge.ts`, window-scoped and text-input-aware) and
+ * the player's own engine. A row that advertises a hotkey the shell does not
+ * register breaks whenever focus sits elsewhere, so the transport rows carry
+ * no accelerator at all. F11 stays: it IS a real registered menu accelerator.
  * w10/L1 (review windows__gameux 7): the discoverability the stripped hints
- * took away comes back as what it actually is — a DISABLED info row naming
- * the bare transport keys and their scope. It registers nothing, responds to
- * no click, and displays no accelerator column, so the m10 law stays whole:
- * no menu row promises a key the shell does not globally own.
+ * took away returns as a DISABLED info row naming the bare keys and their
+ * scope — it registers nothing and responds to no click, so the m10 law stays
+ * whole: no menu row promises a key the shell does not globally own.
+ * windows-005: transport rows mirror the tray/thumbar MW-114 gate — enabled
+ * only while a session is live; refreshTransportSurfaces() rebuilds this menu
+ * on the transition. Fullscreen and the hint row are not transport commands.
  */
 export function buildPlaybackMenuTemplate(): Electron.MenuItemConstructorOptions[] {
   return [
-    { label: t('menu.playPause'), click: () => mainWindow?.webContents.send('media-play-pause') },
-    { label: t('menu.stop'), click: () => mainWindow?.webContents.send('media-stop') },
+    { label: t('menu.playPause'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-play-pause') },
+    { label: t('menu.stop'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-stop') },
     { type: 'separator' },
-    { label: t('menu.rewind'), click: () => mainWindow?.webContents.send('media-rewind') },
-    { label: t('menu.fastForward'), click: () => mainWindow?.webContents.send('media-forward') },
+    { label: t('menu.rewind'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-rewind') },
+    { label: t('menu.fastForward'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-forward') },
     { type: 'separator' },
     { label: t('menu.fullscreen'), accelerator: 'F11', click: () => toggleFullscreen() },
     { type: 'separator' },
@@ -1293,15 +1293,15 @@ function refreshShellMenus(): void {
 }
 
 /**
- * MW-114: the transport surfaces follow the session-liveness transition —
- * tray context menu (Play/Pause + Stop enabled flags) and the thumbar trio.
- * Called ONLY from the change-gated progress arm, never per tick; the boot
- * templates already render the initial false state (no session reported yet).
+ * MW-114 + windows-005: transport surfaces follow the session-liveness
+ * transition — tray menu, the app-menu Playback transport rows, the thumbar
+ * trio. Called ONLY from the change-gated progress arm, never per tick; the
+ * boot templates already render the initial false state (no session yet).
  */
 function refreshTransportSurfaces(): void {
-  if (tray && !tray.isDestroyed()) {
-    tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate()));
-  }
+  // refreshShellMenus(): guarded tray rebuild + app-menu rebuild, whose
+  // Playback transport rows now mirror transportSessionLive (windows-005).
+  refreshShellMenus();
   setupThumbarButtons();
 }
 
