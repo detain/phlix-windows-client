@@ -32,7 +32,7 @@ import { setWindowLocale, tWin } from './i18n/windows-own';
 import log from 'electron-log';
 import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
-import { applyFailureScreenContainer, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
+import { applyFailureScreenContainer, mountPlaintextCustodyNotice, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
 import { startLaunchThemeReporter } from './launchThemeReporter';
 import { SafeStorageTokenStore } from './safeStorageTokenStore';
 // M-WINDOWS-35: the shell's second SMTC installer import was removed here —
@@ -532,6 +532,32 @@ export async function boot(): Promise<void> {
   const envUrl = import.meta.env.VITE_PHLIX_SERVER_URL ?? null;
 
   const { app: appMode, apiBase } = resolveAppConfig({ hub, serverUrl, envUrl });
+
+  // S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): one-time
+  // VISIBLE disclosure of plaintext secret custody. Main's custody warns in
+  // the log; a log line is not a user-facing reply — on Linux without a
+  // keyring safeStorage can report available while the backing store is the
+  // unprotected 'basic text' backend, so the boolean answer is treated as
+  // the whole truth here and ANY non-true vault answer discloses. The
+  // banner is idempotent by element id (re-boots via Retry/Change-server
+  // never stack copies). Fail-toward-disclosure: a probe that THROWS reads
+  // as "no vault", never as "sealed". The channel's ABSENCE is a different
+  // class: the same typeof gate safeStorageTokenStore.ts applies — a
+  // bridge-less/browser-dev boot already runs on the vendored plaintext
+  // store by documented design, and is never a packaged posture, so it is
+  // not the finding's target and stays silent here.
+  if (api && typeof api.vaultIsAvailable === 'function') {
+    let vaultAvailable = false;
+    try {
+      vaultAvailable = api.vaultIsAvailable() === true;
+    } catch (err) {
+      log.warn('[Boot] vault availability probe failed — treating OS credential storage as unavailable:', err);
+    }
+    if (!vaultAvailable) {
+      log.warn('[Boot] OS credential storage unavailable — values persist not protected at rest; showing the one-time boot notice');
+      mountPlaintextCustodyNotice();
+    }
+  }
 
   // W7.6: Enforce minimum server version (1.1.0) before mounting the renderer.
   // Design decision, UNCHANGED by M-WINDOWS-02: fail-open for unknown servers.

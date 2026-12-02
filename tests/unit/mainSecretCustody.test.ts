@@ -22,7 +22,12 @@
  *   - the renderer vault round-trips through secrets.json with the same
  *     envelope law, refuses foreign senders, and fails closed on guards;
  *   - with OS encryption unavailable the app KEEPS WORKING on a disclosed
- *     plaintext fallback (and the disclosure is logged, once).
+ *     plaintext fallback (and the disclosure is logged, once);
+ *   - S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): the
+ *     fallback disclosure carries the honest "not protected at rest"
+ *     wording, and the user-visible half — boot()'s one-time notice chrome
+ *     (mountPlaintextCustodyNotice) — is pinned idempotent, status-role,
+ *     and dismissible over a fake document.
  *
  * The electron mock mirrors tests/unit/singleInstance.test.ts; safeStorage is
  * a deterministic reversible fake (XOR + marker prefix) delegated to mutable
@@ -35,6 +40,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
+import { mountPlaintextCustodyNotice, CUSTODY_NOTICE_ID } from '../../src/renderer/bootScreenStyle';
 
 const LEGACY_DEVICE_ID = 'windows-legacy-fixed-id-0000000000';
 
@@ -372,9 +378,153 @@ describe('disclosed plaintext fallback (encryption unavailable)', () => {
     const warnCount = harness.logs.filter(([level, msg]) => level === 'warn' && msg.includes('[custody]')).length;
     expect(warnCount).toBe(1); // disclosed exactly once per custody instance, not per write
 
+    // S-windows-06 (APPSEC R-002): the single disclosure carries the honest
+    // protection wording and still never names the stored VALUE.
+    const custodyWarn = harness.logs.filter(([level, msg]) => level === 'warn' && msg.includes('[custody]'))[0][1];
+    expect(custodyWarn).toMatch(/not protected at rest/i);
+    expect(custodyWarn).toContain('OS credential storage unavailable');
+    expect(custodyWarn).not.toContain(url);
+
     // Re-arming encryption re-seals on the next read (opportunistic migration).
     harness.ss.available = true;
     expect(await callHandle('app:get-server-url')).toBe(url);
     expect(readBytes(configPath)).not.toContain(url);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-06 visible half: the one-time boot notice chrome. The custody
+// story lives in THIS file from both ends — main-side disclosure bytes above,
+// renderer-side banner here. mountPlaintextCustodyNotice takes an injected
+// document precisely so this node-env suite can pin the chrome with no DOM
+// library.
+// ---------------------------------------------------------------------------
+
+interface FakeElement {
+  tagName: string;
+  id: string;
+  type: string;
+  textContent: string;
+  attrs: Record<string, string>;
+  classes: string[];
+  children: FakeElement[];
+  parent: FakeElement | null;
+  listeners: Record<string, Array<() => void>>;
+  setAttribute(name: string, value: string): void;
+  classList: { add(name: string): void };
+  addEventListener(type: string, fn: () => void): void;
+  appendChild(child: FakeElement): FakeElement;
+  remove(): void;
+}
+
+function mkEl(tagName: string): FakeElement {
+  const el: FakeElement = {
+    tagName,
+    id: '',
+    type: '',
+    textContent: '',
+    attrs: {},
+    classes: [],
+    children: [],
+    parent: null,
+    listeners: {},
+    setAttribute: (name: string, value: string) => {
+      el.attrs[name] = value;
+    },
+    classList: {
+      add: (name: string) => {
+        el.classes.push(name);
+      }
+    },
+    addEventListener: (type: string, fn: () => void) => {
+      const at = (el.listeners[type] ??= []);
+      at.push(fn);
+    },
+    appendChild: (child: FakeElement) => {
+      child.parent = el;
+      el.children.push(child);
+      return child;
+    },
+    remove: () => {
+      const holder = el.parent;
+      if (holder) {
+        const at = holder.children.indexOf(el);
+        if (at >= 0) {
+          holder.children.splice(at, 1);
+        }
+        el.parent = null;
+      }
+    }
+  };
+  return el;
+}
+
+function makeFakeDocument() {
+  const body = mkEl('body');
+  const findDeep = (node: FakeElement, id: string): FakeElement | null => {
+    if (node.id === id) {
+      return node;
+    }
+    for (const child of node.children) {
+      const hit = findDeep(child, id);
+      if (hit) {
+        return hit;
+      }
+    }
+    return null;
+  };
+  return {
+    head: null,
+    body,
+    createElement: (tag: string) => mkEl(tag),
+    getElementById: (id: string) => findDeep(body, id)
+  };
+}
+
+const asDocument = (fake: ReturnType<typeof makeFakeDocument>): Document =>
+  fake as unknown as Document;
+
+describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosure)', () => {
+  it('mounts a status-role banner whose fixed copy admits the unencrypted state', () => {
+    const doc = makeFakeDocument();
+    const notice = mountPlaintextCustodyNotice(asDocument(doc));
+
+    expect(notice).not.toBeNull();
+    expect(notice?.attrs.role).toBe('status');
+    expect(notice?.attrs['aria-live']).toBe('polite');
+    const copy = (notice?.children ?? [])
+      .filter((c) => c.tagName === 'span')
+      .map((c) => c.textContent)
+      .join(' ');
+    expect(copy).toContain('OS credential storage unavailable');
+    expect(copy).toContain('unencrypted');
+    expect(doc.body.children.some((c) => c.id === CUSTODY_NOTICE_ID)).toBe(true);
+  });
+
+  it('is idempotent by element id — a re-boot never stacks copies', () => {
+    const doc = makeFakeDocument();
+    expect(mountPlaintextCustodyNotice(asDocument(doc))).not.toBeNull();
+    expect(mountPlaintextCustodyNotice(asDocument(doc))).toBeNull();
+    expect(doc.body.children.filter((c) => c.id === CUSTODY_NOTICE_ID)).toHaveLength(1);
+  });
+
+  it('Dismiss removes the bar — the disclosure was made, nagging is not the goal', () => {
+    const doc = makeFakeDocument();
+    const notice = mountPlaintextCustodyNotice(asDocument(doc));
+    const dismiss = (notice?.children ?? []).find((c) => c.tagName === 'button');
+    expect(dismiss).toBeDefined();
+    expect(dismiss?.classes).toContain('phlix-recovery-btn');
+    for (const fn of dismiss?.listeners.click ?? []) {
+      fn();
+    }
+    expect(doc.body.children.some((c) => c.id === CUSTODY_NOTICE_ID)).toBe(false);
+  });
+
+  it('injects the shared <style> sheet into the host document exactly once', () => {
+    const doc = makeFakeDocument();
+    mountPlaintextCustodyNotice(asDocument(doc));
+    mountPlaintextCustodyNotice(asDocument(doc)); // no-op arm; sheet must still be single
+    const sheets = doc.body.children.filter((c) => c.id === 'phlix-boot-screen-style');
+    expect(sheets).toHaveLength(1);
   });
 });

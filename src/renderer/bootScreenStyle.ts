@@ -12,6 +12,17 @@
 const STYLE_ID = 'phlix-boot-screen-style';
 export const RECOVERY_BUTTON_CLASS = 'phlix-recovery-btn';
 
+/** S-windows-06: element id the plaintext-custody notice is deduplicated by. */
+export const CUSTODY_NOTICE_ID = 'phlix-custody-notice';
+
+/**
+ * S-windows-06 (APPSEC R-002): fixed literal — the i18n catalogs live
+ * outside this module's lock set, and the bootScreenStyle contract admits
+ * only fixed literals and caller-handed catalog labels.
+ */
+const CUSTODY_NOTICE_TEXT =
+  'OS credential storage unavailable — saved sign-ins are stored unencrypted on this machine';
+
 const SHEET = [
   `.${RECOVERY_BUTTON_CLASS}{padding:10px 22px;font-size:14px;font-family:inherit;color:#e8e8f0;`
     + 'background:#26264a;border:1px solid #3a3a5e;border-radius:6px;cursor:pointer;}',
@@ -21,12 +32,16 @@ const SHEET = [
   `.${RECOVERY_BUTTON_CLASS}:disabled{opacity:0.6;cursor:progress;}`
 ].join('\n');
 
-function ensureSheet(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
+function ensureSheetIn(doc: Document): void {
+  if (doc.getElementById(STYLE_ID)) return;
+  const style = doc.createElement('style');
   style.id = STYLE_ID;
   style.textContent = SHEET;
-  (document.head ?? document.body).appendChild(style);
+  (doc.head ?? doc.body).appendChild(style);
+}
+
+function ensureSheet(): void {
+  ensureSheetIn(document);
 }
 
 /** Shared centered dark container look (incompatible-card container). */
@@ -63,4 +78,56 @@ export function setRecoveryBusy(button: HTMLButtonElement, busy: boolean, busyLa
     button.disabled = false;
     if (button.dataset.idleLabel !== undefined) button.textContent = button.dataset.idleLabel;
   }
+}
+
+/**
+ * S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): one-time
+ * VISIBLE disclosure that OS credential storage is unavailable and secrets
+ * therefore persist not protected at rest. Pre-fix the only disclosure was
+ * a main-process log line — a reply the user never sees. This is the
+ * status-bar surface boot() mounts when the vault boolean answers anything
+ * other than "true".
+ *
+ * Idempotent BY ELEMENT ID: re-boots (Retry / Change-server) never stack
+ * copies. A Dismiss click removes the bar for good — the disclosure was
+ * made; nagging is not the goal, visibility is.
+ *
+ * `doc` is injectable so the chrome is pinned in a node-environment test
+ * without a DOM library. All copy is fixed literals (module contract).
+ */
+export function mountPlaintextCustodyNotice(doc: Document = document): HTMLElement | null {
+  if (doc.getElementById(CUSTODY_NOTICE_ID)) {
+    return null; // a copy is already on screen — re-boots never stack disclosures
+  }
+  ensureSheetIn(doc);
+
+  const bar = doc.createElement('div');
+  bar.id = CUSTODY_NOTICE_ID;
+  bar.setAttribute('role', 'status');
+  bar.setAttribute('aria-live', 'polite');
+  bar.setAttribute('style', [
+    'position:fixed', 'left:0', 'right:0', 'bottom:0', 'z-index:2147483646',
+    'display:flex', 'align-items:center', 'justify-content:center', 'gap:16px',
+    'padding:10px 24px', 'box-sizing:border-box', 'background:#26264a',
+    'color:#e8e8f0', 'border-top:1px solid #3a3a5e', 'text-align:center',
+    'font-family:system-ui,-apple-system,"Segoe UI",sans-serif', 'font-size:13px'
+  ].join(';') + ';');
+
+  const label = doc.createElement('span');
+  label.textContent = CUSTODY_NOTICE_TEXT;
+  bar.appendChild(label);
+
+  // Class affordance is applied directly (styleRecoveryButton would pull the
+  // sheet from the GLOBAL document, which an injected fake doc does not own).
+  const dismiss = doc.createElement('button');
+  dismiss.type = 'button';
+  dismiss.textContent = 'Dismiss';
+  dismiss.classList.add(RECOVERY_BUTTON_CLASS);
+  dismiss.addEventListener('click', () => {
+    bar.remove();
+  });
+  bar.appendChild(dismiss);
+
+  doc.body.appendChild(bar);
+  return bar;
 }

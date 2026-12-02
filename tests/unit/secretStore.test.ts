@@ -15,7 +15,13 @@
  *      disclosed warning per custody instance — and re-armed encryption
  *      re-seals the row on the next read;
  *   5. key/value guards fail fast, and neither rejected shapes nor secret
- *      VALUES ever reach a log line.
+ *      VALUES ever reach a log line;
+ *   6. S-windows-06 (APPSEC R-002): storageMode() mirrors the availability
+ *      boolean exactly and fail-closes; the disclosure wording states the
+ *      protection truth ("not protected at rest") because Electron on Linux
+ *      can report available atop the unprotected 'basic text' store — the
+ *      boolean is the whole truth the renderer's one-time boot notice acts
+ *      on.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -188,6 +194,11 @@ describe('disclosed plaintext fallback', () => {
     const custodyWarns = logMock.warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('[custody]'));
     expect(custodyWarns).toHaveLength(1);
     expect(String(custodyWarns[0][0])).not.toContain(SECRET); // disclosure names the problem, never the value
+    // S-windows-06 (APPSEC R-002): the disclosure must state the protection
+    // truth — Linux's 'basic text' backend may report available while storing
+    // nothing protected, so "PLAINTEXT" alone understated the risk.
+    expect(String(custodyWarns[0][0])).toMatch(/not protected at rest/i);
+    expect(String(custodyWarns[0][0])).toContain('OS credential storage unavailable');
   });
 
   it('re-armed encryption re-seals a fallback plaintext row on next read', () => {
@@ -234,6 +245,63 @@ describe('disclosed plaintext fallback', () => {
     expect(custody.isEncryptionAvailable()).toBe(false);
     custody.write('deviceId', SECRET);
     expect(sink.rows.get('deviceId')).toBe(SECRET); // disclosed fallback, app keeps working
+  });
+});
+
+describe('storageMode (S-windows-06: the boolean is the whole truth)', () => {
+  it('answers plain when encryption is unavailable, sealed when it is', () => {
+    const plain = createSecretCustody({
+      safeStorage: makeFakeSafeStorage({ available: false }),
+      settings: makeSink()
+    });
+    const sealed = createSecretCustody({ safeStorage: makeFakeSafeStorage(), settings: makeSink() });
+
+    expect(plain.storageMode()).toBe('plain');
+    expect(sealed.storageMode()).toBe('sealed');
+    // Mirrors isEncryptionAvailable exactly — consumers may branch on
+    // either and must never disagree.
+    expect(plain.storageMode() === 'plain').toBe(plain.isEncryptionAvailable() === false);
+    expect(sealed.storageMode() === 'sealed').toBe(sealed.isEncryptionAvailable());
+  });
+
+  it('flips to sealed when encryption re-arms on the same instance', () => {
+    let available = false;
+    const base = makeFakeSafeStorage();
+    const custody = createSecretCustody({
+      safeStorage: {
+        isEncryptionAvailable: () => available,
+        encryptString: (plain: string) => {
+          if (!available) {
+            throw new Error('unavailable');
+          }
+          return base.encryptString(plain);
+        },
+        decryptString: (buf: Buffer) => base.decryptString(buf)
+      },
+      settings: makeSink()
+    });
+
+    expect(custody.storageMode()).toBe('plain');
+    available = true;
+    expect(custody.storageMode()).toBe('sealed');
+  });
+
+  it('an availability probe that THROWS answers plain (fail closed)', () => {
+    const custody = createSecretCustody({
+      safeStorage: {
+        isEncryptionAvailable: () => {
+          throw new Error('keychain daemon dead');
+        },
+        encryptString: () => {
+          throw new Error('nope');
+        },
+        decryptString: () => {
+          throw new Error('nope');
+        }
+      },
+      settings: makeSink()
+    });
+    expect(custody.storageMode()).toBe('plain');
   });
 });
 

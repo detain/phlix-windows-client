@@ -30,10 +30,19 @@ import log from 'electron-log';
  *     KEPT on disk and reported missing — silent destruction of a user's
  *     credential is worse than a forced re-login;
  *   - when OS encryption is unavailable (non-Windows dev, locked-down
- *     keychain), writes degrade to plaintext ONCE with a disclosed
+ *     keychain, or a Linux session whose store is the unprotected 'basic
+ *     text' backend), writes degrade to plaintext ONCE with a disclosed
  *     warning — availability is re-armed per custody instance, never
  *     silent, and the value is still readable (forward-compatible with a
  *     later migration when the keychain comes back);
+ *   - S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): the
+ *     boolean answer IS the whole truth of custody state — a deeper
+ *     "is it really protected" probe would invent a guarantee the platform
+ *     never made (Electron on Linux reports available while the backing
+ *     store is unprotected 'basic text'). `storageMode()` exposes that
+ *     truth for consumers; the renderer's boot reads it once and shows a
+ *     one-time VISIBLE notice, because a log line is not a user-facing
+ *     disclosure;
  *   - nothing on any path logs a secret VALUE; only guard-passed key
  *     names appear in log lines.
  *
@@ -80,6 +89,15 @@ export interface SecretCustody {
   remove(key: string): void;
   /** Whether writes will be sealed (fail-closed: any throw reads as unavailable). */
   isEncryptionAvailable(): boolean;
+  /**
+   * S-windows-06: the custody state a UI-facing consumer must branch on —
+   * 'sealed' when writes are protected at rest, 'plain' when they are not
+   * (fail-closed: any throw reads as 'plain'). The boolean behind it is
+   * treated as the WHOLE truth: Electron on Linux without a keyring may
+   * report available while the backing store is unprotected 'basic text',
+   * and no deeper probe recovers a guarantee the platform never made.
+   */
+  storageMode(): 'sealed' | 'plain';
 }
 
 function assertKey(key: string): void {
@@ -119,8 +137,14 @@ export function createSecretCustody(deps: {
       return;
     }
     fallbackDisclosed = true;
-    log.warn(`[custody] OS encryption unavailable (${context}) — affected secrets persist as PLAINTEXT in the settings file; disclosed once per custody instance`);
+    // S-windows-06 wording law: the disclosure must say VALUES ARE NOT
+    // PROTECTED AT REST, not merely "persist as PLAINTEXT" — on Linux the
+    // store can be the unprotected 'basic text' backend while reporting
+    // available, so the honest statement is about protection, not encoding.
+    log.warn(`[custody] OS credential storage unavailable (${context}) — values persist NOT protected at rest in the settings file; disclosed once per custody instance`);
   };
+
+  const storageMode = (): 'sealed' | 'plain' => (encryptionAvailable() ? 'sealed' : 'plain');
 
   const seal = (plain: string): string =>
     ENVELOPE_PREFIX + safeStorage.encryptString(plain).toString('base64');
@@ -205,5 +229,5 @@ export function createSecretCustody(deps: {
     settings.delete(key);
   };
 
-  return { read, write, remove, isEncryptionAvailable: encryptionAvailable };
+  return { read, write, remove, isEncryptionAvailable: encryptionAvailable, storageMode };
 }
