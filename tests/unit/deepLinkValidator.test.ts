@@ -14,6 +14,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import log from 'electron-log';
 
 import {
   parseDeepLinkUrl,
@@ -178,6 +179,65 @@ describe('parseDeepLinkUrl', () => {
 
     it('returns null when absent', () => {
       expect(extractDeepLinkUrl(['electron', '--flag'])).toBeNull();
+    });
+
+    // phlix-windows-013: the argv gate must match the scheme CASE-FOLD like
+    // every other seam of the pipeline (WHATWG parse lowercases the scheme;
+    // the confirm gate case-folds). Windows argv from Run/Explorer/mail
+    // sources carries 'Phlix://…'/'PHLIX://…' realistically; pre-cure those
+    // spellings died at this gate with no log line — a silent vanish.
+    it('extracts mixed-case schemes and normalizes the scheme to lowercase', () => {
+      expect(extractDeepLinkUrl(['Phlix://media/abc123'])).toBe('phlix://media/abc123');
+      expect(extractDeepLinkUrl(['PHLIX://media/abc123'])).toBe('phlix://media/abc123');
+      expect(extractDeepLinkUrl(['pHLiX://accept-invite/t0k3n_AbC'])).toBe('phlix://accept-invite/t0k3n_AbC');
+    });
+
+    it('normalizes ONLY the scheme — the tail is byte-verbatim (tokens are case-sensitive)', () => {
+      expect(extractDeepLinkUrl(['Phlix://accept-invite/AbC_123-xYz'])).toBe('phlix://accept-invite/AbC_123-xYz');
+    });
+
+    it('extracted mixed-case form survives end-to-end parse into a router path', () => {
+      const extracted = extractDeepLinkUrl(['Phlix://media/abc123']);
+      expect(extracted).not.toBeNull();
+      expect(parseDeepLinkUrl(extracted!)).toBe('/app/media/abc123');
+    });
+
+    it('case-fold normalization gives the dedupe ONE key per link', () => {
+      // Canonical form and its mixed-case twin must be indistinguishable to
+      // the once-guard: a re-delivery of the same link in a different scheme
+      // spelling cannot slip through raw-URL inequality.
+      const deduper = createDeepLinkDeduper(2000);
+      const canonical = extractDeepLinkUrl(['phlix://media/x'])!;
+      const mixedCase = extractDeepLinkUrl(['PHLIX://media/x'])!;
+      expect(mixedCase).toBe(canonical);
+      expect(deduper.suppresses(canonical)).toBe(false);
+      expect(deduper.suppresses(mixedCase)).toBe(true);
+    });
+
+    it('still ignores non-scheme and near-miss args (widening is scheme-window only)', () => {
+      expect(extractDeepLinkUrl(['xphlix://media/a'])).toBeNull();
+      expect(extractDeepLinkUrl(['phlix:/media/a'])).toBeNull();
+      expect(extractDeepLinkUrl(['phlix:/media/a'.toUpperCase()])).toBeNull();
+      expect(extractDeepLinkUrl(['something', 'PHLIX:media/a'])).toBeNull();
+    });
+
+    it('an extracted unknown host is still logged by the parser — no silent vanish', () => {
+      // The widened gate hands the link to parseDeepLinkUrl, which owns the
+      // rejection log for hosts outside KNOWN_HOSTS. Pin both halves: the
+      // rejection returns null AND leaves a redacted-safe warn line behind.
+      vi.mocked(log.warn).mockClear();
+      const extracted = extractDeepLinkUrl(['Phlix://bogus-host/whatever']);
+      expect(extracted).toBe('phlix://bogus-host/whatever');
+      expect(parseDeepLinkUrl(extracted!)).toBeNull();
+      expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('Unknown host: bogus-host'));
+    });
+
+    it('an extracted empty host is still logged by the parser — no silent vanish', () => {
+      vi.mocked(log.warn).mockClear();
+      const extracted = extractDeepLinkUrl(['Phlix:///nohost']);
+      expect(extracted).toBe('phlix:///nohost');
+      expect(parseDeepLinkUrl(extracted!)).toBeNull();
+      expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('Empty host'));
     });
   });
 });

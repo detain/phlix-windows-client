@@ -301,8 +301,12 @@ export function parseDeepLinkUrl(url: string): string | null {
 }
 
 /**
- * Finds the first `phlix://` argument in an argv-style array.
+ * Canonical lowercase scheme window for argv extraction (phlix-windows-013).
+ * Single source of truth shared by the case-folded match and the normalized
+ * return form of `extractDeepLinkUrl`.
  */
+const DEEP_LINK_SCHEME = 'phlix://';
+
 /**
  * M-WINDOWS-31 (review windows__exploiter MINOR-3): which parsed routes
  * CONSUME a secret and therefore need explicit user confirmation before the
@@ -332,10 +336,31 @@ export function requiresDeepLinkConfirmation(path: string): boolean {
   return canonical === '/app/accept-invite' || canonical.startsWith('/app/accept-invite/');
 }
 
+/**
+ * Finds the first `phlix://` argument in an argv-style array and returns it
+ * with the SCHEME NORMALIZED to lowercase.
+ *
+ * phlix-windows-013: the gate used to be a case-SENSITIVE
+ * `arg.startsWith('phlix://')`. Windows hands argv to us from Run/Explorer/
+ * mail-client sources where `Phlix://media/x` or `PHLIX://…` is realistic —
+ * the same link reaches `parseDeepLinkUrl` fine (WHATWG lowercases schemes)
+ * and the case-folded confirm-gate classifies it correctly, but it died at
+ * this gate WITHOUT a log line: the one silent-vanish point left in the
+ * deep-link pipeline. The match now folds case over the scheme window.
+ *
+ * Normalization law: ONLY the scheme is rewritten — the tail is returned
+ * byte-verbatim because base64url invite tokens are case-sensitive. The
+ * canonical form also gives the cold-start/second-instance dedupe one key
+ * per link: a mixed-case spelling and its lowercase twin extract to the
+ * identical string, so a duplicate delivery can no longer slip the deduper
+ * through raw-URL inequality. Unknown hosts, empty hosts and malformed
+ * tails still run through `parseDeepLinkUrl`, which logs every rejection —
+ * widening extraction never re-creates the silent drop.
+ */
 export function extractDeepLinkUrl(argv: string[]): string | null {
   for (const arg of argv) {
-    if (typeof arg === 'string' && arg.startsWith('phlix://')) {
-      return arg;
+    if (typeof arg === 'string' && arg.slice(0, DEEP_LINK_SCHEME.length).toLowerCase() === DEEP_LINK_SCHEME) {
+      return DEEP_LINK_SCHEME + arg.slice(DEEP_LINK_SCHEME.length);
     }
   }
   return null;
