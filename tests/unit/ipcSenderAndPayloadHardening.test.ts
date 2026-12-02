@@ -306,14 +306,31 @@ describe('m19: the version probe is confined to the PERSISTED serverUrl', () => 
 
   it('names a hub-shaped persisted base with one pref-gated notification (M7)', async () => {
     prefs.serverUrl = 'https://hub.example';
+    // S-windows-07 (phlix-windows-008) rotated the second 404 mock away: the
+    // gate's ONE /system/info answer is passed to the detector as `prior`,
+    // so boot is two fetches (info-404 then health), not three.
     fetchSpy
       .mockResolvedValueOnce({ ok: false, status: 404 })            // gate: /system/info 404
-      .mockResolvedValueOnce({ ok: false, status: 404 })            // detector: same again
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', service: 'phlix-hub' }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', service: 'phlix-hub' }) }); // detector: /health ONLY
     const verdict = await invoke('app:check-server-version', TRUSTED, { apiBase: 'https://hub.example' }) as { serverVersion: string | null };
     expect(verdict.serverVersion).toBe(null);
     expect(tracks.notifications).toHaveLength(1);
     expect(tracks.notifications[0]?.title).toBe('This address is a Phlix Hub');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((fetchSpy.mock.calls[0] as unknown as [string])[0]).toBe('https://hub.example/system/info');
+    expect((fetchSpy.mock.calls[1] as unknown as [string])[0]).toBe('https://hub.example/health');
+  });
+
+  it('a host that never answered /system/info gets NO second wave of probes (S-windows-07)', async () => {
+    prefs.serverUrl = 'https://hung.example';
+    // Network error (timeout/refused) on the gate's single fetch: the old
+    // flow ran the detector behind the same hung address — up to three
+    // serial 5s timers. The answered:false outcome must skip it outright.
+    fetchSpy.mockRejectedValueOnce(new Error('TimeoutError'));
+    const verdict = await invoke('app:check-server-version', TRUSTED, { apiBase: 'https://hung.example' }) as { serverVersion: string | null };
+    expect(verdict.serverVersion).toBe(null);
+    expect(tracks.notifications).toHaveLength(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it('a server-shaped base (reachable /system/info) never gets the hub toast', async () => {

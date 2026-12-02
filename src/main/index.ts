@@ -11,7 +11,7 @@ import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { isPathSafe } from './pathUtils';
 import { validateExternalUrl, validateNavigationUrl, isFetchableApiBase, summarizeUrlForLog, scrubErrorForLog, isOwnDocument } from './urlValidator';
-import { checkMinServerVersion, detectHubShapedBase, MIN_SERVER_VERSION, type ServerVersionCheck } from './versionCheck';
+import { detectHubShapedBase, MIN_SERVER_VERSION, probeServerVersion, type ServerVersionCheck } from './versionCheck';
 import {
   parseDeepLinkUrl,
   extractDeepLinkUrl,
@@ -1814,8 +1814,17 @@ ipcMain.handle('app:check-server-version', async (event, { apiBase }: { apiBase:
   // + docs unchanged for consumers) but is deliberately ignored.
   void apiBase;
   const persisted = configCustody.read('serverUrl') ?? '';
-  const result = await checkMinServerVersion(persisted);
-  if (!result.compatible) {
+  // S-windows-07 (phlix-windows-008): ONE GET of /system/info per boot. The
+  // probe carries the endpoint outcome; `result` is the pinned three-member
+  // ServerVersionCheck wire shape (the parity guard's body stays at three —
+  // the outcome rides the internal type, never the IPC payload).
+  const probe = await probeServerVersion(persisted);
+  const result: ServerVersionCheck = {
+    compatible: probe.compatible,
+    serverVersion: probe.serverVersion,
+    minimumVersion: probe.minimumVersion
+  };
+  if (!probe.compatible) {
     showServerTooOldDialog(result);
     return result;
   }
@@ -1826,11 +1835,24 @@ ipcMain.handle('app:check-server-version', async (event, { apiBase }: { apiBase:
   // route signatures (versionCheck.detectHubShapedBase) and NAME the mistake
   // through the pref-gated notification surface instead of leaving the user
   // staring at an empty Browse.
-  if (result.serverVersion === null && persisted && isFetchableApiBase(persisted)) {
-    if (await detectHubShapedBase(persisted)) {
-      log.warn('[ipc] app:check-server-version: base is hub-shaped — desktop hub mode is not enterable (M7)');
-      notifyUser(t('net.hubTitle'), t('net.hubBody'), { throttle: true });
-    }
+  //
+  // S-windows-07 split: the confirmation runs ONLY when /system/info
+  // actually answered with a not-OK status (a spoke-without-the-route host —
+  // old server or hub). A host that never spoke (timeout/refused,
+  // answered:false) is skipped entirely: it is unknown, not hub-shaped, and
+  // interrogating a hung address again serialized the boot on up to three
+  // 5s timers. The outcome from the gate's single fetch is passed as `prior`
+  // so the detector never re-GETs /system/info (one-response reuse law in
+  // versionCheck.ts).
+  if (
+    probe.serverVersion === null &&
+    persisted &&
+    isFetchableApiBase(persisted) &&
+    probe.systemInfo?.answered &&
+    await detectHubShapedBase(persisted, probe.systemInfo)
+  ) {
+    log.warn('[ipc] app:check-server-version: base is hub-shaped — desktop hub mode is not enterable (M7)');
+    notifyUser(t('net.hubTitle'), t('net.hubBody'), { throttle: true });
   }
   return result;
 });

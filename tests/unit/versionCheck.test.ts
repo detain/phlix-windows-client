@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 // Using relative path because @ alias points to src/renderer/, not src/main/
-import { parseServerVersion, checkMinServerVersion, detectHubShapedBase, MIN_SERVER_VERSION } from '../../src/main/versionCheck';
+import { parseServerVersion, checkMinServerVersion, probeServerVersion, detectHubShapedBase, lastBootSystemInfo, MIN_SERVER_VERSION } from '../../src/main/versionCheck';
 import log from 'electron-log';
 
 vi.mock('electron-log', () => ({
@@ -479,5 +479,143 @@ describe('detectHubShapedBase', () => {
     expect(await detectHubShapedBase('ftp://nope.example')).toBe(false);
     expect(await detectHubShapedBase('http://admin:x@169.254.169.254')).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+// S-windows-07 (phlix-windows-008): the boot probe storm cure. ONE GET of
+// /system/info per boot, its outcome split into "endpoint never spoke"
+// (network error — interrogate nothing further) vs "spoke without the route"
+// (404 — /health confirmation legitimate), and that single response reused
+// via explicit `prior` / lastBootSystemInfo instead of re-fetched.
+describe('probeServerVersion outcome split (S-windows-07)', () => {
+  const { fetch } = window;
+  let fetchSpy: Mock;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+  });
+
+  it('a not-OK answer records answered:true, ok:false', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 404 } as Response);
+    const probe = await probeServerVersion('http://split.example');
+    expect(probe.systemInfo).toEqual({ answered: true, ok: false, server: null, version: null });
+    expect(probe.compatible).toBe(true);
+    expect(probe.serverVersion).toBeNull();
+  });
+
+  it('a network failure records answered:false — the endpoint never spoke', async () => {
+    fetchSpy.mockRejectedValueOnce(new Error('TimeoutError'));
+    const probe = await probeServerVersion('http://hung.example');
+    expect(probe.systemInfo).toEqual({ answered: false, ok: false, server: null, version: null });
+    expect(probe.compatible).toBe(true);
+    expect(probe.serverVersion).toBeNull();
+  });
+
+  it('an OK answer caches the identity for reuse; the wire stays three members', async () => {
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ server: 'Phlix Media Server', version: '2.3.4' })
+    } as Response);
+    const probe = await probeServerVersion('http://ok.example');
+    expect(probe.systemInfo).toEqual({ answered: true, ok: true, server: 'Phlix Media Server', version: '2.3.4' });
+    // The pinned wire shape must NOT leak the outcome member.
+    expect({ compatible: probe.compatible, serverVersion: probe.serverVersion, minimumVersion: probe.minimumVersion })
+      .toEqual({ compatible: true, serverVersion: '2.3.4', minimumVersion: MIN_SERVER_VERSION });
+    expect(lastBootSystemInfo()).toEqual({ server: 'Phlix Media Server', version: '2.3.4' });
+  });
+
+  it('lastBootSystemInfo never fetches and refuses to surface a hung/absent answer', async () => {
+    fetchSpy.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await probeServerVersion('http://dead.example');
+    expect(lastBootSystemInfo()).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1); // the probe itself — the accessor adds nothing
+  });
+
+  it('the guard arms refuse with no outcome and clear the reuse cache', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ version: '2.0.0' }) } as Response);
+    await probeServerVersion('http://cached.example');
+    expect(lastBootSystemInfo()).toEqual({ server: null, version: '2.0.0' });
+    expect((await probeServerVersion('')).systemInfo).toBeNull();
+    expect(lastBootSystemInfo()).toBeNull(); // no exchange this call — nothing to reuse
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('checkMinServerVersion is the exact three-member projection of the probe', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ version: '2.0.0' }) } as Response);
+    const result = await checkMinServerVersion('http://thin.example');
+    expect(result).toEqual({ compatible: true, serverVersion: '2.0.0', minimumVersion: MIN_SERVER_VERSION }); // toEqual: no extra members
+  });
+});
+
+// The detector half of the one-fetch law: consume the gate's answer, do not
+// re-ask the network for it.
+describe('detectHubShapedBase prior reuse (S-windows-07)', () => {
+  const { fetch } = window;
+  let fetchSpy: Mock;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+  });
+
+  it('prior answered:false — skip WITHOUT touching the network (no probe storm)', async () => {
+    const prior = { answered: false, ok: false, server: null, version: null };
+    expect(await detectHubShapedBase('http://hung.example', prior)).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('prior answered and OK — server-shaped, decided WITHOUT the network', async () => {
+    const prior = { answered: true, ok: true, server: null, version: '2.0.0' };
+    expect(await detectHubShapedBase('http://ok.example', prior)).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('prior answered NOT-ok — /health ONLY, never a second /system/info', async () => {
+    const prior = { answered: true, ok: false, server: null, version: null };
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', service: 'phlix-hub' }) } as Response);
+    expect(await detectHubShapedBase('http://hub.example', prior)).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect((fetchSpy.mock.calls[0] as unknown as [string])[0]).toBe('http://hub.example/health');
+  });
+
+  it('prior answered NOT-ok with a non-hub /health answers false on the one fetch', async () => {
+    const prior = { answered: true, ok: false, server: null, version: null };
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok' }) } as Response);
+    expect(await detectHubShapedBase('http://other.example', prior)).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('prior omitted keeps the M7 standalone surface (self-probe, both GETs)', async () => {
+    fetchSpy
+      .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', service: 'phlix-hub' }) } as Response);
+    expect(await detectHubShapedBase('http://legacy.example')).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('one /system/info per boot end to end: probe then detect on the SAME base', async () => {
+    fetchSpy
+      .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok', service: 'phlix-hub' }) } as Response);
+    const probe = await probeServerVersion('http://boot.example');
+    expect(probe.systemInfo?.answered).toBe(true);
+    expect(await detectHubShapedBase('http://boot.example', probe.systemInfo)).toBe(true);
+    // Total boot-path fetches: info(1) + health(1). Pre-cure this sequence
+    // was info + info + health (3), and a hung host paid three 5s timers.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const urls = fetchSpy.mock.calls.map((call) => (call as unknown as [string])[0]);
+    expect(urls.filter((u) => u.endsWith('/system/info'))).toHaveLength(1);
+    expect(urls.filter((u) => u.endsWith('/health'))).toHaveLength(1);
   });
 });

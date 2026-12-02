@@ -195,8 +195,11 @@ describe('showServerTooOldDialog (main-process too-old-server surface)', () => {
     // (main-process fetch primitive = LAN timing oracle). The dialog wiring
     // itself stays pinned by the remaining assertions.
     expect(handler![0]).toMatch(/const persisted = configCustody\.read\('serverUrl'\) \?\? '';/);
-    expect(handler![0]).toMatch(/const result = await checkMinServerVersion\(persisted\);/);
-    expect(handler![0]).toMatch(/if \(!result\.compatible\) \{\s*showServerTooOldDialog\(result\);/);
+    // S-windows-07 (phlix-windows-008) rotated the probe call to the outcome-
+    // carrying primitive (ONE /system/info GET reused, not re-fetched). The
+    // m19 law itself is unchanged: the argument is still ONLY `persisted`.
+    expect(handler![0]).toMatch(/const probe = await probeServerVersion\(persisted\);/);
+    expect(handler![0]).toMatch(/if \(!probe\.compatible\) \{\s*showServerTooOldDialog\(result\);/);
     expect(handler![0]).toMatch(/return result;/);
   });
 });

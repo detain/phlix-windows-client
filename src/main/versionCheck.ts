@@ -20,6 +20,11 @@ const MIN_SERVER_VERSION = '1.1.0';
  * versions that made the decision, so dialog and screen can name them.
  * This is the SSOT shape; the renderer-side mirror lives in
  * src/renderer/types/electron.d.ts (same pattern as `HubConfig`).
+ *
+ * The parity guard (tests/unit/serverVersionCheckParity.test.ts) pins this
+ * body to EXACTLY three members on both sides of the wire. Anything extra a
+ * main-process consumer needs rides a SEPARATE interface (see
+ * ServerVersionProbeResult) — never an added field here.
  */
 export interface ServerVersionCheck {
   /** False ONLY when the server explicitly reported a version below `minimumVersion`. */
@@ -28,6 +33,75 @@ export interface ServerVersionCheck {
   serverVersion: string | null;
   /** The minimum supported server version this gate enforces (semver X.Y.Z). */
   minimumVersion: string;
+}
+
+/**
+ * S-windows-07 (phlix-windows-008): what ONE GET of /system/info taught us.
+ *
+ * `answered` distinguishes the two fail-open families the old code blurred:
+ * - answered:false — the endpoint never spoke (connection refused, timeout).
+ *   The host is unknown; NOTHING further may be asked of it this boot.
+ * - answered:true, ok:false — the host spoke HTTP and 404'd (old server or a
+ *   hub). Route-shape follow-ups (the /health confirmation) are legitimate.
+ * `server`/`version` carry the parsed identity only on an ok answer; they are
+ * the single cached response every later consumer reuses (see
+ * lastBootSystemInfo). Values are raw server strings — never log or render
+ * them without the shape laws elsewhere in this file.
+ */
+export interface SystemInfoOutcome {
+  answered: boolean;
+  ok: boolean;
+  server: string | null;
+  version: string | null;
+}
+
+/**
+ * The boot gate's full internal verdict: the pinned three-member wire shape
+ * PLUS the endpoint outcome. Deliberately a separate interface —
+ * ServerVersionCheck's body is parity-pinned at three members; IPC returns
+ * the stripped shape, in-process callers (index.ts) may read `systemInfo`.
+ */
+export interface ServerVersionProbeResult extends ServerVersionCheck {
+  /** The /system/info exchange, or null when the guards refused to fetch at all. */
+  systemInfo: SystemInfoOutcome | null;
+}
+
+/**
+ * S-windows-07 — ONE-RESPONSE REUSE LAW.
+ *
+ * Boot performs EXACTLY one GET of /system/info (probeServerVersion below).
+ * Every consumer of what that endpoint says reuses this single exchange:
+ * the hub-shape confirmation takes it as an explicit `prior` argument and
+ * must not re-issue the request, and any display surface — the About panel
+ * included — reads lastBootSystemInfo(), which never fetches. A consumer
+ * that wants fresher data self-refreshes ONLY on an explicit user action,
+ * never as a silent extra GET on the boot path. The About dialog is today
+ * deliberately network-free (app version only); if it ever shows server
+ * identity, the reuse seam below is the sanctioned data source.
+ *
+ * TIMEOUT BUDGET (why the splash claim is now true): an unreachable or hung
+ * host costs ONE 5000ms AbortSignal timer — the gate probes /system/info
+ * once, answers answered:false, and the hub-shape confirmation is skipped
+ * entirely on that verdict (pre-S-windows-07 the fail-open path ran the
+ * detector's OWN /system/info + /health GETs behind the same hung host: up
+ * to three 5s timers, ~10-15s of splash). The /health confirmation adds at
+ * most one further 5000ms timer, and only for a host that ALREADY answered
+ * /system/info in milliseconds — a live host that is not reachable-slow.
+ * This matches the boot-splash note in src/renderer/index.html ("a 5s
+ * version gate") and the MW-088 "announced NOTHING for up to ~5s" remark.
+ */
+let lastSystemInfoOutcome: SystemInfoOutcome | null = null;
+
+/**
+ * The single cached /system/info response of the last probe (S-windows-07).
+ * Returns the parsed identity when the endpoint answered OK, else null — and
+ * NEVER touches the network. Reuse seam for display surfaces (About).
+ */
+export function lastBootSystemInfo(): { server: string | null; version: string | null } | null {
+  if (!lastSystemInfoOutcome || !lastSystemInfoOutcome.answered || !lastSystemInfoOutcome.ok) {
+    return null;
+  }
+  return { server: lastSystemInfoOutcome.server, version: lastSystemInfoOutcome.version };
 }
 
 /**
@@ -118,7 +192,7 @@ function versionSatisfiesMin(current: string, required: string): boolean {
  */
 
 /**
- * Checks the server's version against the minimum supported version (1.1.0).
+ * THE boot gate — one GET of /system/info, full outcome (S-windows-07).
  *
  * Design decision: fail-open for unknown servers. Pre-1.1.0 servers that don't
  * implement the version endpoint may still work for basic features. Logging a
@@ -126,8 +200,16 @@ function versionSatisfiesMin(current: string, required: string): boolean {
  * alternative (blocking boot on an unknown server) would break existing
  * deployments unnecessarily.
  *
+ * S-windows-07 split that the old shape blurred: "could not read a version"
+ * is now TWO verdicts. `systemInfo.answered === false` means the endpoint
+ * never spoke (timeout/refused) — an unknown host that must not be asked
+ * anything else; `answered && !ok` means it spoke HTTP without the route —
+ * old server or hub, where the /health confirmation is legitimate. The
+ * response is cached for reuse (one-response law at the top of this file).
+ *
  * @param apiBase - The server's base URL (e.g., "https://media.example.com")
- * @returns A ServerVersionCheck: `compatible` is true when the server version
+ * @returns A ServerVersionProbeResult: the three pinned verdict members plus
+ *          the endpoint outcome. `compatible` is true when the server version
  *          satisfies the minimum OR the check could not be completed (network
  *          error, version endpoint missing — the fail-open policy above).
  *          It is false only when the server explicitly reports a version < 1.1.0;
@@ -135,11 +217,12 @@ function versionSatisfiesMin(current: string, required: string): boolean {
  *          (null when none could be read) and the enforced `minimumVersion`,
  *          so a blocking decision always carries its own explanation.
  */
-export async function checkMinServerVersion(apiBase: string): Promise<ServerVersionCheck> {
+export async function probeServerVersion(apiBase: string): Promise<ServerVersionProbeResult> {
   if (!apiBase) {
     // No server configured — skip the check, allow boot to continue
     log.info('[versionCheck] No apiBase configured, skipping server version check');
-    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+    lastSystemInfoOutcome = null;
+    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: null };
   }
 
   if (!isFetchableApiBase(apiBase)) {
@@ -147,7 +230,8 @@ export async function checkMinServerVersion(apiBase: string): Promise<ServerVers
     // refused WITHOUT touching the network (the old code fetched whatever the
     // caller supplied). Refusal follows the documented fail-open policy.
     log.warn('[versionCheck] Refused non-fetchable apiBase (http(s)/no-userinfo/host law), skipping check');
-    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+    lastSystemInfoOutcome = null;
+    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: null };
   }
 
   // Strip trailing slash for consistent URL construction
@@ -181,44 +265,66 @@ export async function checkMinServerVersion(apiBase: string): Promise<ServerVers
       // Old servers (and hubs, which have no /system/info) answer 404 here —
       // fail-open, but warn loudly that enforcement did not run.
       log.warn(`[versionCheck] Server returned HTTP ${response.status} for /system/info — min-server-version enforcement INACTIVE for this boot; allowing boot to continue`);
-      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+      lastSystemInfoOutcome = { answered: true, ok: false, server: null, version: null };
+      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
     }
 
     let version: string | undefined;
+    let server: string | null = null;
     try {
       // /system/info carries a top-level `version` (server name is under
       // `server` as a string); the `data.version` shape is kept as a
       // defensive alias for proxy-wrapped responses.
       const data = await response.json() as { server?: string; version?: string; data?: { version?: string } };
       version = data.version ?? data.data?.version;
+      server = typeof data.server === 'string' ? data.server : null;
     } catch {
       // Malformed JSON response
       log.warn('[versionCheck] Server returned non-JSON response for version endpoint — allowing boot to continue');
-      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+      lastSystemInfoOutcome = { answered: true, ok: true, server: null, version: null };
+      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
     }
 
     if (!version || typeof version !== 'string') {
       // No version field in response — fail-open
       log.warn('[versionCheck] Server response missing version field — allowing boot to continue');
-      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+      lastSystemInfoOutcome = { answered: true, ok: true, server, version: null };
+      return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
     }
 
     log.info(`[versionCheck] Server reports version: ${summarizeVersionForLog(version)}`);
 
     if (!versionSatisfiesMin(version, MIN_SERVER_VERSION)) {
       log.error(`[versionCheck] Server version ${summarizeVersionForLog(version)} is below minimum supported ${MIN_SERVER_VERSION} — blocking boot`);
-      return { compatible: false, serverVersion: version, minimumVersion: MIN_SERVER_VERSION };
+      lastSystemInfoOutcome = { answered: true, ok: true, server, version };
+      return { compatible: false, serverVersion: version, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
     }
 
     log.info(`[versionCheck] Server version ${summarizeVersionForLog(version)} satisfies minimum ${MIN_SERVER_VERSION}`);
-    return { compatible: true, serverVersion: version, minimumVersion: MIN_SERVER_VERSION };
+    lastSystemInfoOutcome = { answered: true, ok: true, server, version };
+    return { compatible: true, serverVersion: version, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
   } catch (err) {
     // Network error, timeout, etc. — fail-open for pre-1.1.0 servers, but the
     // warn tells operators the gate did not actually run this boot.
     const message = err instanceof Error ? err.message : String(err);
     log.warn(`[versionCheck] Could not reach version endpoint (${message}) — min-server-version enforcement INACTIVE for this boot; allowing boot to continue`);
-    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION };
+    // S-windows-07: the endpoint NEVER SPOKE — this is the network-error arm,
+    // distinct from "spoke HTTP without the route". The hub-shape probe is
+    // skipped on this verdict; a timed-out host is not interrogated twice.
+    lastSystemInfoOutcome = { answered: false, ok: false, server: null, version: null };
+    return { compatible: true, serverVersion: null, minimumVersion: MIN_SERVER_VERSION, systemInfo: lastSystemInfoOutcome };
   }
+}
+
+/**
+ * The pinned wire shape of the boot gate (M-WINDOWS-02 / parity guard).
+ * Thin projection of probeServerVersion: exactly the three ServerVersionCheck
+ * members, no endpoint-outcome leakage across IPC. Boot callers inside the
+ * main process should use probeServerVersion directly (S-windows-07).
+ */
+export async function checkMinServerVersion(apiBase: string): Promise<ServerVersionCheck> {
+  const { compatible, serverVersion, minimumVersion } = await probeServerVersion(apiBase);
+  return { compatible, serverVersion, minimumVersion };
 }
 
 export { MIN_SERVER_VERSION };
@@ -242,22 +348,46 @@ export { MIN_SERVER_VERSION };
  * so a hub owner typing their hub address gets a server-mode app 404ing
  * against hub routes. The boot gate fail-opens through the 404 path; this
  * detector is what lets the shell NAME the mistake instead of silently
- * degrading. Two short-timeout GETs, called only off the INACTIVE verdict.
+ * degrading.
+ *
+ * S-windows-07 (phlix-windows-008): pass `prior` — the SystemInfoOutcome the
+ * boot gate already earned from its ONE /system/info GET — and the detector
+ * consumes it instead of re-issuing the request:
+ * - prior.answered false  → false WITHOUT touching the network (a host that
+ *   timed out on the gate is not interrogated a second time: the old boot
+ *   cost up to three serial 5s timers on a hung address).
+ * - prior.answered && ok  → false without the network (reachable
+ *   /system/info is server-shaped — same short-circuit as before, free now).
+ * - prior.answered && !ok → the /health confirmation ONLY (no second info).
+ * With `prior` omitted the detector runs its own legacy probe — the
+ * standalone surface stays exactly as M7 shipped it.
  */
-export async function detectHubShapedBase(apiBase: string): Promise<boolean> {
+export async function detectHubShapedBase(apiBase: string, prior?: SystemInfoOutcome | null): Promise<boolean> {
   if (!apiBase || !isFetchableApiBase(apiBase)) {
     return false;
   }
   const base = apiBase.endsWith('/') ? apiBase.slice(0, -1) : apiBase;
-  try {
-    const info = await fetch(`${base}/system/info`, {
-      method: 'GET',
-      headers: { 'Accept': 'application/json' },
-      signal: AbortSignal.timeout(5000)
-    });
-    if (info.ok) {
-      // A reachable /system/info means this is (or masquerades as) a server.
+  let needsInfoProbe = true;
+  if (prior) {
+    if (!prior.answered) {
       return false;
+    }
+    if (prior.ok) {
+      return false;
+    }
+    needsInfoProbe = false;
+  }
+  try {
+    if (needsInfoProbe) {
+      const info = await fetch(`${base}/system/info`, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (info.ok) {
+        // A reachable /system/info means this is (or masquerades as) a server.
+        return false;
+      }
     }
     const health = await fetch(`${base}/health`, {
       method: 'GET',

@@ -597,6 +597,13 @@ export async function boot(): Promise<void> {
   // reports a version below the minimum (src/main/versionCheck.ts is the SSOT
   // for that policy and for the endpoint path — this comment formerly cited a
   // nonexistent /api/v1/server/version).
+  //
+  // S-windows-07 (phlix-windows-008): the wait below is ONE GET of
+  // /system/info with a single 5s timer — the worst case this await costs on
+  // an unreachable host — matching the boot-splash note in index.html ("a 5s
+  // version gate"). A hung address no longer pays for the detector's serial
+  // re-probe storm (was up to ~10-15s); the /health hub confirmation runs
+  // only for hosts that already ANSWERED /system/info without a usable route.
   if (api) {
     // M-WINDOWS-16: the SAME closure serves the initial gate and every Retry
     // click — one check, one policy (src/main/versionCheck.ts stays the SSOT;
@@ -816,13 +823,16 @@ export async function boot(): Promise<void> {
   mountedApp = app;
 
   app.mount('#phlix-app');
+
+  // M-WINDOWS-01: Vue owns the window now — retire the pre-JS boot splash.
+  // S-windows-07: first act after the mount (bootSplash.test.ts pins this
+  // window at 400 chars; unrelated wiring had crept the removal past it).
+  document.getElementById('boot-splash')?.remove();
+
   // WIN-52: mirror the active theme's --bg to main for next launch's window chrome.
   // phlix-windows-040: the returned unsubscribe is registered in the renderer
   // lifecycle cleanup (dropping it stacked one MutationObserver per re-boot).
   _cleanupThemeReporter = startLaunchThemeReporter(window.electronAPI);
-
-  // M-WINDOWS-01: Vue owns the window now — retire the pre-JS boot splash.
-  document.getElementById('boot-splash')?.remove();
 
   // Wire Electron media events to @phlix/ui player store
   _cleanupBridge = installElectronBridge(app);
