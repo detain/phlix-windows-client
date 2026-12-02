@@ -11,8 +11,12 @@
     <!--
       style-src 'unsafe-inline' is required for Vue scoped styles (<style scoped>) which
       inject dynamic attribute selectors that cannot be nonce-hashed at build time.
+      base-uri 'none' and form-action 'self' (phlix-windows-043) are zero-cost tightenings:
+      the renderer ships no <base> element and no form that submits cross-origin, so
+      neither directive can break a feature while both block classic hijack primitives.
+      Byte-for-byte pinned by tests/unit/csp.test.ts; rationale in docs/decisions/002.
     -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' http: https: ws: wss: app:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:;" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' http: https: ws: wss: app:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'self';" />
     <title>Phlix</title>
     <!--
       M-WINDOWS-01: the boot splash paints BEFORE any JavaScript runs, so an

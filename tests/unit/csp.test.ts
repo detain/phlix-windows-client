@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const CSP =
-  "default-src 'self' app:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' http: https: ws: wss: app:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:;";
+  "default-src 'self' app:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' http: https: ws: wss: app:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'self';";
 
 const htmlFiles = [
   resolve(__dirname, '../../src/renderer/index.html'),
@@ -54,6 +54,26 @@ describe('Content-Security-Policy (single HTML entry point)', () => {
       const content = readFileSync(file, 'utf8');
       const scriptMatch = content.match(/script-src ([^;]+)/)?.[1];
       expect(scriptMatch).not.toContain("'unsafe-inline'");
+    }
+  });
+
+  it("base-uri is 'none' — no <base> URL hijacking (phlix-windows-043)", () => {
+    // Scoped to the meta tag's content attribute (not the whole file) so prose
+    // in HTML comments mentioning the directive cannot satisfy this pin.
+    const src = htmlFiles.map(
+      (f) => readFileSync(f, 'utf8').match(/Content-Security-Policy" content="([^"]+)"/)?.[1].match(/base-uri ([^;]+)/)?.[1],
+    );
+    for (const baseUri of src) {
+      expect(baseUri).toBe("'none'");
+    }
+  });
+
+  it("form-action is 'self' — no cross-origin form submissions (phlix-windows-043)", () => {
+    const src = htmlFiles.map(
+      (f) => readFileSync(f, 'utf8').match(/Content-Security-Policy" content="([^"]+)"/)?.[1].match(/form-action ([^;]+)/)?.[1],
+    );
+    for (const formAction of src) {
+      expect(formAction).toBe("'self'");
     }
   });
 });
