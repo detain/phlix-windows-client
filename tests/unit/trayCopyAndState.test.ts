@@ -88,7 +88,7 @@ describe('playback-aware tray tooltip (M-WINDOWS-37)', () => {
     expect(power).toMatch(/syncTrayTooltip\(\);/);
     const progress = mainSource.slice(
       mainSource.indexOf("ipcMain.on('playback:progress'"),
-      mainSource.indexOf("ipcMain.on('playback:progress'") + 1500); // m4/m5 guards grew the body
+      mainSource.indexOf("ipcMain.on('power:update'")); // whole progress handler body (m4/m5 guards outgrew the old fixed window)
     expect(progress).toMatch(/trayTooltipPlaying = false;/);
     expect(progress).toMatch(/syncTrayTooltip\(\);/);
   });
