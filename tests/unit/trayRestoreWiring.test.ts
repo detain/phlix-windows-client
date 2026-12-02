@@ -418,14 +418,18 @@ describe('tray/second-instance restore wiring (M-WINDOWS-03)', () => {
     // M-WINDOWS-06: warm path — the handshake is live (test above re-armed
     // it), so the shared queue+drain delivers on the same tick.
     tracks.ipcOnHandlers.get('deeplink:ready')!({ sender: win.webContents });
-    // M-WINDOWS-15: '/app/search' — a real route, and DISTINCT from the
-    // notification test's '/app/settings' (identical URLs inside the 2s dedupe
-    // window would be suppressed, not delivered). The former bare '/settings'
-    // arm is the dead grammar (zero router records outside the /app base).
-    handler!({} as unknown, ['phlix://internal/app/search'], '/tmp');
+    // M-WINDOWS-15: '/app/history' — a real route (registered by the vendored
+    // shell at v1.0.3), and DISTINCT from the notification test's
+    // '/app/settings' (identical URLs inside the 2s dedupe window would be
+    // suppressed, not delivered). The former bare '/settings' arm is the dead
+    // grammar (zero router records outside the /app base). The former
+    // '/app/search' sample was itself dead-route theater — phlix-windows-027
+    // proved the shell registers no /app/search — and this delivery plumbing
+    // test has no business citing routes that do not exist.
+    handler!({} as unknown, ['phlix://internal/app/history'], '/tmp');
 
     expect(win.calls).toEqual(['show', 'focus']);
-    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/search']]);
+    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/history']]);
   });
 });
 

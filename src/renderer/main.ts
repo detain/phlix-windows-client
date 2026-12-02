@@ -248,13 +248,23 @@ export function buildMenu(appMode: 'server' | 'hub'): MenuItem[] {
   // /api/v1/libraries), matching the per-library Browse sections.
   // `requiresLibraryType` hides each media-type entry unless a library of that
   // type exists — fail-closed while the library list is still loading.
+  //
+  // phlix-windows-027 [review XPARITY R-001]: the `books`, `audiobooks`,
+  // `photos` and `search` entries are GONE. The vendored v1.0.3 router
+  // registers no `/app/books`, `/app/audiobooks`, `/app/photo/albums` or
+  // `/app/search` route (shell route table dump + the live
+  // `router.getRoutes()` census in tests/unit/routeReachability.test.ts —
+  // the finding's "photos IS present" note was false at this pin: only
+  // component-side router.push literals reference it, no record exists), so
+  // every click on them landed on the catch-all NotFoundPage. Books and
+  // audiobooks have no upstream pages at all anymore; photos content and any
+  // library remain reachable through Browse's per-library links (live
+  // `/app/library/:id`). The nav↔router liveness cross-check at the foot of
+  // tests/unit/routeReachability.test.ts fails any future re-vendor that
+  // leaves a nav entry pointing at a route the bundle does not register.
   return [
     { id: 'browse', label: tWin('nav.browse'), to: '/app', libraryLinks: true },
     { id: 'music', label: tWin('nav.music'), to: '/app/music', requiresLibraryType: 'music' },
-    { id: 'books', label: tWin('nav.books'), to: '/app/books', requiresLibraryType: 'book' },
-    { id: 'audiobooks', label: tWin('nav.audiobooks'), to: '/app/audiobooks', requiresLibraryType: 'audiobook' },
-    { id: 'photos', label: tWin('nav.photos'), to: '/app/photo/albums', requiresLibraryType: 'photo' },
-    { id: 'search', label: tWin('nav.search'), to: '/app/search' },
     { id: 'history', label: tWin('nav.history'), to: '/app/history' },
     { id: 'explore', label: tWin('nav.explore'), to: '/app/explore' },
     { id: 'recommendations', label: tWin('nav.recommendations'), to: '/app/recommendations' },

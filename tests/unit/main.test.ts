@@ -801,7 +801,7 @@ describe('boot (renderer entry)', () => {
 });
 
 describe('buildMenu', () => {
-  it('server mode: Browse, Music, Books, Audiobooks, Photos, Search, Watch History, Explore, Recommendations, SyncPlay, Settings, Admin', async () => {
+  it('server mode: Browse, Music, Watch History, Explore, Recommendations, SyncPlay, Settings, Admin', async () => {
     const { buildMenu, buildExtraRoutes } = await import('@/main');
     const menu = buildMenu('server');
     const menuIds = menu.map((m) => m.id);
@@ -812,9 +812,19 @@ describe('buildMenu', () => {
     // so legitimate new entries do not demand a test update.
 
     // Membership: all entries required for a usable server-mode nav are present.
-    for (const id of ['browse', 'music', 'books', 'audiobooks', 'photos', 'search',
+    for (const id of ['browse', 'music',
                        'history', 'explore', 'recommendations', 'syncplay', 'settings', 'admin']) {
       expect(menuIds).toContain(id);
+    }
+
+    // phlix-windows-027 [review XPARITY R-001]: books/audiobooks/photos/search were
+    // DEAD NAV — the vendored v1.0.3 router registers none of their targets
+    // (/app/books, /app/audiobooks, /app/photo/albums, /app/search), so each click
+    // landed on the catch-all NotFoundPage. They must not return without the route
+    // returning upstream; routeReachability.test.ts' nav-liveness guard enforces
+    // that on every re-vendor, these pins keep the removal itself honest.
+    for (const deadId of ['books', 'audiobooks', 'photos', 'search']) {
+      expect(menuIds, `dead nav entry '${deadId}' is back (no registered route behind it)`).not.toContain(deadId);
     }
 
     // Reachability: every registered route in the menu has a corresponding route
@@ -826,8 +836,6 @@ describe('buildMenu', () => {
       if (item.to === '/app') continue; // browse root: shell handles this
       // buildMenu registers paths under /app/* that must appear in buildExtraRoutes
       if (item.to.startsWith('/app/') && !item.to.startsWith('/app/music') &&
-          !item.to.startsWith('/app/books') && !item.to.startsWith('/app/audiobooks') &&
-          !item.to.startsWith('/app/photo') && !item.to.startsWith('/app/search') &&
           !item.to.startsWith('/app/history') && !item.to.startsWith('/app/explore') &&
           !item.to.startsWith('/app/recommendations') &&
           // M-WINDOWS-04 second leg: the SyncPlay route is registered by the
@@ -841,10 +849,6 @@ describe('buildMenu', () => {
 
     expect(menu.find((m) => m.id === 'browse')?.libraryLinks).toBe(true);
     expect(menu.find((m) => m.id === 'music')).toMatchObject({ to: '/app/music', requiresLibraryType: 'music' });
-    expect(menu.find((m) => m.id === 'books')).toMatchObject({ to: '/app/books', requiresLibraryType: 'book' });
-    expect(menu.find((m) => m.id === 'audiobooks')).toMatchObject({ to: '/app/audiobooks', requiresLibraryType: 'audiobook' });
-    expect(menu.find((m) => m.id === 'photos')).toMatchObject({ to: '/app/photo/albums', requiresLibraryType: 'photo' });
-    expect(menu.find((m) => m.id === 'search')).toMatchObject({ to: '/app/search' });
     expect(menu.find((m) => m.id === 'history')).toMatchObject({ to: '/app/history' });
     expect(menu.find((m) => m.id === 'explore')).toMatchObject({ to: '/app/explore' });
     expect(menu.find((m) => m.id === 'recommendations')).toMatchObject({ to: '/app/recommendations' });

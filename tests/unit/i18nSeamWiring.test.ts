@@ -136,6 +136,14 @@ describe('createPhlixApp messages wiring', () => {
  * v0.99.12 re-pin) and its value is the estate brand term 'SyncPlay' exactly
  * as EN_WindowsOwn catalogued it; the law (labels == this table) still binds
  * every entry.
+ *
+ * phlix-windows-027: buildMenu's server mode no longer carries
+ * books/audiobooks/photos/search (dead nav — the v1.0.3 router registers none
+ * of their targets), so the live label count is 13 unique ids. The table keeps
+ * those four rows verbatim: it anchors the pre-catalog literals era, and the
+ * loop below only consults ids that actually appear in the menu (a dead entry
+ * renamed back would find its label here and be caught by the nav-liveness
+ * guard in routeReachability.test.ts instead).
  */
 const ORIGINAL_RENDERER_NAV_LABELS: Record<string, string> = {
   'my-servers': 'My Servers',
@@ -162,7 +170,7 @@ describe('buildMenu windows-own nav labels', () => {
     vi.unstubAllEnvs();
   });
 
-  it('renders the 17 English labels byte-identically by default', async () => {
+  it('renders the 13 English labels byte-identically by default', async () => {
     const { setWindowLocale } = await import('@/i18n/windows-own');
     setWindowLocale('en');
     const { buildMenu } = await import('@/main');

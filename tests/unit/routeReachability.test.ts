@@ -83,6 +83,12 @@ const DEEP_LINK_ALLOW_LIST: Array<{ pattern: RegExp; reason: string }> = [
   // Server-mode pages that appear in hub router but are not in hub menu.
   // These are registered by createPhlixApp but are not hub pages - they're
   // either irrelevant in hub context or would redirect to a selected server.
+  // phlix-windows-027 currency note (v1.0.3): the books/audiobooks/photo-albums
+  // rows below are INERT at this pin — the shell registers none of those routes
+  // in either mode, and buildMenu no longer advertises them (dead nav removed;
+  // the nav-liveness guard at the bottom of this file enforces the class).
+  // Kept as forward-looking allowances in case upstream re-registers them
+  // without a menu entry; drop them if that never materializes.
   { pattern: /^\/app\/settings$/, reason: 'server settings page, not a hub navigation target' },
   { pattern: /^\/app\/mcp-tokens$/, reason: 'hub MCP tokens page, exposed via mcpTokensMenuItem in hub web-ui only' },
   { pattern: /^\/app\/music$/, reason: 'music page is server-mode, hub has no music libraries' },
@@ -208,4 +214,78 @@ describe('route reachability guard', () => {
 
     expect(unreachable, `Unreachable routes found:\n${unreachable.join('\n')}`).toHaveLength(0);
   });
+});
+
+// ---------------------------------------------------------------------------
+// phlix-windows-027 [review XPARITY R-001] — the MIRROR-IMAGE law. The guards
+// above prove every REGISTERED route has a way in; they are blind to the
+// inverse defect: a buildMenu entry whose route is NOT registered (dead nav —
+// a guaranteed trip to the catch-all NotFoundPage). That class lived here
+// through two re-vendor rotations: `/app/books`, `/app/audiobooks` and
+// `/app/search` stayed advertised in the server menu after the vendored
+// router stopped carrying them (docs/ui-surface.md flagged DEAD NAV at the
+// v0.98.39 era; at v1.0.3 the live router census convicts a fourth —
+// `/app/photo/albums`: the finding's 'photos IS present' note matched only
+// component-internal router.push literals inside dist chunks, never a route
+// record). Extract every nav `to` route and cross-check it against
+// the LIVE vendored router table, so a re-vendor that drops or renames an
+// upstream route reddens the nav guard instead of shipping a dead menu item.
+// ---------------------------------------------------------------------------
+
+/**
+ * Registered route paths for a mode, read from the ACTUAL router the vendored
+ * shell builds for the same createPhlixApp inputs boot() uses (extraRoutes
+ * included), minus the 404 catch-all. `router.getRoutes()` returns flattened
+ * records whose `path` is fully resolved, which is exactly the table nav
+ * targets must match.
+ */
+function registeredRoutePaths(appMode: 'server' | 'hub'): Set<string> {
+  const app = createPhlixApp({
+    app: appMode,
+    apiBase: 'http://localhost:8096',
+    menu: [],
+    extraRoutes: buildExtraRoutes(appMode),
+    requireConnection: true,
+  });
+  const router = app.config.globalProperties.$router as import('vue-router').Router;
+  const paths = new Set<string>();
+  for (const record of router.getRoutes()) {
+    // The catch-all matches anything — counting it would make the guard vacuous.
+    if (record.path.includes(':pathMatch')) continue;
+    paths.add(record.path);
+  }
+  return paths;
+}
+
+/**
+ * Every internal route target a menu advertises, recursively (submenus may
+ * carry their own dead arms in the future). `href` items are external URLs,
+ * not router targets, and are skipped — same law as isRouteInMenu above.
+ */
+function navTargetPaths(menuItems: import('@phlix/ui').MenuItem[]): string[] {
+  const targets: string[] = [];
+  for (const item of menuItems) {
+    if (item.to) targets.push(item.to);
+    if (item.children) targets.push(...navTargetPaths(item.children));
+  }
+  return targets;
+}
+
+describe('nav route liveness guard (phlix-windows-027)', () => {
+  for (const appMode of ['server', 'hub'] as const) {
+    it(`${appMode} mode: every buildMenu 'to' route exists in the vendored router table`, () => {
+      const live = registeredRoutePaths(appMode);
+      // The browse entry's '/app' is the router base the shell renders itself
+      // (libraryLinks expands it into per-library links) — same exemption the
+      // reverse guard's extractRoutePaths applies to the bare base.
+      const dead = navTargetPaths(buildMenu(appMode)).filter(
+        (path) => path !== '/app' && !live.has(path)
+      );
+      expect(
+        dead,
+        `Dead nav routes (advertised by buildMenu, absent from the vendored router — ` +
+          `each lands on the catch-all NotFound):\n${dead.join('\n')}`
+      ).toHaveLength(0);
+    });
+  }
 });
