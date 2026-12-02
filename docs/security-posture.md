@@ -1,11 +1,13 @@
 # Security posture record
 
-Dated: 2026-11-12. A recorded-and-accepted posture ledger for the Windows
+Dated: 2026-11-12; WIN-08 row added 2026-12-01 (README Store-channel pointers anchor here).
+A recorded-and-accepted posture ledger for the Windows
 client. Zero behavior change: nothing here alters code. Each row names the
 finding id, the posture, and where the real fix (if any) lives.
 
 | ID | Posture | Owner of the real fix |
 |---|---|---|
+| WIN-08 | Releases ship **unsigned**: no Authenticode/APPX signing certificate is provisioned (`package.json` `signingPosture` status `unsigned`, `forceCodeSigning` false; flip gate in `docs/signing.md`). Consequence for the **Windows Store channel: prepared, not publishable** — the APPX builds every run, but it also carries electron-builder's placeholder Store tiles (the repo ships no tile assets) and no `phlix://` declaration in the package manifest, so the package has no manifest-based protocol activation (`phlix://` reaches NSIS installs through the runtime registry self-registration in `src/main/index.ts`). Until the certificate is provisioned, SmartScreen shows "Unknown Publisher" for the `.exe` and `.appx` sideload requires Developer Mode or a trusted certificate. | Owner (cert provisioning, per `docs/signing.md` flip gate); tile assets + package-manifest protocol: repo-side follow-ups |
 | WIN-20 | The client minimum-server-version gate (`src/main/versionCheck.ts`, fail-open at the no-apiBase / non-fetchable / non-OK branches) is a **UX-only label**, not a security control. A hostile or old server can simply report any version. Real enforcement needs a server-side capability handshake. | Estate (server capability handshake) |
 | WIN-35 | Suspend/resume wake-reconnect is an `@phlix/ui` vendored-seam duty; the Electron shell does not re-implement it. | `@phlix/ui` |
 | WIN-46 | `X-Phlix-Device-ID` is an **unauthenticated hint**. The server must bind device registration to server-issued keys; the client cannot make the header trustworthy. | Server-side row |

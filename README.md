@@ -83,7 +83,7 @@ Pick the asset that fits:
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
 | **`Phlix-Setup-1.0.0.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
-| **`Phlix.1.0.0.appx`** | APPX package for Store/sideload distribution | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
+| **`Phlix.1.0.0.appx`** | APPX package for Store/sideload distribution — built every run, but the Store channel itself is **prepared, not publishable** (unsigned — WIN-08; placeholder Store tiles; no `phlix://` declaration in the package manifest; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
 | **`SHA256SUMS.txt`** | SHA-256 hashes of the two installers you download | you want to verify the download (optional) |
 
 Filenames carry the `package.json` version (currently `1.0.0`) and are re-uploaded on each
@@ -212,7 +212,7 @@ and survive an install-over — nothing user-visible is lost.
 
 ## Security posture
 
-Accepted and deferred security postures (UX-only version gate, CSP breadth, updater trust, LAN http/ws, DPAPI fallback) are recorded in [`docs/security-posture.md`](docs/security-posture.md).
+Accepted and deferred security postures (UX-only version gate, CSP breadth, updater trust, LAN http/ws, DPAPI fallback, unsigned releases / prepared-not-publishable Store channel — WIN-08) are recorded in [`docs/security-posture.md`](docs/security-posture.md).
 
 ## Privacy & update checks
 
@@ -383,17 +383,31 @@ npm run build:electron
 
 Package the app for Windows distribution:
 
-**NSIS Installer (recommended):**
+**All configured Windows targets (NSIS installer AND APPX package):**
 ```bash
 npm run package
 ```
 
-**Windows Store (APPX):**
+`npm run package` runs `electron-builder --win`, which builds every target configured
+under `build.win.target` — both the NSIS `.exe` installer and the APPX `.appx` package
+land in `release/`. To build only the APPX package:
+
 ```bash
 npm run package:store
 ```
 
+For the NSIS installer alone, run the CI nsis leg's exact invocation:
+`npm run build && npx electron-builder --win nsis --publish never`.
+
 The packaged output will be in the `release/` directory.
+
+**Store-channel posture:** the APPX package is built, but the Windows Store channel is
+**prepared, not publishable** — no signing certificate is provisioned (WIN-08), the
+package carries electron-builder's placeholder Store tiles (the repo ships no tile
+assets), and there is no `phlix://` declaration in the package manifest, so the APPX has
+no manifest-based protocol activation (`phlix://` reaches NSIS installs through the
+runtime registry self-registration in `src/main/index.ts`). See
+[`docs/security-posture.md`](docs/security-posture.md) (WIN-08).
 
 ## Testing
 
@@ -589,8 +603,11 @@ first real bad release is the rehearsal for this section.
 ### Windows installer
 
 The build workflow produces:
-- **NSIS Installer** - Traditional `.exe` installer
-- **APPX Package** - For Windows Store distribution
+- **NSIS Installer** - Traditional `.exe` installer (the recommended user-facing install)
+- **APPX Package** - Sideload/Store-format package; built every run, but the Windows
+  Store channel is **prepared, not publishable** (unsigned — WIN-08; placeholder tiles;
+  no `phlix://` declaration in the package manifest) — see
+  [`docs/security-posture.md`](docs/security-posture.md)
 
 ## Hub Mode (not yet enterable)
 
@@ -708,7 +725,7 @@ MIT License - see project repository for details.
 - **System tray** — Minimize-to-tray, tray menu with media controls
 - **Native menus** — Full File/Edit/Playback/View/Help menu bar; the registered accelerators (`F11`, `Ctrl+,`) plus native Edit roles — see *Keyboard shortcuts*
 - **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 10s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
-- **Packaging** — NSIS x64 installer and APPX via `electron-builder`
+- **Packaging** — NSIS installer and APPX package via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
 - **Coverage** — The authoritative coverage gate is vitest's `lines: 54` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` job in `.github/workflows/test.yml` (the windows leg and the build-pipeline test run execute bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
 
