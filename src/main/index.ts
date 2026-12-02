@@ -877,9 +877,15 @@ function decodeThumbarGlyph(glyph: ThumbarGlyphName): Electron.NativeImage {
  * fallback inside loadThumbarGlyph. MW-114: all three grey out
  * (flags:['disabled']) while no media session is live.
  * Called once after createWindow() and updated via thumbar:update IPC events.
+ *
+ * phlix-windows-014: the thumbar is Windows shell chrome. Electron tolerated
+ * the call on other platforms as a SILENT no-op — on a Linux dev host that
+ * told you nothing. The guard below makes the skip explicit; the Windows path
+ * is unchanged.
  */
 export function setupThumbarButtons(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (process.platform !== 'win32') return; // phlix-windows-014 — see docblock
 
   const buttons: ThumbarButton[] = [
     {
@@ -1876,14 +1882,17 @@ ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: u
     log.warn('[ipc] playback:progress refused (m5 finite non-negative number law)');
     return;
   }
+  // phlix-windows-014: the taskbar progress bar is Windows shell chrome
+  // (ITaskbarList3). Electron's silent non-Windows no-op becomes an explicit
+  // guard; the tray tooltip/liveness legs below stay platform-neutral.
   if (current === 0 && total > 0) {
     // Playback just started at position 0 — show indeterminate progress (Windows mode 2)
-    mainWindow.setProgressBar(2);
+    if (process.platform === 'win32') mainWindow.setProgressBar(2);
   } else if (total > 0 && current < total) {
-    mainWindow.setProgressBar(current / total);
+    if (process.platform === 'win32') mainWindow.setProgressBar(current / total);
   } else {
     // total === 0 or current >= total: clear the progress bar
-    mainWindow.setProgressBar(-1);
+    if (process.platform === 'win32') mainWindow.setProgressBar(-1);
     // M-WINDOWS-37: a cleared session also retires the playing tooltip.
     trayTooltipPlaying = false;
     syncTrayTooltip();
@@ -2458,7 +2467,13 @@ app.on('window-all-closed', () => {
 // WIN-41 roadmap gate: 'activate' never fires on Windows; it is retained ONLY
 // as the window re-creation seam the deepLinkDrain 'window replaced' test
 // drives. Inert here — delete together with that test if it is ever re-seamed.
+// phlix-windows-014: the event is darwin lifecycle chrome; registration stays
+// unconditional (the test seam above), but the handler now names its own
+// platform status instead of silently no-opping on a dev host.
 app.on('activate', () => {
+  if (process.platform !== 'win32') {
+    log.info('[chrome] activate ran on a non-Windows host — expected only via the deepLinkDrain test seam (phlix-windows-014)');
+  }
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
   }

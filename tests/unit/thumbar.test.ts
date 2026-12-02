@@ -11,7 +11,7 @@
  * - preload exposes setPlaybackProgress (ipcRenderer.send)
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterAll, type Mock } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -156,6 +156,339 @@ describe('WIN-39 thumbar glyph memo', () => {
     const decoders = mainSource.match(/createFromPath\(path\.join\(__dirname, '..\/..\/build', THUMBAR_GLYPH_FILES/g) ?? [];
     expect(decoders).toHaveLength(1);
     expect(mainSource).not.toMatch(/setupThumbarButtons[\s\S]{0,200}createFromPath\(path\.join\(__dirname, '..\/..\/build', THUMBAR_GLYPH_FILES/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// phlix-windows-014 — win32 guards around OS-chrome APIs (thumbar/progress/activate)
+// ---------------------------------------------------------------------------
+// The thumbar trio and the taskbar progress bar are Windows shell chrome.
+// Electron tolerated the calls on other platforms as SILENT no-ops — on a
+// Linux dev host that told you nothing. src/main/index.ts now skips them
+// explicitly. Pins below: (1) source-level ordering — each guarded call sits
+// behind its platform check; (2) runtime — boot the real main process under a
+// recording electron mock (harness pattern: deepLinkDrain.test.ts) and PROVE
+// the non-Windows skip and the unchanged Windows path.
+
+const chrome = vi.hoisted(() => {
+  interface RecordedWindow {
+    state: { destroyed: boolean; minimized: boolean; visible: boolean };
+    handlers: Map<string, Array<(event?: unknown, ...args: unknown[]) => void>>;
+    setThumbarButtons: Mock;
+    setProgressBar: Mock;
+    webContents: {
+      handlers: Map<string, Array<(event?: unknown, ...args: unknown[]) => void>>;
+      send: Mock;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  }
+  return {
+    windows: [] as RecordedWindow[],
+    appHandlers: new Map<string, Array<(event: unknown, ...args: unknown[]) => void>>(),
+    ipcOnHandlers: new Map<string, (...args: unknown[]) => unknown>(),
+    logs: [] as unknown[][]
+  };
+});
+
+function makeChromeWindow(): (typeof chrome.windows)[number] {
+  const state = { destroyed: false, minimized: false, visible: false };
+  const handlers = new Map<string, Array<(event?: unknown, ...args: unknown[]) => void>>();
+  const wcHandlers = new Map<string, Array<(event?: unknown, ...args: unknown[]) => void>>();
+  return {
+    state,
+    handlers,
+    isDestroyed: () => state.destroyed,
+    isMinimized: () => state.minimized,
+    isVisible: () => state.visible,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+    getBounds: () => ({ x: 0, y: 0, width: 1280, height: 870 }),
+    setBounds: vi.fn(),
+    setMenuBarVisibility: vi.fn(),
+    isMaximized: () => false,
+    maximize: vi.fn(),
+    hide: vi.fn(),
+    close: vi.fn(),
+    setAlwaysOnTop: vi.fn(),
+    isFullScreen: () => false,
+    setFullScreen: vi.fn(),
+    loadURL: vi.fn(),
+    loadFile: vi.fn(),
+    on: vi.fn((event: string, handler: (event?: unknown, ...args: unknown[]) => void) => {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    }),
+    once: vi.fn((event: string, handler: (event?: unknown, ...args: unknown[]) => void) => {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    }),
+    setThumbarButtons: vi.fn(),
+    setProgressBar: vi.fn(),
+    webContents: {
+      handlers: wcHandlers,
+      send: vi.fn(),
+      setWindowOpenHandler: vi.fn(() => ({ action: 'deny' })),
+      openDevTools: vi.fn(),
+      on: vi.fn((event: string, handler: (event?: unknown, ...args: unknown[]) => void) => {
+        const list = wcHandlers.get(event) ?? [];
+        list.push(handler);
+        wcHandlers.set(event, list);
+      })
+    }
+  };
+}
+
+vi.mock('electron-log', () => ({
+  default: {
+    initialize: vi.fn(),
+    info: vi.fn((...args: unknown[]) => void chrome.logs.push(args)),
+    warn: vi.fn((...args: unknown[]) => void chrome.logs.push(args)),
+    error: vi.fn((...args: unknown[]) => void chrome.logs.push(args)),
+    debug: vi.fn()
+  }
+}));
+
+vi.mock('electron-store', () => ({
+  default: vi.fn(function () {
+    return {
+      get: vi.fn((_key: string, fallback?: unknown) => fallback ?? null),
+      set: vi.fn()
+    };
+  })
+}));
+
+vi.mock('../../src/main/pathUtils', () => ({ isPathSafe: vi.fn(() => true) }));
+// Extended stub set mirrors deepLinkDrain.test.ts (M-WINDOWS-34).
+vi.mock('../../src/main/urlValidator', () => ({
+  validateExternalUrl: vi.fn(() => true),
+  validateNavigationUrl: vi.fn(() => true),
+  isFetchableApiBase: vi.fn(() => true),
+  summarizeUrlForLog: vi.fn((u: unknown) => String(u)),
+  scrubErrorForLog: vi.fn((e: unknown) => String(e))
+}));
+
+vi.mock('electron-updater', () => ({
+  autoUpdater: {
+    on: vi.fn(),
+    checkForUpdates: vi.fn(() => Promise.resolve()),
+    downloadUpdate: vi.fn(),
+    quitAndInstall: vi.fn(),
+    autoDownload: false,
+    autoInstallOnAppQuit: false
+  }
+}));
+
+vi.mock('electron', () => {
+  return {
+    powerMonitor: { on: vi.fn() },
+    app: {
+      getPath: vi.fn(() => '/tmp'),
+      getVersion: vi.fn(() => '1.0.0'),
+      getLocale: vi.fn(() => 'en'),
+      isPackaged: false,
+      whenReady: vi.fn(() => Promise.resolve()),
+      quit: vi.fn(),
+      setAsDefaultProtocolClient: vi.fn(),
+      disableHardwareAcceleration: vi.fn(),
+      on: vi.fn((event: string, handler: (event: unknown, ...args: unknown[]) => void) => {
+        const list = chrome.appHandlers.get(event) ?? [];
+        list.push(handler);
+        chrome.appHandlers.set(event, list);
+      }),
+      once: vi.fn(),
+      requestSingleInstanceLock: vi.fn(() => true)
+    },
+    // vitest@5: constructor mocks must be function/class (arrow impls are not newable).
+    BrowserWindow: Object.assign(
+      vi.fn(function () {
+        const win = makeChromeWindow();
+        chrome.windows.push(win);
+        return win;
+      }),
+      { getAllWindows: vi.fn(() => []) }
+    ),
+    session: { defaultSession: { on: vi.fn(), setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
+    safeStorage: {
+      isEncryptionAvailable: () => false,
+      encryptString: () => {
+        throw new Error('mock safeStorage');
+      },
+      decryptString: () => {
+        throw new Error('mock safeStorage');
+      }
+    },
+    ipcMain: {
+      handle: vi.fn(),
+      on: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
+        chrome.ipcOnHandlers.set(channel, handler);
+      })
+    },
+    protocol: { handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() },
+    shell: { openExternal: vi.fn() },
+    nativeImage: {
+      createFromPath: vi.fn(() => ({ isEmpty: vi.fn(() => false), resize: vi.fn(() => ({})) }))
+    },
+    Menu: {
+      buildFromTemplate: vi.fn(() => ({})),
+      setApplicationMenu: vi.fn()
+    },
+    Tray: vi.fn(function () {
+      return {
+        setToolTip: vi.fn(),
+        setContextMenu: vi.fn(),
+        isDestroyed: vi.fn(() => false),
+        on: vi.fn()
+      };
+    }),
+    dialog: {
+      showOpenDialog: vi.fn(() => Promise.resolve({ canceled: true, filePaths: [] })),
+      showMessageBox: vi.fn(() => Promise.resolve({ response: 0 }))
+    },
+    screen: {
+      getAllDisplays: vi.fn(() => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }]),
+      getPrimaryDisplay: vi.fn(() => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }))
+    },
+    powerSaveBlocker: { isStarted: vi.fn(() => false), start: vi.fn(() => 1), stop: vi.fn() },
+    Notification: Object.assign(
+      vi.fn(function () {
+        return { on: vi.fn(), show: vi.fn() };
+      }),
+      { isSupported: vi.fn(() => true) }
+    )
+  };
+});
+
+function setPlatform(value: string): void {
+  // Node exposes process.platform as a configurable own/prototype property;
+  // a plain assignment is a silent no-op — defineProperty is the probe-safe form.
+  Object.defineProperty(process, 'platform', { value, configurable: true });
+}
+
+const HOST_PLATFORM = process.platform;
+
+afterAll(() => {
+  setPlatform(HOST_PLATFORM);
+});
+
+async function bootMain(): Promise<(typeof chrome.windows)[number]> {
+  vi.resetModules();
+  chrome.windows.length = 0;
+  chrome.appHandlers.clear();
+  chrome.ipcOnHandlers.clear();
+  chrome.logs.length = 0;
+  await import('../../src/main/index');
+  // Drain the whenReady().then microtasks so the boot window exists.
+  await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+  const win = chrome.windows[chrome.windows.length - 1];
+  if (!win) {
+    throw new Error('boot did not construct the main window fake — wiring is untestable');
+  }
+  return win;
+}
+
+function ipcOn(channel: string): (...args: unknown[]) => unknown {
+  const handler = chrome.ipcOnHandlers.get(channel);
+  if (!handler) {
+    throw new Error(`main never registered ipcMain.on('${channel}')`);
+  }
+  return handler;
+}
+
+describe('phlix-windows-014 — win32 chrome guard (source pins)', () => {
+  it('setupThumbarButtons skips non-win32 BEFORE it builds or reaches the call', () => {
+    const fnStart = mainSource.indexOf('export function setupThumbarButtons');
+    expect(fnStart).toBeGreaterThan(-1);
+    const callAt = mainSource.indexOf('mainWindow.setThumbarButtons(buttons)', fnStart);
+    const guardAt = mainSource.indexOf("process.platform !== 'win32'", fnStart);
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(guardAt).toBeLessThan(callAt);
+    // The guard must live inside the function body, not merely above it:
+    // nothing between the guard and the call may close the function first.
+    const between = mainSource.slice(guardAt, callAt);
+    expect(between).not.toMatch(/\n}\n/);
+  });
+
+  it('every setProgressBar arm in playback:progress sits behind its own win32 guard', () => {
+    for (const mode of ['(2)', '(current / total)', '(-1)']) {
+      const expr = mode.replace(/[()]/g, (ch) => `\\${ch}`);
+      expect(
+        mainSource,
+        `setProgressBar${mode} is not platform-guarded (phlix-windows-014)`
+      ).toMatch(new RegExp(`if \\(process\\.platform === 'win32'\\) mainWindow\\.setProgressBar${expr};`));
+    }
+  });
+
+  it('the cleared-session tray tooltip legs stay platform-neutral', () => {
+    // M-WINDOWS-37 must NOT be smuggled behind the win32 guard: the tray is
+    // cross-platform, so the tooltip retirement runs on every host.
+    const chain = mainSource.match(/if \(current === 0 && total > 0\)[\s\S]*?syncTrayTooltip\(\);\s*\}/);
+    expect(chain).not.toBeNull();
+    const tooltipAt = chain![0].indexOf('trayTooltipPlaying = false');
+    const guardAt = chain![0].indexOf("if (process.platform === 'win32') mainWindow.setProgressBar(-1)");
+    expect(tooltipAt).toBeGreaterThan(guardAt);
+    expect(chain![0].slice(guardAt, tooltipAt)).toMatch(/\n\s{4}\/\/ M-WINDOWS-37/);
+  });
+
+  it('the activate handler states its platform status explicitly', () => {
+    const activateAt = mainSource.indexOf("app.on('activate'");
+    expect(activateAt).toBeGreaterThan(-1);
+    const body = mainSource.slice(activateAt, activateAt + 600);
+    expect(body).toContain("process.platform !== 'win32'");
+    expect(body).toMatch(/log\.info\([^)]*phlix-windows-014/);
+    // Registration itself stays unconditional — the deepLinkDrain test seam
+    // (and any future re-seam) drives the re-creation path on every host.
+    expect(body.startsWith("app.on('activate'")).toBe(true);
+  });
+});
+
+describe('phlix-windows-014 — win32 chrome guard (runtime legs)', () => {
+  it('non-win32 boot: ready-to-show + thumbar:update + playback:progress reach NO chrome call', async () => {
+    setPlatform('linux');
+    try {
+      const win = await bootMain();
+      for (const handler of win.handlers.get('ready-to-show') ?? []) {
+        handler({} as unknown);
+      }
+      const sender = win.webContents;
+      ipcOn('thumbar:update')({ sender }, { playing: true });
+      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000 });
+      // Acceptance law: the Linux no-op is now an EXPLICIT skip — the calls
+      // must not even reach the window.
+      expect(win.setThumbarButtons).not.toHaveBeenCalled();
+      expect(win.setProgressBar).not.toHaveBeenCalled();
+    } finally {
+      setPlatform(HOST_PLATFORM);
+    }
+  });
+
+  it('win32 boot: identical behavior — thumbar trio built, progress arms fire', async () => {
+    setPlatform('win32');
+    try {
+      const win = await bootMain();
+      for (const handler of win.handlers.get('ready-to-show') ?? []) {
+        handler({} as unknown);
+      }
+      const sender = win.webContents;
+      ipcOn('thumbar:update')({ sender }, { playing: true });
+      // The three progress arms: indeterminate, fraction, clear.
+      ipcOn('playback:progress')({ sender }, { current: 0, total: 1000 });
+      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000 });
+      ipcOn('playback:progress')({ sender }, { current: 1500, total: 1000 });
+      expect(win.setThumbarButtons).toHaveBeenCalled();
+      const buttons = win.setThumbarButtons.mock.calls[0][0] as unknown[];
+      expect(buttons).toHaveLength(3);
+      expect(win.setProgressBar.mock.calls.map(([mode]) => mode)).toEqual([2, 0.5, -1]);
+      // MW-114 liveness leg untouched: the tick that opened the session flipped
+      // the trio from disabled to enabled.
+      const lastButtons = win.setThumbarButtons.mock.calls[win.setThumbarButtons.mock.calls.length - 1][0] as Array<{ flags: string[] }>;
+      expect(lastButtons[0].flags).toEqual(['enabled']);
+    } finally {
+      setPlatform(HOST_PLATFORM);
+    }
   });
 });
 

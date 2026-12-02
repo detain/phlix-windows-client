@@ -14,6 +14,13 @@
  */
 import { describe, it, expect, vi, type Mock } from 'vitest';
 
+// The thumbar trio + taskbar progress are Windows shell chrome behind explicit
+// win32 guards in src/main/index.ts (phlix-windows-014). This suite asserts the
+// WINDOWS path, so pin the platform for the file; the guards read
+// process.platform at call time and this module-scope statement runs before
+// any boot microtask or test body.
+Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+
 const { prefs, tracks, WIN } = vi.hoisted(() => {
   const prefs = {} as Record<string, unknown>;
   const tracks = {

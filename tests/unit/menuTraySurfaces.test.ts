@@ -18,6 +18,12 @@
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
+// The thumbar trio is Windows shell chrome behind an explicit win32 guard in
+// src/main/index.ts (phlix-windows-014). This suite asserts the WINDOWS path,
+// so pin the platform for the file; the guard reads process.platform at call
+// time and this module-scope statement runs before the boot in beforeAll.
+Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+
 const tracks = vi.hoisted(() => {
   return {
     storeData: new Map<string, unknown>(),
