@@ -90,6 +90,14 @@ function makeFakeApi(): FakeElectronAPI {
 function makePlayer(playing = false) {
   return {
     playing,
+    // phlix-windows-004: media-loaded by default. The gate reads `current`
+    // first (is anything loaded?) and the numbers second; fakes predating the
+    // gate carried neither field and slipped through the duration-only check
+    // as `undefined <= 0 === false`. Command-path tests need a genuinely
+    // playable player — the ghost-state pins live in their own describe.
+    current: { id: 'm1', name: 'Big Buck Bunny' },
+    position: 42,
+    duration: 100,
     play: vi.fn(),
     pause: vi.fn(),
     closePlayer: vi.fn(),
@@ -256,6 +264,11 @@ describe('installFocusGuard', () => {
   function makePlayer(playing = false) {
     return {
       playing,
+      // phlix-windows-004: the relay now gates on loaded media — these
+      // actuation tests need a media-loaded player (see top-level makePlayer).
+      current: { id: 'm1', name: 'Big Buck Bunny' },
+      position: 42,
+      duration: 100,
       play: vi.fn(),
       pause: vi.fn(),
       closePlayer: vi.fn(),
@@ -461,6 +474,10 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
       pause: vi.fn(),
       closePlayer: vi.fn(),
       seekBy: vi.fn(),
+      // phlix-windows-004: media-loaded (the relay gates on `current` +
+      // duration now; these tests pin route/modifier behavior on a real
+      // player — the ghost-state inertness has its own suite below).
+      current: { id: 'm1', name: 'Big Buck Bunny' },
       duration: 100,
       position: 10
     } as any;
@@ -687,7 +704,12 @@ describe('installFocusGuard modifier gate — engine parity (R-WINDOWS-11)', () 
       play: vi.fn(),
       pause: vi.fn(),
       closePlayer: vi.fn(),
-      seekBy: vi.fn()
+      seekBy: vi.fn(),
+      // phlix-windows-004: media-loaded — the Shift-arm parity test expects
+      // actuation; the chord tests refuse before the media gate anyway.
+      current: { id: 'm1', name: 'Big Buck Bunny' },
+      position: 42,
+      duration: 100
     } as any;
   }
 
@@ -882,5 +904,127 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
     // stop-clear helper, which writes no metadata and no playing/paused state.
     expect(bridgeSource).not.toMatch(/setupMediaSession[^a-zA-Z]/);
     expect(bridgeSource).toMatch(/import \{ clearMediaSessionTransport \} from '\.\/mediaSession'/);
+  });
+});
+
+/**
+ * phlix-windows-004 (ghost media): the vendored store's `closePlayer()`
+ * reset clears `current` but leaves position/duration STALE. The parent's
+ * playerCanControl checked only `duration > 0`, so after a close every OS
+ * transport channel kept answering for media that no longer existed —
+ * re-flipping `playing` on the ghost store (which the M-WINDOWS-14 reactive
+ * mirror then re-armed onto the display-sleep blocker and thumbar) — and the
+ * global keyboard relay (never media-gated at all on the parent) turned a
+ * bare Space into a phantom play. The cure is the single `hasPlayableMedia`
+ * predicate (`!!current && duration > 0`) consulted by BOTH arms.
+ *
+ * Every ghost assertion below is RED on the parent: duration stays 100
+ * through the close, so the old gate waved the commands through.
+ */
+describe('ghost-media gate (phlix-windows-004)', () => {
+  /** Exactly the post-closePlayer state: current null, numbers stale. */
+  function makeGhostPlayer() {
+    return {
+      playing: false,
+      current: null as { id?: string; name?: string } | null,
+      position: 42.7,
+      duration: 100,
+      play: vi.fn(),
+      pause: vi.fn(),
+      closePlayer: vi.fn(),
+      seekBy: vi.fn()
+    } as any;
+  }
+
+  function dispatchBare(code: string): KeyboardEvent {
+    const key = code === 'Space' ? ' ' : code;
+    const event = new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    return event;
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = `<div id="plain-div"></div>`;
+    // Off the vendored engine's route (M-WINDOWS-13 jurisdiction) so the
+    // relay is the only keyboard authority — the ghost's lane.
+    history.pushState({}, '', '/app/browse');
+  });
+
+  afterEach(() => {
+    history.pushState({}, '', '/');
+    document.body.innerHTML = '';
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  it('IPC transport arms refuse the ghost state; stop stays legal (red on parent)', () => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = {
+      electronAPI: api
+    };
+    const player = makeGhostPlayer();
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      api.fire('media-play-pause');
+      expect(player.play).not.toHaveBeenCalled();
+      expect(player.pause).not.toHaveBeenCalled();
+      api.fire('media-rewind');
+      api.fire('media-forward');
+      expect(player.seekBy).not.toHaveBeenCalled();
+      // A refused command must not reach the synchronous surface senders —
+      // no phantom re-arm of blocker/thumbar for media that no longer exists.
+      expect(api.updatePowerBlocker).not.toHaveBeenCalled();
+      expect(api.updateThumbar).not.toHaveBeenCalled();
+      // stop is deliberately NOT gated: closing an already-closed player is
+      // legal and idempotent (the mirror clears the surfaces when current
+      // first goes null — the M-WINDOWS-14 self-heal suite pins that).
+      api.fire('media-stop');
+      expect(player.closePlayer).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('the same player answers commands once media is re-loaded (gate is media-truth, not dead)', () => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = {
+      electronAPI: api
+    };
+    const player = makeGhostPlayer();
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      api.fire('media-play-pause');
+      expect(player.play).not.toHaveBeenCalled();
+      // setCurrent-style media load — exactly what the next play does with it.
+      player.current = { id: 'm2', name: 'Sintel' };
+      api.fire('media-play-pause');
+      expect(player.play).toHaveBeenCalledTimes(1);
+      expect(player.pause).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('the global keyboard relay is inert on the ghost state, keys keep native behavior (red on parent)', () => {
+    const player = makeGhostPlayer();
+    const cleanup = installFocusGuard(player);
+    try {
+      const space = dispatchBare('Space');
+      expect(player.play).not.toHaveBeenCalled();
+      expect(player.pause).not.toHaveBeenCalled();
+      // No preventDefault either — the bare key belongs to the page now.
+      expect(space.defaultPrevented).toBe(false);
+      const left = dispatchBare('ArrowLeft');
+      expect(player.seekBy).not.toHaveBeenCalled();
+      expect(left.defaultPrevented).toBe(false);
+
+      // Counterpart: with media loaded the selfsame relay actuates — the
+      // inertness above is ghost-specific, not a broken listener.
+      player.current = { id: 'm2', name: 'Sintel' };
+      const space2 = dispatchBare('Space');
+      expect(player.play).toHaveBeenCalledTimes(1);
+      expect(space2.defaultPrevented).toBe(true);
+    } finally {
+      cleanup();
+    }
   });
 });

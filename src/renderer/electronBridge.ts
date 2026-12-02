@@ -27,9 +27,11 @@ export interface BridgePlayer {
   duration: number;
   /**
    * Loaded media (`current` in the vendored store — a media object or null).
-   * The OS mirror only reads its null/non-null identity: `closePlayer()`
-   * clears it while leaving position/duration stale, so "no media" is the
-   * one fact that must come from `current` and never from the numbers.
+   * The OS mirror and the phlix-windows-004 media-truth gate
+   * (`hasPlayableMedia`) only read its null/non-null identity:
+   * `closePlayer()` clears it while leaving position/duration stale, so
+   * "no media" is the one fact that must come from `current` and never from
+   * the numbers.
    */
   current?: { id?: string; name?: string } | null;
   play: () => void;
@@ -49,12 +51,29 @@ export interface BridgeRouter {
 const SEEK_STEP_SECONDS = 10;
 
 /**
+ * phlix-windows-004: the ONE media-truth predicate. "Media is loaded" comes
+ * from `current` — never from the numbers. The vendored store's
+ * `closePlayer()` clears `current` but leaves position/duration stale, so
+ * the old duration-only gate kept answering transport commands on a closed
+ * player: an OS play/pause re-flipped `playing` on phantom media (which the
+ * reactive mirror then arm-quoted onto the display-sleep blocker and the
+ * thumbar), and the global keyboard relay sought a ghost track. Both the
+ * IPC command gate and the keyboard relay consult exactly this predicate.
+ * Silent by design — callers decide whether a refusal is worth logging.
+ */
+function hasPlayableMedia(player: BridgePlayer): boolean {
+  return !!player?.current && (player.duration ?? 0) > 0;
+}
+
+/**
  * Returns true when the player has media loaded and is ready to accept
- * play/pause/seek commands (duration > 0 means a track is loaded).
- * Guards against sending commands to a closed player.
+ * play/pause/seek commands. Guards against sending commands to a closed
+ * player. The warn is the IPC-path audit trail (a shell button press was
+ * dropped); the keyboard relay consults `hasPlayableMedia` directly — a
+ * bare keypress with no media loaded is not an attempted command.
  */
 function playerCanControl(player: BridgePlayer): boolean {
-  if (!player || player.duration <= 0) {
+  if (!hasPlayableMedia(player)) {
     log.warn('[electronBridge] Player not ready — ignoring media command');
     return false;
   }
@@ -257,6 +276,14 @@ export function installFocusGuard(player: BridgePlayer): () => void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     if (isTextInput(document.activeElement)) return;
+
+    // phlix-windows-004: no media loaded — the relay is inert and the keys
+    // keep their native behavior (no preventDefault, no store mutation on a
+    // ghost player). Same predicate as the IPC command gate; this arm is the
+    // new one — previously the relay had no media gate at all, and off the
+    // player route a bare Space after closePlayer re-flipped `playing` on
+    // phantom media and re-armed every reactive OS surface.
+    if (!hasPlayableMedia(player)) return;
 
     switch (e.code) {
       case 'Space':
