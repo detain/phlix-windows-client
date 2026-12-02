@@ -235,6 +235,12 @@ const electronApiSurface = {
   // after onDeeplink() has subscribed; a subscription-less announce would
   // deliver into a dropped message.
   notifyDeeplinkReady: () => ipcRenderer.send('deeplink:ready'),
+  // S-windows-11 (phlix-windows-065): the inverse announce. Called when the
+  // renderer's deep-link receiver is being torn down (MW-110 gate swap,
+  // beforeunload, HMR dispose) so main stops treating it as live; links that
+  // arrive until the next notifyDeeplinkReady() park in main's pending queue
+  // instead of being delivered to a dead listener.
+  notifyDeeplinkTeardown: () => ipcRenderer.send('deeplink:teardown'),
 
   // W4.5: taskbar thumbnail button state (play/pause icon refresh)
   updateThumbar: (state: { playing: boolean }) => ipcRenderer.send('thumbar:update', state),

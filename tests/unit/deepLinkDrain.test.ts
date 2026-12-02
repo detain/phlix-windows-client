@@ -853,3 +853,114 @@ describe('MW-121 — flood discipline: cap, delivery gate, one honest surface', 
     expect(JSON.stringify(tracks.logs), 'the per-link redacted log lines survive').toContain('[deeplink]');
   });
 });
+
+// ---------------------------------------------------------------------------
+// S-windows-11 (phlix-windows-065): the 'deeplink:teardown' inverse
+// handshake. The renderer announces receiver removal (MW-110 gate swap,
+// beforeunload, HMR dispose); main flips readiness false so links arriving
+// in the gap PARK in the pending queue and replay on the next
+// 'deeplink:ready' handshake instead of being sent to a dead listener.
+// ---------------------------------------------------------------------------
+describe('S-windows-11 gate-teardown announce: queue survives, replay is single', () => {
+  /** The exact signal a tearing-down renderer sends; mirrors announceReadyFrom. */
+  function announceTeardownFrom(sender: unknown): void {
+    const handler = tracks.ipcOnHandlers.get('deeplink:teardown');
+    if (!handler) {
+      throw new Error("main never registered ipcMain.on('deeplink:teardown') — S-windows-11 cure absent");
+    }
+    handler({ sender });
+  }
+
+  it('teardown flips readiness: a link in the gap queues and the next handshake delivers it exactly once', () => {
+    const win = currentWindow();
+    tracks.deepLinkSends.length = 0;
+    announceReadyFrom(win); // warm the receiver
+    announceTeardownFrom(win.webContents); // renderer announces removal
+
+    // Fired inside the gap: must NOT reach the dead listener.
+    enqueueViaSecondInstance('phlix://media/gap-1');
+    expect(tracks.deepLinkSends, 'a torn-down receiver must be sent nothing').toEqual([]);
+
+    // Re-boot handshake: the parked link replays, exactly once.
+    announceReadyFrom(win);
+    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/media/gap-1']]);
+    announceReadyFrom(win);
+    announceReadyFrom(win);
+    expect(tracks.deepLinkSends, 'repeat handshakes cannot re-send the replayed link').toEqual([
+      ['deeplink:open', '/app/media/gap-1']
+    ]);
+  });
+
+  it('teardown from a foreign webContents cannot flip readiness', () => {
+    const win = currentWindow();
+    tracks.deepLinkSends.length = 0;
+    tracks.logs.length = 0;
+    announceReadyFrom(win); // warm
+
+    announceTeardownFrom({ foreign: true }); // stale frame's late announce
+
+    enqueueViaSecondInstance('phlix://media/keep-1'); // readiness survived → delivers
+    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/media/keep-1']]);
+    const logged = tracks.logs.map((args) => args.map(String).join(' ')).join('\n');
+    expect(logged).toContain('Ignored deeplink:teardown from a non-current webContents');
+  });
+
+  it('double teardown is idempotent and a full queue replays FIFO, once each', () => {
+    const win = currentWindow();
+    tracks.deepLinkSends.length = 0;
+    announceReadyFrom(win);
+    announceTeardownFrom(win.webContents);
+    announceTeardownFrom(win.webContents); // HMR dispose + beforeunload stacking
+
+    enqueueViaSecondInstance('phlix://media/down-a');
+    enqueueViaSecondInstance('phlix://media/down-b');
+    expect(tracks.deepLinkSends, 'nothing may reach the dead listener').toEqual([]);
+
+    announceReadyFrom(win);
+    expect(tracks.deepLinkSends).toEqual([
+      ['deeplink:open', '/app/media/down-a'],
+      ['deeplink:open', '/app/media/down-b']
+    ]);
+  });
+
+  it('teardown mid-pump: the URL already parked at its confirm dialog still dispatches (residual), the untouched queue head does not', async () => {
+    const win = currentWindow();
+    tracks.deepLinkSends.length = 0;
+    tracks.dialogCalls.length = 0;
+    tracks.confirmResponse = 0; // accept the invite confirm
+    announceReadyFrom(win);
+
+    // SER-P is shifted and suspended at its dialog; B2 joins the same queue.
+    enqueueViaSecondInstance('phlix://accept-invite/ser-win11');
+    enqueueViaSecondInstance('phlix://media/b2-win11');
+
+    announceTeardownFrom(win.webContents); // renderer tears down mid-confirm
+    await tick(); // dialog settles → pump resumes
+
+    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/accept-invite/ser-win11']]);
+    // The loop-top readiness guard breaks BEFORE the next shift: B2 is never
+    // consumed toward the dead listener (no silent drop either — the deduper
+    // only marks at check, so B2 stays replayable).
+
+    announceReadyFrom(win);
+    expect(tracks.deepLinkSends).toEqual([
+      ['deeplink:open', '/app/accept-invite/ser-win11'],
+      ['deeplink:open', '/app/media/b2-win11']
+    ]);
+  });
+
+  it('teardown coexists with the reload flip (did-start-loading) without wedging the queue', () => {
+    const win = currentWindow();
+    tracks.deepLinkSends.length = 0;
+    announceReadyFrom(win);
+    announceTeardownFrom(win.webContents); // already-false afterwards —
+    fireWebContentsEvent(win, 'did-start-loading'); // the reload flip lands on inert state
+    announceTeardownFrom(win.webContents);
+
+    enqueueViaSecondInstance('phlix://media/late-1');
+    expect(tracks.deepLinkSends, 'links queue while down, they never drop').toEqual([]);
+
+    announceReadyFrom(win);
+    expect(tracks.deepLinkSends).toEqual([['deeplink:open', '/app/media/late-1']]);
+  });
+});

@@ -48,11 +48,31 @@ let _cleanupDeeplink: (() => void) | null = null;
 let _cleanupThemeReporter: (() => void) | null = null;
 
 /**
+ * S-windows-11 (phlix-windows-065): announce the receiver's removal to main
+ * BEFORE any local unsubscribe, so links arriving after this point park in
+ * main's pending queue instead of being delivered to a dead listener — the
+ * inverse of boot()'s subscribe→notifyDeeplinkReady pair. Optional-chained:
+ * browser dev contexts and existing test electronAPI mocks do not carry the
+ * wrapper, and main-side handling is idempotent (a double announce — HMR
+ * dispose plus beforeunload — just flips an already-false flag). The narrow
+ * structural cast is required because src/renderer/types/electron.d.ts is a
+ * closed inline interface (outside this lane's lockset) and has no index
+ * signature.
+ */
+function announceDeeplinkTeardown(): void {
+  const api = window.electronAPI as
+    | (NonNullable<typeof window.electronAPI> & { notifyDeeplinkTeardown?: () => void })
+    | undefined;
+  api?.notifyDeeplinkTeardown?.();
+}
+
+/**
  * Runs all registered renderer teardown functions (bridge, deeplink listeners,
  * launch-theme reporter). Safe to call multiple times; each cleanup is nullified
  * after running.
  */
 function cleanupRenderer(): void {
+  announceDeeplinkTeardown();
   _cleanupBridge?.();
   _cleanupBridge = null;
   _cleanupDeeplink?.();
@@ -674,12 +694,15 @@ export async function boot(): Promise<void> {
   // legally. connectionGateSeq lets ONLY the latest attempt act on its
   // verdict — a slow stale TOO_OLD must never tear down a newer, good one.
   //
-  // Disclosed boundary: between this teardown and the next boot()'s
-  // handshake, main still believes the receiver is live (no new IPC channel
-  // is invented here — the M-WINDOWS-06 handshake law stands untouched).
-  // Deep links fired inside that window are lost exactly as they were to a
-  // crashed renderer sitting on the recovery dialog; the Retry re-boot's
-  // notifyDeeplinkReady re-announces and repairs the state.
+  // S-windows-11 (phlix-windows-065) CLOSED the old disclosed boundary:
+  // cleanupRenderer now announces 'deeplink:teardown' BEFORE unsubscribing,
+  // so main stops believing this receiver is live the moment the gate
+  // teardown runs. Deep links fired between here and the next boot()'s
+  // handshake park in main's pending queue and replay when the re-boot's
+  // notifyDeeplinkReady re-announces. Honest residual: a renderer that dies
+  // WITHOUT running any JS (crash mid-dialog) cannot announce — links then
+  // dispatch to a dead listener exactly as they always did, until the
+  // successor window's did-start-loading/teardown flips flip readiness.
   let mountedApp: { unmount(): void } | null = null;
   let connectionGateSeq = 0;
   const recheckConnectionGate = (base: string): void => {

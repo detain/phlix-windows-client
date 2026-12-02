@@ -211,6 +211,20 @@ async function pumpPendingDeepLinks(win: BrowserWindow): Promise<void> {
         deepLinkReceiverReady = false; // a live window's handshake re-drains
         break;
       }
+      // S-windows-11 (phlix-windows-065): the pump may be mid-await on a
+      // confirm dialog when the renderer announces teardown (or flips
+      // readiness via did-start-loading). Checked BEFORE the shift, a URL
+      // still in the untouched queue is never consumed toward a dead
+      // listener — it stays parked for the next 'deeplink:ready' re-drain.
+      // (Checking after the shift would be a silent drop: the deduper
+      // records-on-check, so an unshift-back-and-recheck would hit its own
+      // mark.) Honest residual: a URL ALREADY past the shift when the flip
+      // lands — the one parked at its confirm dialog — still dispatches to
+      // the departed listener, exactly as a crashed renderer with a dialog
+      // open always did.
+      if (!deepLinkReceiverReady) {
+        break;
+      }
       const url = pendingDeepLinks.shift()!;
       if (deepLinkDeduper.suppresses(url)) {
         log.info(`[deeplink] Duplicate delivery suppressed within ${DEEPLINK_DEDUPE_WINDOW_MS}ms: ${redactDeepLinkUrl(url)}`);
@@ -364,6 +378,28 @@ ipcMain.on('deeplink:ready', (event) => {
   }
   deepLinkReceiverReady = true;
   drainPendingDeepLinks();
+});
+
+// S-windows-11 (phlix-windows-065): the inverse signal. The renderer
+// announces that its receiver is being torn down — the MW-110
+// incompatible-server gate swap, a beforeunload, or an HMR dispose.
+// Readiness flips false so links arriving in the gap between that teardown
+// and the next boot()'s 'deeplink:ready' handshake PARK in the pending
+// queue and replay on the next handshake, instead of being sent to a dead
+// listener and lost — the boundary the renderer's old self-disclosed
+// comment described as links lost "exactly as they were to a crashed
+// renderer". Trusted-sender only, same law as 'deeplink:ready' (the
+// preload bridge is renderer-world only, but the current-webContents check
+// keeps a stale frame from tearing down a live successor's readiness).
+// Idempotent: flipping an already-false flag is inert, so a double announce
+// (HMR dispose + beforeunload) is harmless. No drainPendingDeepLinks()
+// call here — calling it would defeat the flip.
+ipcMain.on('deeplink:teardown', (event) => {
+  if (!senderTrusted(event)) {
+    log.warn('[deeplink] Ignored deeplink:teardown from a non-current webContents');
+    return;
+  }
+  deepLinkReceiverReady = false;
 });
 
 // W-low(d): every key touched via store.get/set is declared here — previously

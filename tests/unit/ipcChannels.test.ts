@@ -522,16 +522,16 @@ describe('IPC channel pairing', () => {
       ].sort());
     });
 
-    it('preload uses exactly seven send channels (set-always-on-top, minimize-to-tray, tray:set-minimize-to-tray, thumbar:update, playback:progress, power:update, deeplink:ready) — W4.5 + M-WINDOWS-06', () => {
-      expect(preloadSend.sort()).toEqual(['minimize-to-tray', 'set-always-on-top', 'tray:set-minimize-to-tray', 'thumbar:update', 'playback:progress', 'power:update', 'deeplink:ready'].sort());
+    it('preload uses exactly eight send channels (set-always-on-top, minimize-to-tray, tray:set-minimize-to-tray, thumbar:update, playback:progress, power:update, deeplink:ready, deeplink:teardown) — W4.5 + M-WINDOWS-06 + S-windows-11', () => {
+      expect(preloadSend.sort()).toEqual(['minimize-to-tray', 'set-always-on-top', 'tray:set-minimize-to-tray', 'thumbar:update', 'playback:progress', 'power:update', 'deeplink:ready', 'deeplink:teardown'].sort());
     });
 
     it('preload uses exactly four sendSync channels — the M-WINDOWS-11 vault surface', () => {
       expect(preloadSendSync.sort()).toEqual(['vault:get', 'vault:set', 'vault:delete', 'vault:is-available'].sort());
     });
 
-    it('main process has exactly eleven on channels — seven send + four sendSync (M-WINDOWS-11 vault) — W4.5 + M-WINDOWS-06', () => {
-      expect(mainOn.sort()).toEqual(['minimize-to-tray', 'set-always-on-top', 'tray:set-minimize-to-tray', 'thumbar:update', 'playback:progress', 'power:update', 'deeplink:ready', 'vault:get', 'vault:set', 'vault:delete', 'vault:is-available'].sort());
+    it('main process has exactly twelve on channels — eight send + four sendSync (M-WINDOWS-11 vault) — W4.5 + M-WINDOWS-06 + S-windows-11', () => {
+      expect(mainOn.sort()).toEqual(['minimize-to-tray', 'set-always-on-top', 'tray:set-minimize-to-tray', 'thumbar:update', 'playback:progress', 'power:update', 'deeplink:ready', 'deeplink:teardown', 'vault:get', 'vault:set', 'vault:delete', 'vault:is-available'].sort());
     });
 
     it('main process sends exactly eleven distinct push channels to renderer', () => {
