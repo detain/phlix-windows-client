@@ -863,10 +863,10 @@ function decodeThumbarGlyph(glyph: ThumbarGlyphName): Electron.NativeImage {
 
 /**
  * Creates the taskbar thumbnail toolbar buttons (rewind | play-pause |
- * forward — M-WINDOWS-50 truth pass: the outer buttons are 10-second SEEKS.
- * Clicks send media-rewind/media-forward and the renderer resolves them to
- * player.seekBy(±SEEK_STEP_SECONDS) (src/renderer/electronBridge.ts); they do
- * NOT change tracks. SMTC previous/next are no longer registered by this
+ * forward — M-WINDOWS-50 truth pass: the outer buttons are ±SEEK_STEP_SECONDS
+ * seeks. Clicks send media-rewind/media-forward and the renderer resolves them
+ * to player.seekBy(±SEEK_STEP_SECONDS) (src/renderer/electronBridge.ts); they
+ * do NOT change tracks. SMTC previous/next are no longer registered by this
  * shell at all (M-WINDOWS-35: the second installer that fed those phantom
  * buttons was removed; playlist management lives in @phlix/ui and the
  * vendored store gates its own SMTC actions). MW-115

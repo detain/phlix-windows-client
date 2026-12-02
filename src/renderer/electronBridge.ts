@@ -250,9 +250,10 @@ function isButtonActivation(el: Element | null): boolean {
  * listeners fire on the same event (document-level bubble
  * listeners cannot see each other), so inside the player route one physical
  * keypress would actuate both: Space toggles play→pause→play (stuttered
- * no-op) and Arrows seek a net ∓15s (relay ∓10 + engine ∓5) against a help
- * table that advertises ±5. Inside `/app/player/*` the vendored engine is
- * therefore the SOLE keyboard authority and this relay defers entirely —
+ * no-op) and Arrows seek a net ∓10s (relay ∓5 + engine ∓5; at the pre-026
+ * 10s relay the net was ∓15s) against a help table that advertises ±5. Inside
+ * `/app/player/*` the vendored engine is therefore the SOLE keyboard
+ * authority and this relay defers entirely —
  * including while the engine deliberately disarms its own keys (shortcut-help
  * overlay / modals gate its `enabled()`); outside that route the engine is
  * unmounted and the relay acts.
