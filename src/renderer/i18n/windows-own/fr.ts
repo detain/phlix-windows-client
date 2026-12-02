@@ -12,6 +12,12 @@
  * the vendored fr SSOT policy — pinned by the fr typography law in
  * tests/unit/i18nLocales.test.ts.
  *
+ * Register census (S-windows-21 / phlix-windows-023): every body that
+ * addresses the user keeps the declared "vous" register — no informal tu
+ * forms. Brand posture (phlix-windows-022): 'Phlix for Windows' travels
+ * verbatim through every boot/consent string — no localized 'for' connector.
+ * Pinned by the windows-own census in tests/unit/rendererI18n.test.ts.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -39,15 +45,15 @@ export const WIN_FR = {
   },
   boot: {
     incompatibleTitle: 'Serveur Phlix trop ancien',
-    incompatibleIntro: 'Ce serveur Phlix est trop ancien pour cette version de Phlix pour Windows.',
+    incompatibleIntro: 'Ce serveur Phlix est trop ancien pour cette version de Phlix for Windows.',
     reportedVersion: 'Le serveur indique la version',
-    requiredVersion: 'Phlix pour Windows nécessite au minimum',
+    requiredVersion: 'Phlix for Windows nécessite au minimum',
     incompatibleAction: 'Demandez au propriétaire du serveur de mettre à jour Phlix Media Server, puis cliquez sur « Réessayer » – le contrôle est relancé sur place, sans redémarrage.',
     incompatibleRetry: 'Réessayer'
 ,
     incompatibleChange: 'Utiliser un autre serveur',
     failTitle: "Phlix n’a pas pu démarrer",
-    failMessage: "L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix pour Windows.",
+    failMessage: "L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix for Windows.",
     failRetry: 'Réessayer',
     checking: 'Vérification…'
   },

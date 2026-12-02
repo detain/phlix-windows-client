@@ -9,6 +9,13 @@
  * 'Admin' is the accepted short de desktop form (Windows/de uses it too) — its
  * equality with English is pinned in the no-English-leak allow-list.
  *
+ * Register census (S-windows-21 / phlix-windows-023): every body that
+ * addresses the user keeps the formal "Sie" register — the deeplink consent
+ * bodies included (S-windows-21 unified the du slips). Brand posture
+ * (phlix-windows-022): 'Phlix for Windows' travels verbatim through every
+ * boot/consent string — no localized 'for' connector. Pinned by the
+ * windows-own census in tests/unit/rendererI18n.test.ts.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -36,15 +43,15 @@ export const WIN_DE = {
   },
   boot: {
     incompatibleTitle: 'Phlix-Server zu alt',
-    incompatibleIntro: 'Dieser Phlix-Server ist für diese Version von Phlix für Windows zu alt.',
+    incompatibleIntro: 'Dieser Phlix-Server ist für diese Version von Phlix for Windows zu alt.',
     reportedVersion: 'Der Server meldet die Version',
-    requiredVersion: 'Phlix für Windows benötigt mindestens',
+    requiredVersion: 'Phlix for Windows benötigt mindestens',
     incompatibleAction: 'Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" – die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.',
     incompatibleRetry: 'Erneut versuchen'
 ,
     incompatibleChange: 'Anderen Server verwenden',
     failTitle: 'Phlix konnte nicht starten',
-    failMessage: 'Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix für Windows neu installieren.',
+    failMessage: 'Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix for Windows neu installieren.',
     failRetry: 'Erneut versuchen',
     checking: 'Prüfe…'
   },
@@ -52,8 +59,8 @@ export const WIN_DE = {
   // this locale's translations of the shipped literals).
   deeplink: {
     hubOnlyTitle: 'Dieser Link gehört zu einem Phlix-Hub',
-    inviteBody: 'Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit deinem Server verbunden – öffne den Link im Browser, in dem du ihn erhalten hast.',
-    serverBody: 'Server-Links gehören zu einem Phlix-Hub. Dieses Fenster ist direkt mit deinem Server verbunden, daher gibt es hier nichts zu öffnen.'
+    inviteBody: 'Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden – öffnen Sie den Link im Browser, in dem Sie ihn erhalten haben.',
+    serverBody: 'Server-Links gehören zu einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden, daher gibt es hier nichts zu öffnen.'
   },
   overlay: {
     sleepTimer: 'Sleep-Timer',

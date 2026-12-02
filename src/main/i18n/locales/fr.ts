@@ -8,8 +8,10 @@
  *   term from the SSOT bundle.
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
- *   Windows' (about.message); the server product name survives only where it
- *   actually names the server (boot.tooOldDetail).
+ *   Windows' (about.message, boot.tooOldMessage — S-windows-21 elected
+ *   posture: verbatim in EVERY string, no localized 'for' connector).
+ *   The server product name survives only where it actually names the
+ *   server (boot.tooOldDetail).
  * - 'Pause' is the standard French media label (thumbar.pause equals the English
  *   word legitimately — pinned in the no-English-leak allow-list).
  * - Thumbar seconds use fr typography '10 s' (space before unit).
@@ -72,7 +74,7 @@ export const fr = {
   },
   boot: {
     tooOldTitle: 'Version du serveur trop ancienne',
-    tooOldMessage: 'Le serveur Phlix auquel cette application s’est connectée est trop ancien pour cette version de Phlix pour Windows.',
+    tooOldMessage: 'Le serveur Phlix auquel cette application s’est connectée est trop ancien pour cette version de Phlix for Windows.',
     tooOldDetail: 'Version du serveur : {serverVersion}\nMinimum requis : {minimumVersion}\n\nDemandez au propriétaire du serveur de mettre à jour Phlix Media Server. Une fois la mise à jour faite, l’application la détecte au prochain contrôle, sans redémarrage.'
   },
   deeplink: {

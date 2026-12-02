@@ -8,6 +8,12 @@
  * search root follows common.searchPlaceholder 'Cerca…' → 'Cerca'.
  * No value here equals its English counterpart.
  *
+ * Register census (S-windows-21 / phlix-windows-023): every body that
+ * addresses the user keeps the declared informal "tu" register — no formal
+ * Lei forms. Brand posture (phlix-windows-022): 'Phlix for Windows' travels
+ * verbatim through every boot/consent string — no localized 'for' connector.
+ * Pinned by the windows-own census in tests/unit/rendererI18n.test.ts.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -35,15 +41,15 @@ export const WIN_IT = {
   },
   boot: {
     incompatibleTitle: 'Server Phlix troppo vecchio',
-    incompatibleIntro: 'Questo server Phlix è troppo vecchio per questa versione di Phlix per Windows.',
+    incompatibleIntro: 'Questo server Phlix è troppo vecchio per questa versione di Phlix for Windows.',
     reportedVersion: 'Il server riporta la versione',
-    requiredVersion: 'Phlix per Windows richiede almeno',
+    requiredVersion: 'Phlix for Windows richiede almeno',
     incompatibleAction: 'Chiedi al proprietario del server di aggiornare Phlix Media Server e premi "Riprova": il controllo viene ripetuto subito, senza riavvio.',
     incompatibleRetry: 'Riprova'
 ,
     incompatibleChange: 'Usa un altro server',
     failTitle: 'Impossibile avviare Phlix',
-    failMessage: "L’applicazione non è riuscita a caricare i dati necessari all’avvio. L’archivio sicuro potrebbe non essere disponibile o l’installazione danneggiata. Riprovare spesso risolve; in caso contrario reinstalla Phlix per Windows.",
+    failMessage: "L’applicazione non è riuscita a caricare i dati necessari all’avvio. L’archivio sicuro potrebbe non essere disponibile o l’installazione danneggiata. Riprovare spesso risolve; in caso contrario reinstalla Phlix for Windows.",
     failRetry: 'Riprova',
     checking: 'Controllo in corso…'
   },

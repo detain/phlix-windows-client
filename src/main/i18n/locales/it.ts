@@ -8,8 +8,10 @@
  *   the SSOT settings term.
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
- *   Windows' (about.message); the server product name survives only where it
- *   actually names the server (boot.tooOldDetail).
+ *   Windows' (about.message, boot.tooOldMessage — S-windows-21 elected
+ *   posture: verbatim in EVERY string, no localized 'for' connector).
+ *   The server product name survives only where it actually names the
+ *   server (boot.tooOldDetail).
  * - 'File' (menu) and 'Stop' (tray/menu) are standard Italian loanwords and
  *   legitimately equal their English spellings — pinned in the no-English-leak
  *   allow-list.
@@ -73,7 +75,7 @@ export const it = {
   },
   boot: {
     tooOldTitle: 'Versione del server troppo vecchia',
-    tooOldMessage: 'Il server Phlix a cui questa app si è connessa è troppo vecchio per questa versione di Phlix per Windows.',
+    tooOldMessage: 'Il server Phlix a cui questa app si è connessa è troppo vecchio per questa versione di Phlix for Windows.',
     tooOldDetail: 'Versione del server: {serverVersion}\nMinimo richiesto: {minimumVersion}\n\nChiedi al proprietario del server di aggiornare Phlix Media Server. Dopo l’aggiornamento, l’app lo rileva al controllo successivo, senza riavvio.'
   },
   deeplink: {

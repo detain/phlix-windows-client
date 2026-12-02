@@ -11,8 +11,10 @@
  *   settings term, 'bandeja' the pt_BR system-tray word.
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
- *   Windows' (about.message); the server product name survives only where it
- *   actually names the server (boot.tooOldDetail).
+ *   Windows' (about.message, boot.tooOldMessage — S-windows-21 elected
+ *   posture: verbatim in EVERY string, no localized 'for' connector).
+ *   The server product name survives only where it actually names the
+ *   server (boot.tooOldDetail).
  * - pt_BR media convention writes seconds as '10s' (no space) in short button
  *   labels — kept compact for the thumbar tooltip.
  *
@@ -74,7 +76,7 @@ export const pt_BR = {
   },
   boot: {
     tooOldTitle: 'Versão do servidor antiga demais',
-    tooOldMessage: 'O servidor Phlix ao qual este aplicativo se conectou é antigo demais para esta versão do Phlix para Windows.',
+    tooOldMessage: 'O servidor Phlix ao qual este aplicativo se conectou é antigo demais para esta versão do Phlix for Windows.',
     tooOldDetail: 'Versão do servidor: {serverVersion}\nMínimo necessário: {minimumVersion}\n\nPeça ao proprietário do servidor para atualizar o Phlix Media Server. Depois de atualizado, o aplicativo detecta na próxima verificação, sem reiniciar.'
   },
   deeplink: {

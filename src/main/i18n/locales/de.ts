@@ -8,8 +8,10 @@
  *   Nach Updates suchen mirror the de ui bundle + Windows shell wording.
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
- *   Windows' (about.message); the server product name survives only where it
- *   actually names the server (boot.tooOldDetail).
+ *   Windows' (about.message, boot.tooOldMessage — S-windows-21 elected
+ *   posture: verbatim in EVERY string, no localized 'for' connector).
+ *   The server product name survives only where it actually names the
+ *   server (boot.tooOldDetail).
  * - 'Pause' is the standard German media label (thumbar.pause equals the English
  *   word legitimately — pinned in the no-English-leak allow-list).
  * - Tray uses the Windows de term 'Infobereich' (system tray).
@@ -72,7 +74,7 @@ export const de = {
   },
   boot: {
     tooOldTitle: 'Server-Version zu alt',
-    tooOldMessage: 'Der Phlix-Server, mit dem sich diese App verbunden hat, ist für diese Version von Phlix für Windows zu alt.',
+    tooOldMessage: 'Der Phlix-Server, mit dem sich diese App verbunden hat, ist für diese Version von Phlix for Windows zu alt.',
     tooOldDetail: 'Server-Version: {serverVersion}\nMindestens erforderlich: {minimumVersion}\n\nBitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren. Nach dem Update erkennt die App es beim nächsten Check von selbst – ein Neustart ist nicht nötig.'
   },
   deeplink: {

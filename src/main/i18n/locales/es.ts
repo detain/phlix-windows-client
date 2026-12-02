@@ -9,8 +9,10 @@
  *   (Ajustes = settings).
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
- *   Windows' (about.message); the server product name survives only where it
- *   actually names the server (boot.tooOldDetail).
+ *   Windows' (about.message, boot.tooOldMessage — S-windows-21 elected
+ *   posture: verbatim in EVERY string, no localized 'for' connector).
+ *   The server product name survives only where it actually names the
+ *   server (boot.tooOldDetail).
  * - Thumbar seconds use es typography '10 s' (space before unit).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
@@ -71,8 +73,8 @@ export const es = {
   },
   boot: {
     tooOldTitle: 'Versión del servidor demasiado antigua',
-    tooOldMessage: 'El servidor Phlix al que se conectó esta aplicación es demasiado antiguo para esta versión de Phlix para Windows.',
-    tooOldDetail: 'Versión del servidor: {serverVersion}\nMínimo requerido: {minimumVersion}\n\nPida al propietario del servidor que actualice Phlix Media Server. Tras la actualización, la aplicación lo detectará en la siguiente comprobación, sin reiniciar.'
+    tooOldMessage: 'El servidor Phlix al que se conectó esta aplicación es demasiado antiguo para esta versión de Phlix for Windows.',
+    tooOldDetail: 'Versión del servidor: {serverVersion}\nMínimo requerido: {minimumVersion}\n\nPide al propietario del servidor que actualice Phlix Media Server. Tras la actualización, la aplicación lo detectará en la siguiente comprobación, sin reiniciar.'
   },
   deeplink: {
     failedTitle: 'No se pudo abrir el enlace',

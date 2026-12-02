@@ -12,6 +12,13 @@
  * client read the same way. `{name}` placeholders are interpolated by `t()`:
  * `t('updater.availableBody', { version: '1.2.3' })`.
  *
+ * ELECTED BRAND POSTURE (phlix-windows-022, S-windows-21): the product name
+ * 'Phlix for Windows' is kept verbatim in EVERY string of EVERY catalog —
+ * localized boot/consent chrome included — never with a translated 'for'
+ * connector. Register law (phlix-windows-023): de addresses the user as
+ * "Sie", es as "tú". Both laws are pinned by the brand/register census in
+ * `tests/unit/mainI18n.test.ts`.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 export const en = {

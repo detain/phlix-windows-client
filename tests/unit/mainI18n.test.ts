@@ -32,6 +32,14 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { en } from '../../src/main/i18n/en';
 import { getMainLocale, setMainLocale, t } from '../../src/main/i18n';
 import type { MainMessageKey } from '../../src/main/i18n';
+// S-windows-21: the brand-posture + register census walks the LOCALIZED
+// catalogs too, so they come in directly (same idiom as i18nLocales.test.ts).
+import { de as MAIN_DE } from '../../src/main/i18n/locales/de';
+import { es as MAIN_ES } from '../../src/main/i18n/locales/es';
+import { fr as MAIN_FR } from '../../src/main/i18n/locales/fr';
+import { it as MAIN_IT } from '../../src/main/i18n/locales/it';
+import { pt_BR as MAIN_PT_BR } from '../../src/main/i18n/locales/pt_BR';
+import { ja as MAIN_JA } from '../../src/main/i18n/locales/ja';
 
 /** The exact strings as they appeared in src/main/index.ts before extraction. */
 const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
@@ -208,5 +216,99 @@ describe('main-process locale resolution', () => {
   it('throws loudly on an unknown key (typed-away at compile time; runtime net)', () => {
     expect(() => t('tray.nope' as MainMessageKey)).toThrow(/Unknown main-process message key "tray\.nope"/);
     expect(() => t('nope.x' as MainMessageKey)).toThrow(/Unknown main-process message key/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S-windows-21 (findings phlix-windows-022 / phlix-windows-023): brand posture
+// and register census over the LOCALIZED main-process catalogs. The English
+// table above pins the born-in-English literals; these describes extend law-
+// giving to every locale leaf:
+//   • ELECTED BRAND POSTURE — the product name is the verbatim English
+//     'Phlix for Windows' in EVERY string, boot and consent included. A
+//     localized 'for' connector (de 'für', es/pt_BR 'para', fr 'pour',
+//     it 'per') must never shadow it, and any leaf mentioning 'Windows'
+//     carries the full brand.
+//   • REGISTER LAW — the main catalog addresses the user German: Sie,
+//     Spanish: tú (the too-old detail's imperative is 'Pide', not 'Pida').
+//   • BYTE PINS for every localized boot string the posture change touched.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** S-windows-21: flatten a main-process locale catalog into [group.key, value] leaves. */
+function flattenedMainLeaves(catalog: Record<string, Record<string, string>>): Array<[string, string]> {
+  return Object.entries(catalog).flatMap(([group, messages]) =>
+    Object.entries(messages).map(([id, value]) => [`${group}.${id}`, value] as [string, string])
+  );
+}
+
+describe('main-process catalog brand posture census [S-windows-21]', () => {
+  const MAIN_CATALOGS: Record<string, Record<string, Record<string, string>>> = {
+    en,
+    de: MAIN_DE,
+    es: MAIN_ES,
+    fr: MAIN_FR,
+    it: MAIN_IT,
+    pt_BR: MAIN_PT_BR,
+    ja: MAIN_JA
+  };
+
+  it('no leaf carries a localized brand-connector phrase', () => {
+    const shadow = /Phlix (?:für|para|pour|per) Windows/;
+    const offenders: string[] = [];
+    for (const [locale, catalog] of Object.entries(MAIN_CATALOGS)) {
+      for (const [key, value] of flattenedMainLeaves(catalog)) {
+        if (shadow.test(value)) offenders.push(`${locale}:${key}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every leaf mentioning Windows carries the verbatim brand', () => {
+    const offenders: string[] = [];
+    for (const [locale, catalog] of Object.entries(MAIN_CATALOGS)) {
+      for (const [key, value] of flattenedMainLeaves(catalog)) {
+        if (value.includes('Windows') && !value.includes('Phlix for Windows')) offenders.push(`${locale}:${key}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('about.message is the bare verbatim brand in every locale', () => {
+    const offenders = Object.entries(MAIN_CATALOGS)
+      .filter(([, catalog]) => catalog.about.message !== 'Phlix for Windows')
+      .map(([locale]) => locale);
+    expect(offenders).toEqual([]);
+  });
+
+  it('pins boot.tooOldMessage byte-for-byte in every localized catalog', () => {
+    expect(MAIN_DE.boot.tooOldMessage).toBe('Der Phlix-Server, mit dem sich diese App verbunden hat, ist für diese Version von Phlix for Windows zu alt.');
+    expect(MAIN_ES.boot.tooOldMessage).toBe('El servidor Phlix al que se conectó esta aplicación es demasiado antiguo para esta versión de Phlix for Windows.');
+    expect(MAIN_FR.boot.tooOldMessage).toBe('Le serveur Phlix auquel cette application s’est connectée est trop ancien pour cette version de Phlix for Windows.');
+    expect(MAIN_IT.boot.tooOldMessage).toBe('Il server Phlix a cui questa app si è connessa è troppo vecchio per questa versione di Phlix for Windows.');
+    expect(MAIN_PT_BR.boot.tooOldMessage).toBe('O servidor Phlix ao qual este aplicativo se conectou é antigo demais para esta versão do Phlix for Windows.');
+    expect(MAIN_JA.boot.tooOldMessage).toBe('このアプリが接続した Phlix サーバーは、このバージョンの Phlix for Windows には古すぎます。');
+  });
+});
+
+describe('main-process catalog register census [S-windows-21]', () => {
+  const INFORMAL_DE = /\b(?:du|dich|dir|dein|deine|deinem|deinen|deiner)\b/;
+  const FORMAL_ES = /\b(?:Pida|Pidan|usted|ustedes)\b/i;
+
+  it('German addresses the user with Sie across the whole main catalog', () => {
+    const offenders = flattenedMainLeaves(MAIN_DE)
+      .filter(([, value]) => INFORMAL_DE.test(value))
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
+  it('Spanish addresses the user with tú across the whole main catalog', () => {
+    const offenders = flattenedMainLeaves(MAIN_ES)
+      .filter(([, value]) => FORMAL_ES.test(value))
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
+  it('pins the Spanish boot.tooOldDetail tú imperative byte-for-byte', () => {
+    expect(MAIN_ES.boot.tooOldDetail).toBe('Versión del servidor: {serverVersion}\nMínimo requerido: {minimumVersion}\n\nPide al propietario del servidor que actualice Phlix Media Server. Tras la actualización, la aplicación lo detectará en la siguiente comprobación, sin reiniciar.');
   });
 });

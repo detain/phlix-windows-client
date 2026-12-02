@@ -12,6 +12,12 @@
  * Note es 'Explorar' ≠ pt_BR 'Explorar' collide only on the verb root — both
  * differ from their English counterparts, so no allow-list entry is needed.
  *
+ * Register census (S-windows-21 / phlix-windows-023): every body that
+ * addresses the user keeps the declared "você" register — no informal tu/tua
+ * forms. Brand posture (phlix-windows-022): 'Phlix for Windows' travels
+ * verbatim through every boot/consent string — no localized 'for' connector.
+ * Pinned by the windows-own census in tests/unit/rendererI18n.test.ts.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -39,15 +45,15 @@ export const WIN_PT_BR = {
   },
   boot: {
     incompatibleTitle: 'Servidor Phlix antigo demais',
-    incompatibleIntro: 'Este servidor Phlix é antigo demais para esta versão do Phlix para Windows.',
+    incompatibleIntro: 'Este servidor Phlix é antigo demais para esta versão do Phlix for Windows.',
     reportedVersion: 'O servidor informa a versão',
-    requiredVersion: 'Phlix para Windows exige no mínimo',
+    requiredVersion: 'Phlix for Windows exige no mínimo',
     incompatibleAction: 'Peça ao proprietário do servidor para atualizar o Phlix Media Server e clique em "Tentar novamente" — a verificação é refeita na hora, sem reiniciar.',
     incompatibleRetry: 'Tentar novamente'
 ,
     incompatibleChange: 'Usar um servidor diferente',
     failTitle: 'O Phlix não pôde iniciar',
-    failMessage: 'O aplicativo não conseguiu carregar o que é necessário para abrir. O armazenamento seguro pode estar indisponível ou a instalação danificada. Tentar novamente geralmente resolve; caso contrário, reinstale o Phlix para Windows.',
+    failMessage: 'O aplicativo não conseguiu carregar o que é necessário para abrir. O armazenamento seguro pode estar indisponível ou a instalação danificada. Tentar novamente geralmente resolve; caso contrário, reinstale o Phlix for Windows.',
     failRetry: 'Tentar novamente',
     checking: 'Verificando…'
   },
