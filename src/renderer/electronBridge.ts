@@ -49,8 +49,16 @@ export interface BridgeRouter {
   push: (to: string) => unknown;
 }
 
-/** Seconds the tray/menu Rewind & Fast-Forward controls jump. */
-const SEEK_STEP_SECONDS = 10;
+/**
+ * Seconds every shell-path seek jumps — the tray/menu Rewind & Fast-Forward
+ * commands and the document-wide ArrowLeft/ArrowRight relay. Deliberately
+ * equal to the vendored `@phlix/ui` keyboard engine's own ±5 arrow step
+ * (phlix-windows-026: one number, both paths, so the step a user feels never
+ * changes when the player mounts). The menu/thumbar LABELS still read
+ * 'Rewind 10s'/'Forward 10s' — that copy rides the S-windows-21/22 i18n
+ * catalog lock chain; grep 'Rewind' under src/main/i18n/ to re-verify.
+ */
+const SEEK_STEP_SECONDS = 5;
 
 /**
  * phlix-windows-004: the ONE media-truth predicate. "Media is loaded" comes

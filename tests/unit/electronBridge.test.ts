@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -168,9 +168,9 @@ describe('wireElectronBridge', () => {
     const router: BridgeRouter = { push: vi.fn() };
     wireElectronBridge(player, router);
     fakeApi.fire('media-rewind');
-    expect(player.seekBy).toHaveBeenNthCalledWith(1, -10);
+    expect(player.seekBy).toHaveBeenNthCalledWith(1, -5);
     fakeApi.fire('media-forward');
-    expect(player.seekBy).toHaveBeenNthCalledWith(2, 10);
+    expect(player.seekBy).toHaveBeenNthCalledWith(2, 5);
     expect(player.play).not.toHaveBeenCalled();
     expect(player.pause).not.toHaveBeenCalled();
     expect(player.closePlayer).not.toHaveBeenCalled();
@@ -314,19 +314,47 @@ describe('installFocusGuard', () => {
     cleanup();
   });
 
-  it('ArrowLeft seeks backward by 10 seconds', () => {
+  it('ArrowLeft seeks backward by 5 seconds (engine-aligned, phlix-windows-026)', () => {
     const player = makePlayer(true);
     const cleanup = installFocusGuard(player);
     simulateKeyDown('ArrowLeft', document.getElementById('regular-div'));
-    expect(player.seekBy).toHaveBeenCalledWith(-10);
+    expect(player.seekBy).toHaveBeenCalledWith(-5);
     cleanup();
   });
 
-  it('ArrowRight seeks forward by 10 seconds', () => {
+  it('ArrowRight seeks forward by 5 seconds (engine-aligned, phlix-windows-026)', () => {
     const player = makePlayer(true);
     const cleanup = installFocusGuard(player);
     simulateKeyDown('ArrowRight', document.getElementById('regular-div'));
-    expect(player.seekBy).toHaveBeenCalledWith(10);
+    expect(player.seekBy).toHaveBeenCalledWith(5);
+    cleanup();
+  });
+
+  it('relay step equals the vendored engine arrow step — one number, both paths (phlix-windows-026)', () => {
+    // The vendored @phlix/ui keyboard engine actuates ArrowLeft/ArrowRight as
+    // seekBy(∓5); the shell relay (SEEK_STEP_SECONDS) must carry the SAME
+    // number so the felt step never changes when the player mounts. The
+    // shortcuts chunk file name rotates its build hash per release (symbol-
+    // anchor law, S-windows-13), so the chunk is located by prefix, never by
+    // a hashed coordinate.
+    const distDir = resolve(__dirname, '../../node_modules/@phlix/ui/dist');
+    const chunk = readdirSync(distDir)
+      .filter((f) => f.startsWith('shortcuts-') && f.endsWith('.js'))
+      .sort()[0];
+    if (!chunk) {
+      throw new Error(
+        'no @phlix/ui shortcuts chunk in the installed dist — the engine-step pin would be blind'
+      );
+    }
+    const engineSrc = readFileSync(resolve(distDir, chunk), 'utf8');
+    expect(engineSrc).toContain('seekBy(-5)');
+    expect(engineSrc).toContain('seekBy(5)');
+    // The shell side of the same law: a relayed ArrowRight seeks exactly 5,
+    // the number the engine above advertises.
+    const player = makePlayer(true);
+    const cleanup = installFocusGuard(player);
+    simulateKeyDown('ArrowLeft', document.getElementById('regular-div'));
+    expect(player.seekBy).toHaveBeenCalledWith(-5);
     cleanup();
   });
 
@@ -616,8 +644,8 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
     dispatchKey('ArrowLeft', 'ArrowLeft');
     dispatchKey('ArrowRight', 'ArrowRight');
     expect(player.play).toHaveBeenCalledTimes(1);
-    expect(player.seekBy).toHaveBeenNthCalledWith(1, -10);
-    expect(player.seekBy).toHaveBeenNthCalledWith(2, 10);
+    expect(player.seekBy).toHaveBeenNthCalledWith(1, -5);
+    expect(player.seekBy).toHaveBeenNthCalledWith(2, 5);
     cleanup();
   });
 
@@ -743,7 +771,7 @@ describe('installFocusGuard modifier gate — engine parity (R-WINDOWS-11)', () 
     const player = makeModPlayer(true);
     const cleanup = installFocusGuard(player);
     dispatchChord('ArrowLeft', { shiftKey: true });
-    expect(player.seekBy).toHaveBeenCalledWith(-10);
+    expect(player.seekBy).toHaveBeenCalledWith(-5);
     cleanup();
   });
 });

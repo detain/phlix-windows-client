@@ -35,7 +35,7 @@ Informal usage: in user-facing copy, "your Phlix server" (lowercase `server`) is
 - **Video Player** - Full-featured video playback with controls
 - **System Tray Integration** - Minimize to tray with media controls
 - **Native Menus** - Full application menu with keyboard shortcuts
-- **Media Keys** - Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 10s) routed into the player
+- **Media Keys** - Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player
 - **Authentication** - Secure login with session persistence (handled by `@phlix/ui`)
 - **Shared UI** - Modern Vue 3 interface from `@phlix/ui` with the Nocturne theme (deliberate default — the client does not follow the OS dark/light preference; one consistent look across every launch is the estate-wide brand posture. Change it any time in Settings, which persists to your server profile)
 - **Settings Management** - Configurable preferences including minimize-to-tray behavior and a desktop-notifications toggle (View menu or tray menu)
@@ -162,7 +162,7 @@ document-scoped — no menu row displays a key it does not register:
 |------|--------------|-------|
 | `F11` | Toggle fullscreen | Anywhere in the app (registered menu accelerator) |
 | `Ctrl` + `,` | Open Settings | Anywhere in the app (registered menu accelerator) |
-| `Space`, `←`, `→` | Play/pause, seek −10 s / +10 s | Everywhere **outside** the player: the Electron shell relays these bare keys document-wide to the running playback — text fields and button activation are exempt, so typing is never hijacked. Inside the player route the shared web player's own keyboard engine owns the same keys, and the relay deliberately stands down there so nothing double-fires. They are deliberately *not* registered as menu accelerators, and the Playback menu rows carry no hint for them. Tray/thumbar/menu **clicks** route the same actions to the player regardless of focus. |
+| `Space`, `←`, `→` | Play/pause, seek −5 s / +5 s | Everywhere **outside** the player: the Electron shell relays these bare keys document-wide to the running playback at the same ±5 s step the player itself uses — text fields and button activation are exempt, so typing is never hijacked. Inside the player route the shared web player's own keyboard engine owns the same keys (also ±5 s), and the relay deliberately stands down there so nothing double-fires; one number, both paths. They are deliberately *not* registered as menu accelerators, and the Playback menu rows carry no hint for them. Tray/thumbar/menu **clicks** route the same ±5 s actions to the player regardless of focus. |
 | `Ctrl` + `Z`/`X`/`C`/`V`, `Ctrl` + `A` | Undo, cut, copy, paste, select all | Editable text and selections (standard Windows Edit-menu roles) |
 
 The Playback menu's transport rows display no shortcut text: a menu row that
@@ -790,7 +790,7 @@ MIT License - see project repository for details.
 - **Thin renderer + local surfaces** — Boots `@phlix/ui` via `createPhlixApp()`; ships local player overlays (SleepTimer/PiP via `overlay.tsx`), a boot-failure screen with Retry, own i18n catalogs, and a DPAPI token-store adapter WIRED into the vendored ui's `tokenStore` seam (auth tokens seal into `%APPDATA%` via safeStorage; plaintext rows fold on first launch)
 - **System tray** — Minimize-to-tray, tray menu with media controls
 - **Native menus** — Full File/Edit/Playback/View/Help menu bar; the registered accelerators (`F11`, `Ctrl+,`) plus native Edit roles — see *Keyboard shortcuts*
-- **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 10s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
+- **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
 - **Packaging** — NSIS installer and APPX package via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
 - **Coverage** — The authoritative coverage gate is vitest's `lines: 54` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` job in `.github/workflows/test.yml` (the windows leg and the build-pipeline test run execute bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
