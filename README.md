@@ -687,6 +687,72 @@ copy (Features + What works bullets, how-to steps), and retire the pins together
 - Run `npm rebuild` to rebuild native dependencies
 - Ensure electron-builder is up to date
 
+### No audio in the player
+
+Video moving but nothing to hear? Work the list top to bottom — the first two
+steps cover nearly every case, and they separate the three different mutes that
+can be at play: the **player's** own mute, **Windows'** system volume, and an
+autoplay rule that muted a title without asking you.
+
+**1. Check the player's own volume and mute (app-side).**
+- The control bar near the bottom-right carries the mute button and volume
+  slider, next to the speed, quality and CC controls.
+- While muted the slider reads `0`, but the app keeps your previous level in
+  memory: unmuting restores the slider to where you left it. Dragging the
+  slider down to `0` mutes the same way. The level is persisted, so the player
+  opens with the volume you last chose.
+- A title started without its own click on play (an advanced episode, a
+  resume) can start muted when the platform's autoplay policy refuses an
+  unmuted start — the mute icon then shows even though you never pressed it.
+  One click on mute/unmute brings the sound back, and every new title is
+  attempted with sound first before any muted fallback.
+
+**2. Check Windows' side of the sound (system-side).**
+- System volume and per-app volume live in Windows, not in Phlix. Right-click
+  the taskbar speaker and open the volume mixer: Windows remembers a volume
+  per application, so an old adjustment can silence Phlix alone while the rest
+  of the desktop plays.
+- There is deliberately **no audio-device picker inside the app** — this is a
+  thin shell, and Phlix plays through whatever Windows sets as the **Default
+  Output Device**. Switch the default from the taskbar speaker flyout or
+  Settings → System → Sound; if a title already playing keeps talking to the
+  old device, **Stop** it (Playback menu or tray) and start it again. To send
+  Phlix to one device while everything else uses another, use Windows'
+  per-app sound settings (Settings → System → Sound → volume mixer / app
+  preferences).
+
+**3. Multi-audio titles: pick the track.**
+- Titles that carry several audio tracks (dubs, commentary) do not switch
+  language by themselves. The player's control bar has a **CC** button that
+  opens one popover holding both lists: pick your subtitle under *Subtitles*
+  and your language under **Audio**.
+- The **Audio** list only appears when tracks exist to pick. A single-track
+  title shows nothing to choose, and a source whose master is genuinely
+  silent shows no Audio list at all — the player cannot offer audio the file
+  does not carry.
+
+**4. Silent only on a pinned quality? That is an old-server class.**
+- If **Auto** has sound but a fixed quality (especially **Original**) plays
+  silent, usually on multi-audio content, the fault is the Phlix *server* you
+  are connected to, not the app: older server builds cut fixed-quality streams
+  without attaching the title's audio tracks. Updating the **server** to a
+  current release is the real fix (this app never needs reinstalling for it).
+- Until then, set quality back to **Auto** — those streams always carry audio.
+
+**5. Retry steps, in order.**
+- Pause and resume from the control bar, the **Playback** menu, the tray
+  icon's transport entries, or Windows' own media keys.
+- **Stop** the item (Playback menu or tray) and play it again from the start.
+- If the app has failed hard, the "Something went wrong…" recovery dialog's
+  **Reload** button restores the window without quitting Phlix (production
+  builds have no menu reload command — that one is developer-only).
+- Fully quit from the tray icon (**Quit** — closing the window usually only
+  hides Phlix to the tray while media keeps playing, which is not a quit) and
+  relaunch.
+- Still silent? Skim the newest file in `%APPDATA%\Phlix\logs\` and try a
+  different title — if other videos have sound, suspect the asset (a silent
+  master or missing audio stream), not the app.
+
 ### Logs
 
 Application logs are stored in (same packaged-vs-source naming as *Configuration*):
