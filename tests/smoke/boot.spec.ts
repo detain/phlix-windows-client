@@ -13,17 +13,19 @@
  * - W0.1: window.electronAPI not defined (preload script failed to load)
  * - W0.3: device ID hardcoded as 'windows-dev' instead of a real UUID
  * - W0.4: renderer not navigating to /app/* route
- * - W0.4b/c: renderer committing an app:// error page (403 'Forbidden' / 404) or
- *   an unmounted shell instead of the booted SPA — content assertions, because
- *   the URL regex alone passed for ~8 weeks while the window rendered the
- *   protocol handler's 403 page (boot defect fixed in f659ab0; preload guards
- *   W0.1/W0.3 also pass on error pages, so only rendered content can tell).
+ * - W0.4b/c: renderer committing an app:// error document (the branded
+ *   'Not allowed' / 'Page unavailable' / 'Renderer unreadable' bodies emitted
+ *   by appError() in src/main/index.ts) or an unmounted shell instead of the
+ *   booted SPA — content assertions, because the URL regex alone passed for
+ *   ~8 weeks while the window rendered the protocol handler's 403 page (boot
+ *   defect fixed in f659ab0; preload guards W0.1/W0.3 also pass on error
+ *   pages, so only rendered content can tell).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 
 import { test, expect, chromium } from '@playwright/test';
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import path from 'path';
 
 const ELECTRON_PORT = 9222;
@@ -33,23 +35,35 @@ const ELECTRON_PORT = 9222;
 const ELECTRON_HOST = '127.0.0.1';
 
 /**
- * Kill the Electron process AND its process group.
+ * Kill the Electron process AND its process tree.
  *
  * The child is spawned with `detached: true`, so it leads its own process group
  * (xvfb-run → Xvfb → Electron → renderer/gpu children). Killing just the direct
  * child leaves Electron running orphaned — it keeps the single-instance lock and
  * holds port 9222, which makes subsequent smoke runs fail to bind. On POSIX,
- * signal the negative PID (the group); on Windows fall back to the plain kill.
+ * signal the negative PID (the group).
+ *
+ * On Windows the direct child is only the cmd.exe wrapper that `shell: true`
+ * creates around electron.cmd; proc.kill() signals the wrapper and the detached
+ * Electron tree survives (phlix-windows-060). taskkill /T /F walks the wrapper's
+ * whole tree instead. A non-zero exit is tolerated (the tree may already be
+ * gone) and falls through to the plain kill, which is likewise idempotent.
  */
 function killElectronProcess(proc: ChildProcess): void {
   if (!proc.pid) return;
-  if (process.platform !== 'win32') {
-    try {
-      process.kill(-proc.pid, 'SIGTERM');
-      return;
-    } catch {
-      // Group kill failed — fall through to a direct kill.
-    }
+  if (process.platform === 'win32') {
+    const treeKill = spawnSync('taskkill', ['/T', '/F', '/PID', String(proc.pid)], {
+      stdio: 'ignore',
+    });
+    if (treeKill.status === 0) return;
+    proc.kill();
+    return;
+  }
+  try {
+    process.kill(-proc.pid, 'SIGTERM');
+    return;
+  } catch {
+    // Group kill failed — fall through to a direct kill.
   }
   proc.kill();
 }
@@ -58,7 +72,7 @@ function killElectronProcess(proc: ChildProcess): void {
 // the survivor keeps the CDP port (9222) and the app single-instance lock, so
 // the NEXT smoke run would silently attach to the stale instance instead of
 // its own build — observed while hardening W0.4b (a falsification failure left
-// a Forbidden-page instance running and poisoned the following green check).
+// an error-page instance running and poisoned the following green check).
 // afterEach runs on every exit path; killElectronProcess is idempotent.
 let activeElectron: ChildProcess | null = null;
 
@@ -69,20 +83,32 @@ test.afterEach(() => {
   }
 });
 
-test('boot smoke test', async () => {
-  // Path to the compiled main process entry
-  const distMainPath = path.resolve(__dirname, '../../dist/main/index.js');
+type ElectronLaunch =
+  | { ok: true; proc: ChildProcess; output: () => string }
+  | { ok: false; reason: string; output: () => string };
 
-  // Build the spawn command based on platform
-  // Windows: use electron.cmd directly
-  // Linux: wrap with xvfb-run to provide virtual display in headless CI
+/**
+ * Spawn Electron (detached, leading its own process group) and wait for its
+ * CDP endpoint to answer.
+ *
+ * `sandbox` controls the --no-sandbox flag (phlix-windows-061): the Windows
+ * leg boots SANDBOXED first so CI validates the packaged sandbox posture, and
+ * the test body only retries sandbox-off when that boot fails. Linux/macOS
+ * boot with --no-sandbox exactly as before — the pre-existing runner shape the
+ * POSIX branch of this harness is pinned to.
+ *
+ * On a failed boot the attempt's own process tree is killed before returning,
+ * so a sandboxed first failure cannot hold port 9222 or the single-instance
+ * lock against the fallback attempt.
+ */
+async function launchElectron(distMainPath: string, sandbox: boolean): Promise<ElectronLaunch> {
   const isWindows = process.platform === 'win32';
   const isLinux = process.platform === 'linux';
 
   const electronArgs = [
     distMainPath,
     `--disable-gpu`,
-    `--no-sandbox`,
+    ...(sandbox ? [] : [`--no-sandbox`]),
     `--remote-debugging-address=${ELECTRON_HOST}`,
     `--remote-debugging-port=${ELECTRON_PORT}`,
   ];
@@ -135,6 +161,7 @@ test('boot smoke test', async () => {
   let childOutput = '';
   electronProcess.stdout?.on('data', (chunk) => { childOutput += chunk.toString(); });
   electronProcess.stderr?.on('data', (chunk) => { childOutput += chunk.toString(); });
+  const output = () => childOutput;
 
   // Prevent the child process from keeping the parent alive
   electronProcess.unref();
@@ -160,17 +187,48 @@ test('boot smoke test', async () => {
 
   if (electronProcess.exitCode !== null) {
     killElectronProcess(electronProcess);
-    throw new Error(
-      `Electron process exited early with code ${electronProcess.exitCode}\n--- child output ---\n${childOutput}`
-    );
+    return {
+      ok: false,
+      reason: `Electron process exited early with code ${electronProcess.exitCode}`,
+      output,
+    };
   }
 
   if (!cdpReady) {
     killElectronProcess(electronProcess);
-    throw new Error(
-      `Electron never exposed the CDP endpoint at ${cdpUrl}\n--- child output ---\n${childOutput}`
-    );
+    return { ok: false, reason: `Electron never exposed the CDP endpoint at ${cdpUrl}`, output };
   }
+
+  return { ok: true, proc: electronProcess, output };
+}
+
+test('boot smoke test', async () => {
+  // Path to the compiled main process entry
+  const distMainPath = path.resolve(__dirname, '../../dist/main/index.js');
+  const isWindows = process.platform === 'win32';
+  const cdpUrl = `http://${ELECTRON_HOST}:${ELECTRON_PORT}`;
+
+  // phlix-windows-061: try a SANDBOXED boot first on Windows — the shipped
+  // posture — so a sandbox regression surfaces in CI instead of shipping
+  // silently under a permanent --no-sandbox. Only when that boot fails does
+  // the leg retry with --no-sandbox, and the retry is DISCLOSED as a test
+  // annotation (visible in the Playwright report) rather than passing quietly.
+  // Linux/macOS keep the single --no-sandbox attempt: behavior unchanged.
+  let launch = await launchElectron(distMainPath, isWindows);
+  if (!launch.ok && isWindows) {
+    test.info().annotations.push({
+      type: 'sandbox-fallback',
+      description:
+        `phlix-windows-061: sandboxed Electron boot failed (${launch.reason}); ` +
+        'retried with --no-sandbox. This leg did NOT validate the packaged sandbox posture.',
+    });
+    launch = await launchElectron(distMainPath, false);
+  }
+  if (!launch.ok) {
+    throw new Error(`${launch.reason}\n--- child output ---\n${launch.output()}`);
+  }
+
+  const electronProcess = launch.proc;
 
   // Attach Playwright to the running Electron instance via CDP
   let browser;
@@ -180,7 +238,7 @@ test('boot smoke test', async () => {
     killElectronProcess(electronProcess);
     // tsconfig lib is ES2020 (no ErrorOptions): attach the cause by hand.
     const wrapped = new Error(
-      `Failed to connect to Electron via CDP: ${connectError}\n--- child output ---\n${childOutput}`
+      `Failed to connect to Electron via CDP: ${connectError}\n--- child output ---\n${launch.output()}`
     );
     (wrapped as Error & { cause?: unknown }).cause = connectError;
     throw wrapped;
@@ -221,10 +279,17 @@ test('boot smoke test', async () => {
   expect(url.pathname).toMatch(/^\/app/);
 
   // --- W0.4b guard: the committed document must not carry an app:// error-page
-  // signature. setupAppProtocolHandler() emits exactly `new Response('Forbidden',
-  // { status: 403 })` (and a 'Not Found' 404 fallback); Chromium commits those
-  // bodies as the page document, so the marker text lands in <body>. Checked
-  // first because it fails fast with the rendered text in the message.
+  // signature. setupAppProtocolHandler() answers refusals through appError()
+  // (src/main/index.ts), which renders branded error documents with the titles
+  // 'Not allowed' (403), 'Page unavailable' (404) and 'Renderer unreadable'
+  // (500); as text/html bodies Chromium commits them as the page document, so
+  // the marker text lands in <body>. (The previous matcher asserted absence of
+  // 'Forbidden' — a string the handler stopped emitting when appError()
+  // replaced the bare `new Response('Forbidden', ...)` bodies, making the belt
+  // vacuous; phlix-windows-066.) These three titles exist only in the error
+  // documents — zero occurrences in the renderer bundle — and none appear in
+  // successful-boot copy, so the match cannot false-positive. Checked before
+  // the mount guards because it fails fast with the rendered text in the message.
   const documentText = await window.evaluate(() => {
     const element = document.body ?? document.documentElement;
     return element ? (element.textContent ?? '') : '<no document body>';
@@ -232,7 +297,7 @@ test('boot smoke test', async () => {
   expect(
     documentText,
     `boot document carries an app:// error-page signature; rendered document was: ${JSON.stringify(documentText.slice(0, 200))}`
-  ).not.toMatch(/Forbidden/);
+  ).not.toMatch(/Not allowed|Page unavailable|Renderer unreadable/);
 
   // --- W0.4c guard: the SPA shell must be present AND mounted ---
   // index.html declares <div id="phlix-app"></div> and boot() calls
