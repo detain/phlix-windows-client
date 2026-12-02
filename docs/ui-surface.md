@@ -27,9 +27,10 @@ which are wired in this repo (`phlix-windows-client` — verdicts re-derived at 
   menus and routes. Verdicts were re-derived against the shipped `buildMenu`/`buildExtraRoutes` and
   the router that `createPhlixApp` builds from them at the pinned `@phlix/ui` **v1.0.3** — live
   headless census, both modes: server mode registers 41 paths (18 shell app-routes incl. `playlists`/
-  `playlists/:id`/`profiles`, 21 `buildAdminRoutes()` children incl. `/app/admin/tasks`, plus
-  `/app/library/scan`); hub mode registers 35 paths (19 shell app-routes incl. the hub-only
-  `/app/mcp-tokens`, the 8 windows hub pages, 7 `buildHubAdminRoutes()` children). Every
+  `playlists/:id`/`profiles`, 21 `buildAdminRoutes()` children incl. `/app/admin/tasks`, the
+  `/app/admin` parent record, plus `/app/library/scan` — 18+21+1+1); hub mode registers 35 paths
+  (19 shell app-routes incl. the hub-only `/app/mcp-tokens`, the 8 windows hub pages, 7
+  `buildHubAdminRoutes()` children plus the `/app/admin` parent record — 19+8+7+1). Every
   `buildMenu` `to` target is LIVE in its mode (server 8/8, hub 9/9 — pinned by
   `tests/unit/routeReachability.test.ts`); the former dead-nav four entries (`books`, `audiobooks`,
   `photos`, `search`) were removed from `buildMenu('server')` by S-windows-15 (commit 494d357) and
