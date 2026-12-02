@@ -535,13 +535,18 @@ The project uses GitHub Actions for continuous integration:
 > repo side.** The lane can be exercised without shipping anything anyone should
 > install: point a scratch `v*.*.*` tag at a throwaway commit whose `package.json`
 > carries the matching number (`version-check` fails a mismatched tag — itself one of
-> the legs rehearsal proves), let the tag chain run end to end, then immediately
-> withdraw the resulting release per *Bad release?* step 1 (pre-release flag). Real
-> clients stay inert throughout: `allowPrerelease`/`autoDownload` are both `false`
-> and `allowDowngrade` stays `false` (never set in this repo), so a scratch feed
-> entry at or below the installed version is never accepted. Whether to rehearse on
-> a scratch tag first, or to let the first real versioned release be the proving run,
-> is reserved to the owner; no scratch tag has been pushed and none is planned here.
+> the legs rehearsal proves). Number that tag **at or below the version clients
+> actually run** — today `1.0.0` — and let the tag chain run end to end, then
+> immediately withdraw the resulting release per *Bad release?* step 1 (pre-release
+> flag). Real clients stay inert throughout: `allowPrerelease`/`autoDownload` are
+> both `false` and `allowDowngrade` stays `false` (never set in this repo), so a
+> scratch feed entry at or below the installed version is never accepted. An
+> above-installed number voids that guarantee: between publish and withdrawal the
+> boot/6 h checks raise a clickable "Update available" prompt, and a client that
+> accepts it installs the scratch build and the withdrawal strands it there
+> (*Bad release?* step 4). Whether to rehearse on a scratch tag first, or to let the
+> first real versioned release be the proving run, is reserved to the owner; no
+> scratch tag has been pushed and none is planned here.
 
 ### Bad release? Withdrawing and rolling back
 
