@@ -120,7 +120,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-import { enforceTitleProvenance } from '../../src/main/index';
+import { enforceTitleProvenance, buildContextMenuTemplate, foreignChromeTitle } from '../../src/main/index';
 
 function titleEvent() {
   return { preventDefault: vi.fn() };
@@ -199,5 +199,124 @@ describe('MW-120 wiring (static pins — the unit law alone cannot see registrat
     // or a future reader "fixes" the allowlist the register rejected fixing.
     expect(source).toMatch(/DELIBERATELY REJECTED/);
     expect(source).toMatch(/OIDC\/GitHub/);
+  });
+});
+
+/**
+ * S-windows-20 (phlix-windows-045): the context-menu template is provenance-
+ * aware. Editable fields inside FOREIGN documents lose the app-chrome roles
+ * (undo/redo/cut/select-all) and keep exactly copy+paste; own documents (and
+ * synthetic params carrying no frame URL — the M5 shape) keep the full
+ * template; the non-editable arms are origin-independent (Copy out is always
+ * the user's right, plain clicks never pop).
+ */
+describe('buildContextMenuTemplate foreign trim (S-windows-20)', () => {
+  function menuRoles(template: ReadonlyArray<object>): string[] {
+    return template.map((raw) => {
+      const item = raw as { role?: unknown; type?: unknown; label?: unknown };
+      return String(item.role ?? item.type ?? item.label);
+    });
+  }
+
+  it('editable field in a foreign document: exactly copy+paste (trim, not suppress)', () => {
+    const withSelection = menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: 'typed', frameURL: 'https://evil.example/steal'
+    } as never));
+    expect(withSelection).toEqual(['copy', 'paste']);
+    const bare = menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: '', frameURL: 'https://evil.example/form'
+    } as never));
+    expect(bare, 'empty foreign selection must not restore the chrome roles').toEqual(['copy', 'paste']);
+  });
+
+  it('editable field in the own shell keeps the full M5 template', () => {
+    expect(menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: 'sel', frameURL: 'app://-/app/settings'
+    } as never))).toEqual(['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'selectAll']);
+    expect(menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: '', frameURL: 'app://-/app/settings'
+    } as never))).toEqual(['undo', 'redo', 'separator', 'paste', 'selectAll']);
+  });
+
+  it('packaged builds classify the dev vite entry as foreign (isDev false at unit time)', () => {
+    // app.isPackaged is true in this harness → the dev entry is NOT own here;
+    // the dev-own arm itself is pinned in tests/unit/navigationGuard.test.ts.
+    expect(menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: 'sel', frameURL: 'http://localhost:5173/app/'
+    } as never))).toEqual(['copy', 'paste']);
+  });
+
+  it('no frame URL (synthetic/M5 shape) is not evidence of foreignness — full template', () => {
+    expect(menuRoles(buildContextMenuTemplate({
+      isEditable: true, selectionText: 'sel', mediaType: 'none', editFlags: {}
+    } as never))).toEqual(['undo', 'redo', 'separator', 'cut', 'copy', 'paste', 'selectAll']);
+  });
+
+  it('non-editable arms stay origin-independent', () => {
+    expect(menuRoles(buildContextMenuTemplate({
+      isEditable: false, selectionText: 'foreign text', frameURL: 'https://evil.example'
+    } as never))).toEqual(['copy']);
+    expect(buildContextMenuTemplate({
+      isEditable: false, selectionText: '', frameURL: 'https://evil.example'
+    } as never)).toEqual([]);
+  });
+});
+
+/**
+ * S-windows-20 (phlix-windows-046): the additive foreign-doc chrome
+ * indicator. Own documents get null (the MW-120 gate keeps sole charge of
+ * their labels); foreign committed documents label the chrome with their REAL
+ * origin — origin only, never href, so redirect-chain query secrets and
+ * userinfo cannot ride the taskbar/Alt-Tab/screenshot plane. Empty or
+ * unparseable URLs get null: no evidence, no chrome change (the same fail-
+ * closed nuance as the title gate).
+ */
+describe('foreignChromeTitle (S-windows-20)', () => {
+  it('own documents get NO indicator — the provenance gate stays sole-charge', () => {
+    expect(foreignChromeTitle('app://-/app/settings', false)).toBeNull();
+    expect(foreignChromeTitle('app://-/app/player/3', false)).toBeNull();
+    expect(foreignChromeTitle('http://localhost:5173/app/', true)).toBeNull();
+  });
+
+  it('foreign documents carry a visible indicator with their real origin', () => {
+    expect(foreignChromeTitle('https://evil.example/login?next=/steal', false))
+      .toBe('Phlix — external page: https://evil.example');
+    expect(foreignChromeTitle('http://127.0.0.1:8096/', false))
+      .toBe('Phlix — external page: http://127.0.0.1:8096');
+    // Packaged mode: even the vite entry is a foreign document.
+    expect(foreignChromeTitle('http://localhost:5173/app/', false))
+      .toBe('Phlix — external page: http://localhost:5173');
+  });
+
+  it('the label never carries userinfo, path, query or hash (no secrets into the title)', () => {
+    const label = foreignChromeTitle('https://user:hunter2@phishing.example/callback?code=SECRET&state=x#frag', false);
+    expect(label).toBe('Phlix — external page: https://phishing.example');
+    expect(label).not.toMatch(/hunter2|SECRET|callback|frag/);
+  });
+
+  it('empty and unparseable URLs leave the chrome label untouched (fail closed)', () => {
+    expect(foreignChromeTitle('', false)).toBeNull();
+    expect(foreignChromeTitle('not a url', false)).toBeNull();
+  });
+});
+
+describe('S-windows-20 wiring (static pins — unit laws alone cannot see registration)', () => {
+  const source = readFileSync(path.resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8');
+
+  it('the context-menu trim classifies the frame URL through the single own-document law', () => {
+    expect(source).toMatch(/params\.frameURL && !isOwnDocument\(params\.frameURL, isDev\)/);
+    expect(source).toMatch(/return \[\{ role: 'copy' \}, \{ role: 'paste' \}\];/);
+  });
+
+  it('the title-event arm asserts the indicator after the untouched MW-120 gate line', () => {
+    expect(source).toMatch(
+      /enforceTitleProvenance\(event, mainWindow\?\.webContents\.getURL\(\) \?\? ''\);\s*applyChromeTitle\(foreignChromeTitle\(mainWindow\?\.webContents\.getURL\(\) \?\? ''\)\);/
+    );
+  });
+
+  it('committed navigations arm the chrome label (static-title foreign docs included) and own navs restore the identity', () => {
+    expect(source).toMatch(
+      /webContents\.on\('did-navigate', \(_event, url\) => \{\s*applyChromeTitle\(isOwnDocument\(url, isDev\) \? 'Phlix' : foreignChromeTitle\(url\)\);/
+    );
   });
 });

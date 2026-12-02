@@ -120,3 +120,38 @@ export function validateNavigationUrl(url: string): boolean {
   }
   return validateExternalUrl(url);
 }
+
+/**
+ * S-windows-20 (phlix-windows-045/046): the ONE own-document law, lifted out
+ * of the MW-120 title gate so the context-menu trim and the foreign-doc
+ * chrome indicator classify with EXACTLY the title-provenance law — one
+ * source, no drift between the three containment surfaces.
+ *
+ * Own documents are the packaged app://- shell (the app:// protocol handler's
+ * prefix law serves it exclusively — tests/unit/protocolHandler.test.ts) and,
+ * while dev mode is live, the vite entry admitted ONLY by protocol + hostname
+ * + port EQUALITY (the MW-120 fold: userinfo look-alikes and port
+ * superstrings must not inherit the entry's rights). Everything else —
+ * foreign http(s) pages, file:, data:, the uncommitted empty URL,
+ * unparseable input — is a foreign document (fail-closed classification).
+ *
+ * @param url - The document URL to classify (frame URL / live window URL).
+ * @param dev - Whether dev mode is live (callers pass isDev).
+ * @returns true only for this shell's own documents.
+ */
+export function isOwnDocument(url: string, dev: boolean): boolean {
+  if (url.startsWith('app://-')) {
+    return true;
+  }
+  if (dev) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'http:' && parsed.hostname === 'localhost' && parsed.port === '5173') {
+        return true;
+      }
+    } catch {
+      // unparseable — the foreign arm below owns it (fail closed)
+    }
+  }
+  return false;
+}

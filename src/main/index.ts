@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { isPathSafe } from './pathUtils';
-import { validateExternalUrl, validateNavigationUrl, isFetchableApiBase, summarizeUrlForLog, scrubErrorForLog } from './urlValidator';
+import { validateExternalUrl, validateNavigationUrl, isFetchableApiBase, summarizeUrlForLog, scrubErrorForLog, isOwnDocument } from './urlValidator';
 import { checkMinServerVersion, detectHubShapedBase, MIN_SERVER_VERSION, type ServerVersionCheck } from './versionCheck';
 import {
   parseDeepLinkUrl,
@@ -537,33 +537,65 @@ function scheduleSaveBounds(): void {
  *
  * The renderer's own document.title writes (the ui router's suffixed titles,
  * the too-old screen's) land after their URLs commit, so they pass this gate.
+ *
+ * S-windows-20 fold: the classification itself moved to isOwnDocument in
+ * src/main/urlValidator.ts, so the context-menu trim and the foreign-doc
+ * chrome indicator below consult the SAME law the gate enforces.
  */
 export function enforceTitleProvenance(
   event: { preventDefault: () => void },
   documentUrl: string,
   dev: boolean = isDev
 ): void {
-  if (documentUrl.startsWith('app://-')) {
+  if (isOwnDocument(documentUrl, dev)) {
     return;
   }
-  // MW-120 fold (w13L10 review, Info): the dev arm used to be a raw
-  // startsWith — a USERINFO look-alike ('http://localhost:5173@evil.example/'
-  // parses to host evil.example yet literally begins with the dev origin)
-  // and a port superstring ('http://localhost:51730/') inherited the dev
-  // entry's title rights. Parse first, then compare protocol + hostname +
-  // port for EQUALITY (the permissionGuard idiom); an unparseable URL falls
-  // through to the denial — fail closed, same as the empty-URL law above.
-  if (dev) {
-    try {
-      const url = new URL(documentUrl);
-      if (url.protocol === 'http:' && url.hostname === 'localhost' && url.port === '5173') {
-        return;
-      }
-    } catch {
-      // unparseable — the denial below owns it
-    }
-  }
   event.preventDefault();
+}
+
+/**
+ * S-windows-20 (phlix-windows-046): the chrome-label half of foreign-document
+ * containment, ADDITIVE to the MW-120 gate above (the gate's deny law is
+ * untouched — own documents still control their own labels through it).
+ *
+ * The finding's residual canvas is that the window keeps its app icon and
+ * 'Phlix' title while displaying foreign content — accepted for the OIDC/
+ * GitHub redirect chains (see the gate's rejected-narrowing note), but the
+ * admission should be VISIBLE. A foreign committed document therefore labels
+ * the chrome 'Phlix — external page: <origin>': the app identity stays first,
+ * and the REAL origin rides with it, so the spoof dies on the truthful host
+ * the user can read. Only the parsed ORIGIN is shown — never href: redirect
+ * chains carry codes/tokens in query strings, and a window title is durable
+ * surface (taskbar, Alt-Tab, screenshots) that must not launder them. Own
+ * documents return null (no forcing — the gate's pass arm owns their labels);
+ * empty/unparseable URLs return null too, the same fail-closed nuance the
+ * gate keeps for mid-transition documents: no evidence, no chrome change.
+ */
+export function foreignChromeTitle(documentUrl: string, dev: boolean = isDev): string | null {
+  if (isOwnDocument(documentUrl, dev)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(documentUrl);
+    return `Phlix — external page: ${parsed.origin}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Applies a composed chrome label to the live window; null means leave the
+ * current label alone. setTitle is main-process-authored, so it is not (and
+ * must not be) routed through the page-title-updated gate — that gate governs
+ * what DOCUMENTS may write, this helper is what the SHELL writes.
+ */
+function applyChromeTitle(label: string | null): void {
+  if (label === null) {
+    return;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle(label);
+  }
 }
 
 function createWindow(): void {
@@ -637,8 +669,21 @@ function createWindow(): void {
   // MW-120 (review windows__secnet #1): the title half of the law — see
   // enforceTitleProvenance for the full rationale (incl. why the navigation
   // allowlist deliberately still admits every http(s) target).
+  // S-windows-20 (phlix-windows-046) fold, additive: after the gate denies a
+  // foreign document, the shell asserts the visible foreign-doc indicator.
   mainWindow.webContents.on('page-title-updated', (event) => {
     enforceTitleProvenance(event, mainWindow?.webContents.getURL() ?? '');
+    applyChromeTitle(foreignChromeTitle(mainWindow?.webContents.getURL() ?? ''));
+  });
+  // S-windows-20 (phlix-windows-046): the title-event arm above only sees
+  // documents that CHANGE their title; a foreign page with a static (or
+  // absent) <title> would commit and leave the chrome naked-labeled 'Phlix' —
+  // the exact canvas the finding names. did-navigate fires on every committed
+  // main-frame navigation, so the indicator arms there too, and a committed
+  // navigation back into the own shell restores the static identity until the
+  // own document's gate-passing title write relabels.
+  mainWindow.webContents.on('did-navigate', (_event, url) => {
+    applyChromeTitle(isOwnDocument(url, isDev) ? 'Phlix' : foreignChromeTitle(url));
   });
   if (isDev) {
     // MW-124: vite base is '/app/', so the dev entry document lives at the
@@ -1314,9 +1359,34 @@ function refreshTransportSurfaces(): void {
  * non-editable click with no selection returns an empty template — nothing is
  * popped where a menu would be pure noise. Roles only: labels and accelerators
  * render through Electron's native, already-localized role strings.
+ *
+ * S-windows-20 (phlix-windows-045): the template is now provenance-aware —
+ * see the trim arm inside.
  */
 export function buildContextMenuTemplate(params: Electron.ContextMenuParams): Electron.MenuItemConstructorOptions[] {
   if (params.isEditable) {
+    // S-windows-20 (phlix-windows-045): a foreign document's editable field
+    // gets the reduced copy+paste pair ONLY. Undo/redo/cut/select-all are
+    // this app's chrome capabilities leaking into a page the shell merely
+    // hosts (the register's paste-into-attacker-page vector is weak — user
+    // gesture required — but the menu itself is app-provenance-bound, so the
+    // trim is the honest containment); copy stays (data out is the user's
+    // right) and paste stays (the one write-gesture the user aims AT the
+    // field themselves — suppressing it would strand autofill/paste on auth
+    // pages). Register decision: TRIM, not suppress-off-persisted-base — the
+    // desktop shell never renders the persisted base (or any server URL) as a
+    // main-window document (thin-consumer law: the renderer is the local
+    // app://- shell), so the only http(s) documents that can appear here ARE
+    // foreign ones; a store-dependency classifier would add coupling for a
+    // surface that only shows up mid-auth-redirect, where copy/paste of codes
+    // is exactly what users need. The frame URL is classified through
+    // isOwnDocument — the same law MW-120's title gate enforces. An ABSENT
+    // frame URL (synthetic params; a real Electron context-menu event always
+    // carries one) keeps the full template: absence is not evidence of
+    // foreignness, and the M5 pins own that shape.
+    if (params.frameURL && !isOwnDocument(params.frameURL, isDev)) {
+      return [{ role: 'copy' }, { role: 'paste' }];
+    }
     const template: Electron.MenuItemConstructorOptions[] = [
       { role: 'undo' },
       { role: 'redo' },
