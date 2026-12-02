@@ -4,8 +4,19 @@ import log from 'electron-log';
 // --- Shared mocks via vi.hoisted so vi.mock can reference them -----------------
 // The handlers object MUST be declared here and configured with mockImplementation
 // BEFORE the module import so that setupAutoUpdater() captures handlers on load.
-const { mockAutoUpdater, mockAppWhenReady, handlers, windows } = vi.hoisted(() => {
+// phlix-windows-063 / S-windows-28: the downloaded arm's install wiring can
+// only be convicted by driving the REAL click — so the Notification mock
+// records instances (options + registered click + show()) the way the sibling
+// notificationPrefHonored.test.ts suite does.
+interface RecordedNotification {
+  options: { title: string; body: string };
+  click?: () => void;
+  wasShown: boolean;
+}
+
+const { mockAutoUpdater, mockAppWhenReady, handlers, windows, recorded } = vi.hoisted(() => {
   const handlers: Record<string, (...args: unknown[]) => void> = {};
+  const recorded: RecordedNotification[] = [];
 
   // w10/L1: the boot window fake, captured at construction. Since the m4
   // sweep made the update channels sender-guarded, these tests must present
@@ -37,7 +48,7 @@ const { mockAutoUpdater, mockAppWhenReady, handlers, windows } = vi.hoisted(() =
     then: (cb: () => void) => { cb(); }
   }));
 
-  return { mockAutoUpdater: autoUpdater, mockAppWhenReady: whenReady, handlers, windows };
+  return { mockAutoUpdater: autoUpdater, mockAppWhenReady: whenReady, handlers, windows, recorded };
 });
 
 // --- Module-level mocks -------------------------------------------------------
@@ -150,9 +161,19 @@ vi.mock('electron', () => ({
     static isSupported = vi.fn().mockReturnValue(true);
     // M-WINDOWS-12: capture the constructor options so payload copy can be
     // asserted byte-for-byte (previously only "a Notification was built").
-    constructor(options: { title: string; body: string }) { mockNotification(options); }
-    on = vi.fn();
-    show = vi.fn();
+    // S-windows-28 (phlix-windows-063): also capture the registered click
+    // callback and show() — the vacuous "was constructed" pin let a broken
+    // quitAndInstall wiring pass; the recorded instance makes it drivable.
+    click?: () => void;
+    wasShown = false;
+    constructor(public options: { title: string; body: string }) {
+      mockNotification(options);
+      recorded.push(this);
+    }
+    on(ev: string, cb: () => void) {
+      if (ev === 'click') this.click = cb;
+    }
+    show() { this.wasShown = true; }
   }
 }));
 
@@ -164,7 +185,7 @@ import '../../src/main/index';
 // logs, and menu labels are resolved through the SAME t() the app used.
 import { ipcMain, Menu } from 'electron';
 import { t as tMain } from '../../src/main/i18n';
-import { buildAppMenuTemplate } from '../../src/main/index';
+import { buildAppMenuTemplate, handleUpdateDownloaded } from '../../src/main/index';
 
 describe('autoUpdater state machine', () => {
   // Note: `handlers` is sourced from vi.hoisted() — do NOT redeclare here.
@@ -197,7 +218,13 @@ describe('autoUpdater state machine', () => {
     it('transitions to downloaded when update-downloaded fires', () => {
       const info = { version: '1.0.1', releaseDate: '2026-01-01' };
       handlers['update-downloaded'](info);
-      expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-downloaded', expect.any(Function));
+      // S-windows-28 (phlix-windows-063): assert the terminal state the arm
+      // writes — previously this case only re-pinned that a handler was
+      // registered, so an arm body that forgot to record the downloaded
+      // update (or recorded the wrong version) stayed green.
+      const status = getUpdateStatus();
+      expect(status.status).toBe('downloaded');
+      expect(status.version).toBe('1.0.1');
     });
 
     it('transitions to error on error event with non-offline message', () => {
@@ -236,7 +263,12 @@ describe('autoUpdater state machine', () => {
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('checking-for-update', expect.any(Function));
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-available', expect.any(Function));
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('download-progress', expect.any(Function));
-      expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-downloaded', expect.any(Function));
+      // S-windows-28 (phlix-windows-063): identity, not any-Function — the
+      // registered arm must BE the extracted handleUpdateDownloaded, so the
+      // click→install chain every test here drives is the one production
+      // actually wired (S-windows-03's thin-registration delegation shape).
+      expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-downloaded', handleUpdateDownloaded);
+      expect(handlers['update-downloaded']).toBe(handleUpdateDownloaded);
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('error', expect.any(Function));
     });
   });
@@ -252,12 +284,32 @@ describe('autoUpdater state machine', () => {
   });
 
   describe('notification on update-downloaded', () => {
-    it('creates a notification when update is downloaded', () => {
-      const info = { version: '1.0.1' };
+    // phlix-windows-063 (S-windows-28): the old pin stopped at
+    // `expect(mockNotification).toHaveBeenCalled()` — its own comment claimed
+    // "clickAction wires to quitAndInstall" but nothing drove the click, so
+    // dropping the onClick wiring (or gutting installDownloadedUpdate) kept
+    // this suite green. Now the case runs the real terminal chain: arm
+    // emission -> state -> catalog copy -> click -> quitAndInstall.
+    it('the downloaded toast carries the catalog copy and its click installs the staged update', () => {
+      const info = { version: '1.0.1', releaseDate: '2026-01-01' };
+      recorded.length = 0;
       handlers['update-downloaded'](info);
 
-      // Verify Notification was constructed (clickAction wires to quitAndInstall)
-      expect(mockNotification).toHaveBeenCalled();
+      expect(recorded).toHaveLength(1);
+      const toast = recorded[0];
+      expect(toast.options).toEqual({
+        title: tMain('updater.readyTitle'),
+        body: tMain('updater.readyBody', { version: '1.0.1' })
+      });
+      expect(toast.wasShown).toBe(true);
+
+      // THE wiring the finding said could break silently: the toast click is
+      // the shared install path — NON-silent (assisted wizard) quitAndInstall.
+      expect(typeof toast.click).toBe('function');
+      mockAutoUpdater.quitAndInstall.mockClear();
+      toast.click!();
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
     });
   });
 });
@@ -557,5 +609,57 @@ describe('S-windows-03: downloaded update earns a menu install affordance', () =
     handlers['update-downloaded']({ version: '1.0.2', releaseDate: '2026-01-01' });
     const send = (windows[0].webContents as { send: ReturnType<typeof vi.fn> }).send;
     expect(send).toHaveBeenCalledWith('update:downloaded', { version: '1.0.2' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-28 (phlix-windows-063): terminal-state assertion with REAL
+// click→install wiring. The finding: the update-downloaded case here asserted
+// only that a mock Notification was constructed — install wiring could break
+// and the suite stayed green (click simulation lived solely in
+// notificationPrefHonored.test.ts). Precondition from S-windows-03: the arm
+// body is the exported handleUpdateDownloaded (identity-pinned in
+// 'IPC handlers' above), so this section calls it DIRECTLY — the exported
+// function itself must own the whole terminal chain. Mutation law: removing
+// the toast's onClick, gutting installDownloadedUpdate's quitAndInstall call,
+// or dropping the menu row's click each reddens exactly one case here.
+// ---------------------------------------------------------------------------
+describe('S-windows-28: handleUpdateDownloaded earns a real click→install on both surfaces', () => {
+  it('a direct call records the terminal state and announces the staged version', () => {
+    handleUpdateDownloaded({ version: '4.5.6' });
+    const status = getUpdateStatus();
+    expect(status.status).toBe('downloaded');
+    expect(status.version).toBe('4.5.6');
+    const send = (windows[0].webContents as { send: ReturnType<typeof vi.fn> }).send;
+    expect(send).toHaveBeenCalledWith('update:downloaded', { version: '4.5.6' });
+  });
+
+  it('the toast click the direct call raises reaches quitAndInstall(false, false)', () => {
+    recorded.length = 0;
+    handleUpdateDownloaded({ version: '4.5.7' });
+    const toast = recorded[recorded.length - 1];
+    expect(toast.options).toEqual({
+      title: tMain('updater.readyTitle'),
+      body: tMain('updater.readyBody', { version: '4.5.7' })
+    });
+    expect(typeof toast.click).toBe('function');
+    mockAutoUpdater.quitAndInstall.mockClear();
+    toast.click!();
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
+  });
+
+  it('the Help-menu install row the same call materialises reaches the SAME quitAndInstall', () => {
+    handleUpdateDownloaded({ version: '4.5.8' });
+    mockAutoUpdater.quitAndInstall.mockClear();
+    const template = buildAppMenuTemplate() as unknown as MenuItemLike[];
+    const help = template.find((item) => item.label === tMain('menu.help'));
+    const row = help?.submenu?.find(
+      (item) => item.label === tMain('menu.installUpdate', { version: '4.5.8' })
+    );
+    if (!row?.click) throw new Error('no Help-menu install row after a direct handleUpdateDownloaded call');
+    row.click();
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
   });
 });

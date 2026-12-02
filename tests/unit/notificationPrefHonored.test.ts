@@ -208,6 +208,13 @@ describe('M-WINDOWS-40: notificationsEnabled gates every toast origin', () => {
     recorded.length = 0;
     handlers['update-downloaded']({ version: '9.9.9', releaseDate: '2026-01-01' });
     expect(toasts()).toHaveLength(1);
+    // S-windows-28 (phlix-windows-063): the terminal state the affordances key
+    // off — read back through the REAL status IPC, not just "a toast existed".
+    const status = invokeHandler('update:get-status')({
+      sender: mainWebContents()
+    }) as Record<string, unknown>;
+    expect(status.status).toBe('downloaded');
+    expect(status.version).toBe('9.9.9');
     mockAutoUpdater.quitAndInstall.mockClear();
     expect(typeof toasts()[0].click).toBe('function');
     toasts()[0].click!();
