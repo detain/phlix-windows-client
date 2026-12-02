@@ -81,3 +81,97 @@ describe('workflows run least-privilege (M-WINDOWS-24)', () => {
     expect(wf).not.toMatch(/GH_TOKEN[^\n]*\n[^\n]*electron-builder/);
   });
 });
+
+/* ─── S-windows-34 / phlix-windows-003: NSIS arch config truth ────────────────
+ * package.json build.win used to declare the nsis target arch:[x64,arm64]
+ * (d5bc747, "add arm64 to nsis target"). Adjudicated mechanism (vendored
+ * app-builder-lib): the CI legs package with EXPLICIT CLI targets
+ * (`npx electron-builder --win nsis`), which processTargets registers under the
+ * HOST arch only, and computeArchToTargetNamesMap early-returns raw CLI target
+ * names without ever consulting the config `arch` list. The legs run on
+ * windows-2025 (x64), so arm64 was NEVER built — the entry was inert config,
+ * the published assets measure one exe + one appx, and d5bc747's premise
+ * ("one combined x64+arm64 installer") is false twice: the config arch is
+ * ignored under an explicit target, and NSIS has no combined x64+arm64
+ * installer. The latent hazard that survives: build.nsis.artifactName carries
+ * no ${arch} slot (M-WINDOWS-05 pins it EXACTLY, space-free — see
+ * updateFeedWorkflow.test.mjs), so a future bare-config or --all enablement of
+ * a second arch would last-writer-wins-clobber Phlix-Setup-<version>.exe AND
+ * hard-fail the release-latest count guards (`-ne 2` files / `-ne 3` assets).
+ * The cure deletes the inert entry; the discipline below pins the truth so a
+ * silent second-arch promise cannot return without the name-slot and count-math
+ * rotation landing in the same change. README/CONTRIBUTING were TRUE throughout
+ * ("No native ARM64 build is published" / "x64 only") — the contradiction lived
+ * in the config alone, and the d5bc747 narrative is forward-corrected in the
+ * CHANGELOG per the verbatim-history law.
+ */
+describe('nsis arch config truth (S-windows-34 / phlix-windows-003)', () => {
+  const root = resolve(__dirname, '../../');
+  const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf-8'));
+  const readme = readFileSync(resolve(root, 'README.md'), 'utf-8');
+  const targets = pkg.build.win.target;
+  const nsis = targets.find((t) => t.target === 'nsis');
+  const appx = targets.find((t) => t.target === 'appx');
+
+  it('the shipped config promises no second architecture', () => {
+    // The deletion makes the config state the shipped reality. If a REAL
+    // per-arch pipeline is ever funded, this pin rotates together with the
+    // name-slot and count-math requirements asserted below — never alone.
+    expect(nsis.arch, 'build.win nsis arch list').toEqual(['x64']);
+    expect(appx.arch, 'build.win appx arch list').toEqual(['x64']);
+  });
+
+  it('the packaging legs stay explicit CLI-target runs on the x64 windows-2025 host', () => {
+    // Under these commands electron-builder ignores any config arch list (see
+    // the block comment) — precisely why the deleted arm64 entry never shipped.
+    expect(wf).toMatch(/npx electron-builder --win nsis --publish never/);
+    expect(wf).toMatch(/npx electron-builder --win appx --publish never/);
+    expect(wf).toMatch(/runs-on: windows-2025/);
+  });
+
+  it('clobber guard: a multi-arch target must carry the ${arch} name slot', () => {
+    // Two arch builds of one target render the SAME artifact name unless the
+    // template has ${arch}; the later write silently clobbers the earlier one
+    // and every glob downstream uploads whichever installer landed last. An
+    // inert config arch is exactly what this law exists to forbid resurrecting
+    // without its name slot. (Absent per-target artifactName today for appx:
+    // the default template already embeds the arch — declaring one without
+    // ${arch} coverage would be an explicit config act, pinned below.)
+    const names = { nsis: pkg.build.nsis.artifactName, appx: pkg.build.appx.artifactName };
+    for (const t of targets) {
+      if ((t.arch ?? []).length > 1) {
+        const name = names[t.target];
+        expect(name, `multi-arch target "${t.target}" needs an explicit artifactName`).toBeTypeOf('string');
+        expect(name, `multi-arch target "${t.target}" needs a \${arch} name slot`).toContain('${arch}');
+      }
+    }
+  });
+
+  it('release-latest count math derives from the config (x64-only, unchanged)', () => {
+    // One installer artifact per declared arch: nsis .exe + appx .appx = the
+    // 2-file checksum guard; + the regenerated SHA256SUMS.txt = the 3-asset
+    // publish guard. If the config ever grows an arch, the derived count
+    // reddens HERE before the workflow literals could hard-fail mid-release.
+    const installers = targets.reduce((n, t) => n + (t.arch ?? [null]).length, 0);
+    expect(installers, 'configured installer artifacts must equal the `-ne 2` guard').toBe(2);
+    expect(wf).toMatch(/\$\{#files\[@\]\} -ne 2/);
+    expect(wf).toMatch(/\$\{#assets\[@\]\} -ne 3/);
+  });
+
+  it('README and the config tell the same architecture story', () => {
+    // Docs were true while the config lied; after the deletion they must STAY
+    // a superset-free match: every arch the config declares has to be one the
+    // README does not publicly deny.
+    expect(readme).toMatch(/No native ARM64 build is published/);
+    expect(readme).toMatch(/are x64-only/);
+    for (const t of targets) {
+      for (const arch of t.arch ?? []) {
+        if (arch === 'x64') continue;
+        expect(
+          readme,
+          `build.win declares "${arch}" but README denies a native ${arch} build`
+        ).not.toMatch(new RegExp(`No native ${arch.toUpperCase()} build is published`));
+      }
+    }
+  });
+});
