@@ -182,3 +182,64 @@ describe('M4 landed: What Works reflects wired token custody', () => {
     expect(README).toMatch(/token-store adapter WIRED/);
   });
 });
+
+// --- S-windows-43 (phlix-windows-035): the coordinates-rot law, executable --
+//
+// DEVELOPER.md's own rule is 'cited by symbol: coordinates rot' — yet docs
+// shipped bare file:line cites, and one already rotted (deep-links.md pointed
+// a reject-queue cite at :104 while the code had moved). Sparing fenced code
+// (samples legitimately show real coordinates — stack traces, grep output),
+// any bare `file.ext:NNNN` or bare `:NNNN` continuation cite outside a code
+// fence is now a red test, not a reviewer's vigilance.
+
+const COORD_DOCS = ['README.md', 'docs/i18n.md', 'docs/deep-links.md', 'docs/ui-surface.md'];
+// `file.ext:NNNN` (optional `NNNN-NNNN` range) — an ext-listed source coordinate.
+const COORD_CITE_G =
+  /[\w./@-]+\.(?:ts|tsx|js|jsx|mjs|cjs|mts|json|vue|php|yml|yaml|md|sh|bash|ps1|bat|html|css|xml|txt|brs):\d{1,5}(?:[-\u2013 ]*\d{1,5})?/g;
+// A back-tick group that is ONLY `:NNNN` (optionally a range) — the
+// continuation-cite shape that rotted beside its lead coordinate.
+const CONTINUATION_CITE_G = /`:\d{1,5}(?:[-\u2013 ]*\d{1,5})?`/g;
+
+function findCoordinateCites(text) {
+  const hits = [];
+  let inFence = false;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(?:```|~~~)/.test(lines[i])) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    for (const re of [COORD_CITE_G, CONTINUATION_CITE_G]) {
+      re.lastIndex = 0;
+      for (const match of lines[i].matchAll(re)) {
+        hits.push(`L${i + 1}: ${match[0]}`);
+      }
+    }
+  }
+  return hits;
+}
+
+describe('coordinates-rot law: no bare file:line cites in reviewed docs (phlix-windows-035)', () => {
+  it.each(COORD_DOCS)('%s is symbol-anchored outside code fences', (doc) => {
+    expect(findCoordinateCites(read(doc))).toEqual([]);
+  });
+
+  it('the drift sample is dead: deep-links.md cites the throttle by symbol, not line', () => {
+    expect(deepLinks).not.toMatch(/index\.ts:(91|104|249|263)\b/);
+    expect(deepLinks).toMatch(/deepLinkRejectSurface/);
+    expect(deepLinks).toMatch(/pumpPendingDeepLinks\(\)/);
+  });
+
+  it('the detector convicts bare coordinates, ranges, and continuation cites', () => {
+    expect(findCoordinateCites('see `src/main/index.ts:104` for the law')).toEqual(['L1: src/main/index.ts:104']);
+    expect(findCoordinateCites('throttled (`src/main/index.ts:104`, `:249`)')).toHaveLength(2);
+    expect(findCoordinateCites('block `docs/i18n.md:91-134`')).toHaveLength(1);
+  });
+
+  it('the detector spares symbol cites, ports/URLs, and fenced code samples', () => {
+    expect(findCoordinateCites('`resolveLocale()` in `src/renderer/i18n/index.ts` — symbol cite')).toEqual([]);
+    expect(findCoordinateCites('dev server on `http://localhost:5173`; the relay :8804; pin `v1.0.3`')).toEqual([]);
+    expect(findCoordinateCites('```text\nTypeError: x\n    at fn (/app/src/main/index.ts:104)\n```\nafter the sample')).toEqual([]);
+  });
+});
