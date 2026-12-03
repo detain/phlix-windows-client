@@ -33,17 +33,28 @@ estate. Small, focused PRs that keep the repo's gates green land fastest.
 
 ## Fork pull requests and CI secrets
 
-CI runs on fork PRs, with two honest caveats:
+CI runs on fork PRs, with these honest caveats:
 
 - **Coverage uploads will fail.** `CODECOV_TOKEN` and `CODACY_API_TOKEN` are repo
   secrets unavailable to forks; both steps are configured best-effort
   (`fail_ci_if_error: false` / `continue-on-error: true`) and cannot redden your
   run. The authoritative coverage gate is the vitest `lines: 54` threshold, which
   runs for everyone.
-- **Release paths never run.** `release-latest` and `release` are gated to
-  push/dispatch and `v*` tags on the upstream repo; a PR from a fork executes only
-  the lint/unit/audit legs. That is by design — do not try to exercise release
-  automation from a fork.
+- **Release paths never run.** `release-latest`, `release` and `version-check`
+  are gated to upstream pushes (`master` and `v*` tags); a PR from a fork cannot
+  execute any of them, and a fork's read-only token could not act on them even if
+  it tried. That is by design — do not try to exercise release automation from a
+  fork.
+- **The full validation surface DOES run.** A fork PR executes every gate in
+  `build.yml`: lint, the three-pass typecheck, the ubuntu-26.04 + windows-2025
+  test matrix, both smoke legs (Linux + Windows), the audit gate, and the
+  windows-2025 packaging legs (NSIS + APPX) with artifact upload. The workflow
+  deliberately carries no `pull_request` `paths:` filter (phlix-windows-056,
+  closed by S-windows-31's dedup): every changed path — including
+  `package-lock.json`, the `tsconfig.*.json` files, the vite/playwright configs,
+  `scripts/**` and `build/**` — is validated before merge, not after. The
+  security-surface consequence is stated plainly: fork code runs on Windows
+  runners and its packaged installers are built and uploaded as PR artifacts.
 
 ## Scope notes
 

@@ -20,6 +20,15 @@ on:
     # (S-windows-31): test.yml used to gate EVERY PR, and keeping a filter here
     # would leave docs-only PRs with zero checks. Packaging legs now also run
     # on every PR — the accepted cost of the single-source gate.
+    # S-windows-32 (phlix-windows-056): no filter means NO omission — every
+    # changed path gates pre-merge, including the surfaces the retired filter
+    # missed (package-lock.json, the tsconfig*.{json} files, the vite and
+    # playwright configs, scripts/**, build/**), so an electron-builder or
+    # tsconfig break cannot reach master unvalidated. There is no
+    # electron-builder.* file to omit either: the packaging config lives in
+    # package.json's "build" block, which triggers like any other path.
+    # CONTRIBUTING's fork-PR section states this same job set (the two docs
+    # are pinned in agreement by tests/unit/buildWorkflowTruth.test.mjs).
     branches: [master]
   # M-WINDOWS-27: the dispatch `version` input was deleted. Its only reader sat
   # inside the tag-gated release job, so a dispatch build could never use it —

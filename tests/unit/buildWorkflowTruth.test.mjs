@@ -174,3 +174,63 @@ describe('nsis arch config truth (S-windows-34 / phlix-windows-003)', () => {
     }
   });
 });
+
+/* ─── S-windows-32 / phlix-windows-056 + phlix-windows-031: fork-PR surface ───
+ * The retired test.yml paths filter (src/**, package.json, build.yml) missed
+ * package-lock.json, the tsconfigs, the vite/playwright configs, scripts/** and
+ * build/** — a packaging or tsconfig break reached master unvalidated (056).
+ * S-windows-31 retired the filter entirely, and this step ADJUDICATES that
+ * state as the deliberate law: no filter = no omission. And CONTRIBUTING used
+ * to claim a fork PR "executes only the lint/unit/audit legs" while typecheck,
+ * the Windows smoke legs and full NSIS+APPX packaging in fact run (031). Of
+ * the step's two offered fixes (gate build/smoke on event_name==push, or truth
+ * the claim) the DOCS side was taken — gating the Windows legs off PRs would
+ * resurrect exactly the post-merge regression surface 056 closed. The pins
+ * below fail if either side drifts: the filter may not return, and the
+ * fork-scope section must keep naming the real job set.
+ */
+describe('fork-PR surface truth (S-windows-32 / phlix-windows-056 + 031)', () => {
+  const contributing = readFileSync(resolve(__dirname, '../../CONTRIBUTING.md'), 'utf-8');
+
+  it('build.yml pull_request carries NO paths filter — every path gates pre-merge', () => {
+    const onBlock = wf.slice(wf.indexOf('\non:\n'), wf.indexOf('\nconcurrency:'));
+    expect(onBlock).toMatch(/pull_request:/);
+    // a re-added filter (either direction) reopens the 056 omission hole
+    expect(onBlock).not.toMatch(/^\s+paths:/m);
+    expect(onBlock).not.toMatch(/^\s+paths-ignore:/m);
+    // and the no-omission decision stays documented at the trigger itself,
+    // naming the formerly-missed surfaces
+    expect(onBlock).toMatch(/package-lock\.json/);
+    expect(onBlock).toMatch(/tsconfig/);
+    expect(onBlock).toMatch(/scripts\/\*\*/);
+    expect(onBlock).toMatch(/build\/\*\*/);
+    // the electron-builder.* "omission" is vacuous: no such file exists, the
+    // packaging config rides package.json's "build" block (AGENTS.md Build §)
+    expect(onBlock).toMatch(/electron-builder/);
+    expect(onBlock).toMatch(/package\.json/);
+  });
+
+  it('CONTRIBUTING fork-scope matches the real PR job matrix (docs side of 031)', () => {
+    const section = contributing.slice(
+      contributing.indexOf('## Fork pull requests and CI secrets'),
+      contributing.indexOf('## Scope notes')
+    );
+    expect(section.length, 'fork-scope section located').toBeGreaterThan(80);
+    // the false claim is gone permanently
+    expect(section).not.toMatch(/executes only\s*\n?\s*the lint\/unit\/audit legs/i);
+    // the honest claim names what actually runs on a fork PR:
+    expect(section).toMatch(/typecheck/);
+    expect(section).toMatch(/smoke/);
+    expect(section).toMatch(/windows-2025/i);
+    expect(section).toMatch(/packaging/);
+    expect(section).toMatch(/NSIS \+ APPX/);
+    // both docs agree the no-filter law is what makes "every path" true
+    expect(section).toMatch(/paths:/);
+    // release paths stay excluded in BOTH sources: the claim names the
+    // tag/push-gated jobs, and the workflow really gates them
+    expect(section).toMatch(/release-latest/);
+    expect(section).toMatch(/version-check/);
+    expect(wf).toMatch(/github\.event_name == 'push'/);
+    expect((wf.match(/startsWith\(github\.ref, 'refs\/tags\/v'\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+});
