@@ -92,6 +92,14 @@ When the app is launched via a `phlix://` URL (e.g., from a browser link or anot
 ### Windows Warm Start
 When a second instance is launched with a `phlix://` URL while the app is already running, the `second-instance` event fires with the URL in its argv. The app focuses the existing window and routes the deep link.
 
+### NSIS vs APPX (package-identity split — S-windows-35 / phlix-windows-001)
+The two Windows install shapes register `phlix://` by different mechanisms, and only one of them can use the runtime one:
+
+- **NSIS (the `phlix-windows` installer)** — a plain per-user install with no package identity. On packaged startup `setAsDefaultProtocolClient()` performs the runtime HKCU class registration (`app.setAsDefaultProtocolClient('phlix', …)`, the m16 packaged-only gate). Links then arrive exactly as described above: URI in `process.argv` on cold start, URI in the `second-instance` argv on warm start.
+- **APPX (Store or sideloaded package)** — runs with package identity, so the same HKCU write would land inside the package's virtualised registry container and register nothing the shell honours. `setAsDefaultProtocolClient()` therefore skips it under package identity (`hasMsixPackageIdentity()` in `src/main/index.ts`). The registration is **declarative**: `build.protocols` in `package.json` makes electron-builder's AppxTarget emit `<uap:Protocol Name="phlix">` into the package manifest at packaging time. When the user clicks a `phlix://` link, the desktop bridge activates the packaged full-trust exe with the URI among its command-line arguments — the same argv arrival contract the cold-start and warm-start paths already handle (`extractDeepLinkUrl` scans every entry case-folded), and warm activations still hand off through the single-instance `second-instance` event.
+- **Manifest truth note** — the produced APPX manifest contents and real activation behaviour cannot be exercised on this Linux host; verification lives on the CI Windows packaging leg (`package:Store`) and owner Store validation. The config contract that drives it is pinned in `tests/unit/protocolHandler.test.ts` (AppxTarget emission + `scheme.json` schema-clean checks).
+- **Manifest currency (phlix-windows-053)** — the APPX package previously shipped electron-builder's 2016-era default `maxVersionTested` (10.0.14316.0) and a single `en-US` language resource while the app ships seven locales. `build.appx` now pins `minVersion` 10.0.19041.0 (Windows 10 2004 servicing family; Electron 45 does not support older builds), `maxVersionTested` 10.0.26100.0 (Windows 11 24H2) and `languages` for all seven shipped locales (default `en-US` first).
+
 ### macOS (code path only — not a shipping platform)
 Not a shipping platform: this client SHIPS FOR WINDOWS ONLY (README platform badge; NSIS/APPX x64 targets). The former `open-url` branch was removed (WIN-41).
 

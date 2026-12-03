@@ -310,6 +310,24 @@ async function confirmDeepLinkFollow(win: BrowserWindow, url: string): Promise<b
   return response === 0;
 }
 
+/**
+ * S-windows-35 (phlix-windows-001): an APPX/MSIX install runs with package
+ * identity, and an HKCU setAsDefaultProtocolClient write from such a process
+ * lands in the package's virtualised registry — it registers nothing the shell
+ * honours. For APPX builds the phlix:// activation must be declared in the
+ * package manifest: electron-builder's AppxTarget emits
+ * <uap:Protocol Name="phlix"> only from the build.protocols config, and the
+ * desktop-bridge then launches the full-trust exe with the URI among its
+ * command-line arguments — the same argv shape the cold-start and
+ * second-instance extractDeepLinkUrl scans already handle. Electron exposes no
+ * identity API, so the WindowsApps install directory is the observable proxy:
+ * APPX packages always live under %ProgramFiles%\WindowsApps\…, while an NSIS
+ * install sits under a user directory and keeps its runtime HKCU registration.
+ */
+export function hasMsixPackageIdentity(execPath: string = process.execPath): boolean {
+  return /[\\/]WindowsApps[\\/]/i.test(execPath);
+}
+
 function setAsDefaultProtocolClient(): void {
   if (process.platform === 'win32') {
     // m16 (review windows__crossfe 4): M-WINDOWS-19's comment already told the
@@ -321,6 +339,12 @@ function setAsDefaultProtocolClient(): void {
     // live). One honest call, now a gated one.
     if (!app.isPackaged) {
       log.info('[deep-link] phlix:// registration skipped — not a packaged install (m16)');
+      return;
+    }
+    // S-windows-35: under APPX package identity this HKCU write lands in the
+    // virtualised container — the manifest uap:Protocol is the registration.
+    if (hasMsixPackageIdentity()) {
+      log.info('[deep-link] phlix:// HKCU registration skipped — APPX package identity (S-windows-35)');
       return;
     }
     app.setAsDefaultProtocolClient('phlix', process.execPath, [`"${process.execPath}"`]);

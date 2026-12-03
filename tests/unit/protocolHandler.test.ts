@@ -15,7 +15,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import * as path from 'path';
-import { readFileSync, statSync, promises as fsPromises } from 'fs';
+import { readFileSync, readdirSync, statSync, promises as fsPromises } from 'fs';
 import { createHash } from 'crypto';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
@@ -141,7 +141,7 @@ vi.mock('electron', () => ({
 // Import the security-critical path safety function and protocol handler
 // ---------------------------------------------------------------------------
 import { isPathSafe } from '../../src/main/pathUtils';
-import { setupAppProtocolHandler, PROD_BOOT_URL, appError } from '../../src/main/index';
+import { setupAppProtocolHandler, PROD_BOOT_URL, appError, hasMsixPackageIdentity, extractDeepLinkUrl } from '../../src/main/index';
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -500,5 +500,160 @@ describe('MW-124 — deep-route reload keeps asset URLs origin-rooted', () => {
     const codeOnly = (regionText ?? '').replace(/^[ \t]*\/\/.*$/gm, '');
     expect(codeOnly).not.toMatch(/readFileSync|existsSync/);
     expect(codeOnly).toContain('await fs.promises.readFile');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-35 (phlix-windows-001 High / phlix-windows-053 Low): the APPX
+// package must DECLARE phlix:// — AppxTarget emits uap:Protocol entries only
+// from build.protocols, and under package identity the runtime HKCU
+// registration in src/main/index.ts is virtualised and would register
+// nothing. Also: the manifest must ship current version bounds and all seven
+// locales instead of the 2016-era default + en-US-only resources.
+// ---------------------------------------------------------------------------
+describe('S-windows-35 — APPX protocol declaration + manifest currency (phlix-windows-001/053)', () => {
+  const pkg = JSON.parse(readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
+  const scheme = JSON.parse(
+    readFileSync(path.join(PROJECT_ROOT, 'node_modules', 'app-builder-lib', 'scheme.json'), 'utf8')
+  );
+  const appx: Record<string, unknown> = pkg.build.appx;
+
+  it('build.protocols declares the Phlix display name and the phlix scheme', () => {
+    // This is the ONLY input AppxTarget uses to emit <uap:Protocol> entries.
+    expect(pkg.build.protocols).toEqual([{ name: 'Phlix', schemes: ['phlix'] }]);
+  });
+
+  it('replicating the AppxTarget emission loop yields the phlix uap:Protocol entry', () => {
+    // Mirrors app-builder-lib AppxTarget.js: uriSchemes =
+    // asArray(config.protocols).concat(asArray(platformSpecific.protocols)),
+    // per protocol x per scheme → <uap:Extension Category="windows.protocol">
+    // <uap:Protocol Name="${scheme}"><uap:DisplayName>${name}</...>
+    const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v ? [v] : []);
+    const configs = [pkg.build, pkg.build.appx ?? {}];
+    const fragments: string[] = [];
+    for (const config of configs) {
+      for (const protocol of asArray(config.protocols) as Array<{ name: string; schemes: string[] }>) {
+        for (const uriScheme of protocol.schemes) {
+          fragments.push(
+            `<uap:Extension Category="windows.protocol"><uap:Protocol Name="${uriScheme}">` +
+              `<uap:DisplayName>${protocol.name}</uap:DisplayName></uap:Protocol></uap:Extension>`
+          );
+        }
+      }
+    }
+    expect(fragments).toEqual([
+      '<uap:Extension Category="windows.protocol"><uap:Protocol Name="phlix">' +
+        '<uap:DisplayName>Phlix</uap:DisplayName></uap:Protocol></uap:Extension>'
+    ]);
+  });
+
+  it('every key used is schema-clean against the installed app-builder-lib scheme.json', () => {
+    // The build object is validated with additionalProperties:false — one
+    // unknown key is a hard InvalidConfigurationError on the packaging leg.
+    expect(scheme.additionalProperties).toBe(false);
+    expect(scheme.properties.protocols).toBeDefined();
+    expect(scheme.properties.appx).toBeDefined();
+
+    const protocolDef = scheme.definitions.Protocol;
+    expect(protocolDef.additionalProperties).toBe(false);
+    const protocolAllowed = new Set(Object.keys(protocolDef.properties));
+    for (const entry of pkg.build.protocols) {
+      for (const key of Object.keys(entry)) {
+        expect(protocolAllowed.has(key), `Protocol key "${key}" is not in the schema`).toBe(true);
+      }
+    }
+
+    const appxDef = scheme.definitions.AppXOptions;
+    expect(appxDef.additionalProperties).toBe(false);
+    const appxAllowed = new Set(Object.keys(appxDef.properties));
+    for (const key of Object.keys(appx)) {
+      expect(appxAllowed.has(key), `AppXOptions key "${key}" is not in the schema`).toBe(true);
+    }
+    // The plan prose loosely said "min/maxVersionTested"; AppXOptions has no
+    // minVersionTested — that spelling would hard-fail every electron-builder
+    // run. The schema-correct pair is minVersion + maxVersionTested.
+    expect(Object.keys(appx)).not.toContain('minVersionTested');
+    expect(appxAllowed.has('minVersion')).toBe(true);
+    expect(appxAllowed.has('maxVersionTested')).toBe(true);
+    expect(appxAllowed.has('languages')).toBe(true);
+  });
+
+  it('version bounds are current four-part windows versions, not the 2016 default', () => {
+    const quad = /^\d+\.\d+\.\d+\.\d+$/;
+    expect(appx.minVersion).toMatch(quad);
+    expect(appx.maxVersionTested).toMatch(quad);
+    // electron-builder's arch-specific default this replaces (x64 leg):
+    expect(appx.maxVersionTested).not.toBe('10.0.14316.0');
+    const parts = (v: string) => v.split('.').map(Number);
+    const min = parts(appx.minVersion as string);
+    const max = parts(appx.maxVersionTested as string);
+    for (let i = 0; i < 4; i++) {
+      expect(max[i]).toBeGreaterThanOrEqual(min[i]);
+      if (max[i] > min[i]) break;
+    }
+    // 19041 = Windows 10 2004 family (floor for Electron 45 support),
+    // 26100 = Windows 11 24H2 (tested current at the time of this change).
+    expect(min[2]).toBe(19041);
+    expect(max[2]).toBe(26100);
+  });
+
+  it('appx.languages covers the seven shipped locales with en-US first (default)', () => {
+    const languages = appx.languages as string[];
+    expect(languages).toHaveLength(7);
+    // First entry is the package default language (AppxTarget convention).
+    expect(languages[0]).toBe('en-US');
+    // 1:1 against the shipped catalogs: src/main/i18n/locales/*.ts + built-in en.
+    const localeDir = path.join(PROJECT_ROOT, 'src', 'main', 'i18n', 'locales');
+    const shipped = ['en', ...readdirSync(localeDir).filter((f) => f.endsWith('.ts')).map((f) => f.replace(/\.ts$/, ''))];
+    expect(shipped.sort()).toEqual(['de', 'en', 'es', 'fr', 'it', 'ja', 'pt_BR']);
+    const toBcp47: Record<string, string> = {
+      en: 'en-US', de: 'de-DE', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', ja: 'ja-JP', pt_BR: 'pt-BR'
+    };
+    expect([...languages].sort()).toEqual(shipped.map((l) => toBcp47[l]).sort());
+    for (const tag of languages) {
+      expect(tag).toMatch(/^[a-z]{2,3}(-[A-Z][a-z]{3})?-[A-Z]{2}$/);
+    }
+  });
+
+  it('hasMsixPackageIdentity separates APPX installs from NSIS/linux paths', () => {
+    expect(
+      hasMsixPackageIdentity('C:\\Program Files\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe')
+    ).toBe(true);
+    // NSIS per-user / custom-directory installs keep the runtime HKCU arm:
+    expect(hasMsixPackageIdentity('C:\\Program Files\\Phlix\\phlix-windows.exe')).toBe(false);
+    expect(hasMsixPackageIdentity('C:\\Users\\dev\\AppData\\Local\\Programs\\Phlix\\Phlix.exe')).toBe(false);
+    expect(hasMsixPackageIdentity('/opt/Phlix/phlix')).toBe(false);
+  });
+
+  it('protocol-activation argv shapes all deliver the URI to extractDeepLinkUrl', () => {
+    // Desktop-bridge activation on the APPX path launches the packaged exe
+    // with the URI among the command-line arguments — the every-entry scan
+    // (never a fixed slot) covers the varying index.
+    expect(
+      extractDeepLinkUrl([
+        'C:\\Program Files\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe',
+        '-ServerId=Phlix_100.0.0.0_x64__wsn72xd8v9yp2!App',
+        'phlix://media/011ac181'
+      ])
+    ).toBe('phlix://media/011ac181');
+    expect(extractDeepLinkUrl(['phlix-windows.exe', '-ExecutionMode=active', 'phlix://play/ep-7'])).toBe(
+      'phlix://play/ep-7'
+    );
+    // Case-folded scheme from hand-typed links normalizes; tail stays verbatim.
+    expect(extractDeepLinkUrl(['exe', 'PHLIX://media/x'])).toBe('phlix://media/x');
+    expect(extractDeepLinkUrl(['C:\\Program Files\\WindowsApps\\Phlix\\phlix-windows.exe', '--flag'])).toBeNull();
+  });
+
+  it('the HKCU registration is gated behind the package-identity check (source law)', () => {
+    // The runtime registration must skip under package identity but keep its
+    // m16 packaged-only gate and the real call for the NSIS path.
+    const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'index.ts'), 'utf8');
+    const region = source.slice(source.indexOf('function setAsDefaultProtocolClient'), source.indexOf('function setAsDefaultProtocolClient') + 1200);
+    expect(region).toContain('if (!app.isPackaged)');
+    expect(region).toContain('if (hasMsixPackageIdentity())');
+    expect(region.indexOf('hasMsixPackageIdentity()')).toBeLessThan(
+      region.indexOf("app.setAsDefaultProtocolClient('phlix'")
+    );
+    expect(region).toContain("log.info('[deep-link] phlix:// HKCU registration skipped — APPX package identity (S-windows-35)')");
   });
 });

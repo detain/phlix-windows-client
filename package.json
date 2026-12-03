@@ -56,11 +56,30 @@
       "owner": "detain",
       "repo": "phlix-windows-client"
     },
+    "protocols": [
+      {
+        "name": "Phlix",
+        "schemes": [
+          "phlix"
+        ]
+      }
+    ],
     "appx": {
       "identityName": "Phlix",
       "publisher": "CN=Phlix",
       "publisherDisplayName": "Phlix",
-      "applicationId": "Phlix"
+      "applicationId": "Phlix",
+      "minVersion": "10.0.19041.0",
+      "maxVersionTested": "10.0.26100.0",
+      "languages": [
+        "en-US",
+        "de-DE",
+        "es-ES",
+        "fr-FR",
+        "it-IT",
+        "ja-JP",
+        "pt-BR"
+      ]
     },
     "files": [
       "dist/**",
