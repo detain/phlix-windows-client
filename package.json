@@ -25,7 +25,8 @@
     "appId": "app.phlix.windows",
     "productName": "Phlix",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "win": {
       "target": [

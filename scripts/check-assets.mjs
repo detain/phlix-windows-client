@@ -1,15 +1,21 @@
 /**
  * Pre-build asset checker.
  * Verifies that required icon files exist before the build proceeds.
- * Exits with code 1 if any required assets are missing.
+ * Exits with code 1 if any required assets are missing (all missing files
+ * are named in one run — the gate fails once, loudly, never silently
+ * per-asset).
+ *
+ * Honors the generator's PHLIX_ICON_OUT_DIR redirect (see
+ * generate-icons.mjs) so tests/unit/buildAssetGate.test.mjs can gate a
+ * regenerated scratch tree without touching the repo's build/.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const BUILD_DIR = join(__dirname, '..', 'build');
+const BUILD_DIR = process.env.PHLIX_ICON_OUT_DIR ?? join(__dirname, '..', 'build');
 
 // windows__crossfe 6[i] (w08/L2): NO tray-icon requirement. A prior version
 // of this gate demanded build/tray-icon.png, which nothing loads — createTray()
@@ -25,6 +31,34 @@ const REQUIRED_ASSETS = [
   { path: 'icon.ico', description: 'Windows ICO icon' }
 ];
 
+/**
+ * S-windows-36 (windows-017): the APPX tileset electron-builder packages
+ * from build/appx/ (its AppxTarget user-asset dir). Exact filenames match
+ * scripts/generate-icons.mjs's APPX_TILES output; the pixel table is pinned
+ * in tests/unit/buildAssetGate.test.mjs.
+ */
+const APPX_DIR = join(BUILD_DIR, 'appx');
+const APPX_SCALES = [100, 125, 150, 200, 400];
+
+const REQUIRED_APPX_ASSETS = [
+  ...['StoreLogo', 'Square44x44Logo', 'Square150x150Logo', 'Wide310x150Logo'].flatMap(
+    (name) => APPX_SCALES.map((scale) => `${name}.scale-${scale}.png`)
+  ),
+  'SplashScreen.scale-100.png',
+  'SplashScreen.scale-200.png',
+  'SplashScreen.scale-400.png'
+];
+
+/**
+ * Mirrors app-builder-lib AppxTarget: for every default below, if no user
+ * asset name CONTAINS the base name (isDefaultAssetIncluded semantics),
+ * electron-builder copies the Microsoft SampleAppx placeholder tile into
+ * the package. This census is deliberately redundant with the exact list
+ * above: if the two lists ever drift, the fallback stays blocked by this
+ * law even when the named-file law is weakened.
+ */
+const APPX_FALLBACK_NAMES = ['StoreLogo', 'Square150x150Logo', 'Square44x44Logo', 'Wide310x150Logo'];
+
 let hasErrors = false;
 
 for (const asset of REQUIRED_ASSETS) {
@@ -36,6 +70,29 @@ for (const asset of REQUIRED_ASSETS) {
     hasErrors = true;
   } else {
     console.log(`[check-assets] OK: ${asset.path}`);
+  }
+}
+
+const appxMissing = REQUIRED_APPX_ASSETS.filter((name) => !existsSync(join(APPX_DIR, name)));
+if (appxMissing.length > 0) {
+  for (const name of appxMissing) {
+    console.error(`[check-assets] ERROR: Missing required appx asset: ${name}`);
+    console.error(`[check-assets]   Expected path: ${join(APPX_DIR, name)}`);
+  }
+  hasErrors = true;
+} else {
+  const appxListing = readdirSync(APPX_DIR);
+  const fallbackLeaks = APPX_FALLBACK_NAMES.filter(
+    (baseName) => !appxListing.some((name) => name.includes(baseName))
+  );
+  if (fallbackLeaks.length > 0) {
+    for (const baseName of fallbackLeaks) {
+      console.error(`[check-assets] ERROR: No appx asset covers "${baseName}"`);
+      console.error('[check-assets]   electron-builder would ship the SampleAppx placeholder for this manifest slot.');
+    }
+    hasErrors = true;
+  } else {
+    console.log(`[check-assets] OK: appx/ tileset (${REQUIRED_APPX_ASSETS.length} tiles; SampleAppx fallback blocked)`);
   }
 }
 

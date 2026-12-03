@@ -232,6 +232,57 @@ function createIco(images) {
   return Buffer.concat(parts);
 }
 
+/**
+ * S-windows-36 (windows-017): the Store-facing APPX tileset, written to
+ * build/appx/ for electron-builder's AppxTarget user-asset lookup.
+ *
+ * AppxTarget copies each of its four default manifest assets
+ * (StoreLogo, Square150x150Logo, Square44x44Logo, Wide310x150Logo — see
+ * app-builder-lib's vendorAssetsForDefaultAssets / isDefaultAssetIncluded)
+ * from Microsoft's SampleAppx placeholders whenever NO user asset name
+ * CONTAINS that base name. Before this tileset every Phlix APPX shipped
+ * the sample tiles silently; the presence of these files blocks each
+ * fallback, and scripts/check-assets.mjs gates it fail-loud at prebuild.
+ *
+ * Scaled variants (.scale-N) serve double duty: any name containing
+ * '.scale-' makes electron-builder run makepri, which resolves the
+ * manifest's bare `assets\StoreLogo.png` refs through the resource index.
+ * Sizes follow Math.round(base * scale / 100) — the exact pixel table is
+ * pinned in tests/unit/buildAssetGate.test.mjs. SplashScreen is an
+ * optional manifest tag that shipped nothing at all before; it now gets
+ * the three scales the contract supports (100/200/400).
+ *
+ * The art is the same brand-orange placeholder as icon.png (owner/art
+ * call, unchanged by this step). Deferred to the owner's art pass:
+ * Square44x44Logo targetsize- taskbar variants and the optional
+ * LargeTile/SmallTile/BadgeLogo slots — Windows degrades those to the
+ * scaled square logo instead of to SampleAppx.
+ */
+const APPX_SCALES = [100, 125, 150, 200, 400];
+
+const APPX_TILES = [
+  { name: 'StoreLogo', base: [50, 50], scales: APPX_SCALES },
+  { name: 'Square44x44Logo', base: [44, 44], scales: APPX_SCALES },
+  { name: 'Square150x150Logo', base: [150, 150], scales: APPX_SCALES },
+  { name: 'Wide310x150Logo', base: [310, 150], scales: APPX_SCALES },
+  { name: 'SplashScreen', base: [620, 300], scales: [100, 200, 400] }
+];
+
+function writeAppxTiles(orange) {
+  const appxDir = join(BUILD_DIR, 'appx');
+  mkdirSync(appxDir, { recursive: true });
+  for (const tile of APPX_TILES) {
+    for (const scale of tile.scales) {
+      const width = Math.round((tile.base[0] * scale) / 100);
+      const height = Math.round((tile.base[1] * scale) / 100);
+      writeFileSync(
+        join(appxDir, `${tile.name}.scale-${scale}.png`),
+        createPng(width, height, orange)
+      );
+    }
+  }
+}
+
 // --- Main execution ---
 function main() {
   // Create build directory if it doesn't exist
@@ -260,6 +311,11 @@ function main() {
     console.log(`Generating build/${name}.png (16x16 RGBA glyph)...`);
     writeFileSync(join(BUILD_DIR, `${name}.png`), createGlyphPng(polygons, orange));
   }
+
+  // S-windows-36: branded APPX tileset (blocks SampleAppx placeholders).
+  const appxCount = APPX_TILES.reduce((sum, t) => sum + t.scales.length, 0);
+  console.log(`Generating build/appx/ APPX tileset (${appxCount} scaled tiles)...`);
+  writeAppxTiles(orange);
 
   console.log('Icon files generated successfully!');
 }
