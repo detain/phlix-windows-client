@@ -21,7 +21,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'tests/**/*.test.mjs'],
     coverage: {
       provider: 'v8',
-      // 'lcov' is required, not cosmetic: CI (.github/workflows/test.yml) uploads
+      // 'lcov' is required, not cosmetic: CI (.github/workflows/build.yml) uploads
       // ./coverage/lcov.info to BOTH Codecov and Codacy. Without this reporter the
       // file is never written and both uploads silently no-op.
       reporter: ['text', 'json', 'html', 'lcov'],

@@ -2,7 +2,8 @@ name: CodeQL
 
 on:
   push:
-    # windows__devops 6[i] (w08/L2): master-only — matching build.yml/test.yml;
+    # windows__devops 6[i] (w08/L2): master-only — matching build.yml
+    # (S-windows-31 retired test.yml);
     # the main entry could never fire in this master-only repo.
     branches: [master]
     paths:

@@ -69,7 +69,7 @@
  *     (ui seam via messagesForLocale, windows-own via setWindowLocale/tWin,
  *     main via setMainLocale/t) + registry completeness guards.
  *
- * CI NOTE (anti-phantom, verified against .github/workflows/test.yml): the
+ * CI NOTE (anti-phantom, verified against .github/workflows/build.yml): the
  * windows CI runs a bare `actions/checkout` of THIS repo only — no sibling
  * repos are cloned. The vendored SOURCE leg therefore skips (loudly, by name)
  * when ../phlix-ui is absent and hard-fails on dev machines — drift protection

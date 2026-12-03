@@ -1,19 +1,26 @@
 name: Build
 
+# S-windows-31 (finding phlix-windows-015): SINGLE CI gate source. This workflow
+# used to duplicate the gate suite with .github/workflows/test.yml — every
+# master push paid the Windows legs twice, and the audit allow-list narrative
+# lived as hand-copied prose in both files. GitHub Actions `needs:` cannot cross
+# workflow files, so making the packaging job depend on the gates ONCE means the
+# gates live in THIS file: test.yml is retired, and its full suite (matrix test
+# + coverage uploads, lint, typecheck, smoke, audit) now runs here alone. The
+# rolling `latest` prerelease on master pushes and the tag release chain are
+# unchanged — the gates were `build`'s needs: before and are `build`'s needs:
+# now, from exactly one place.
 on:
   push:
     branches: [master]
     tags:
       - 'v*.*.*'
   pull_request:
+    # windows__devops 6[i] (w08/L2) paths filter retired with the dedup
+    # (S-windows-31): test.yml used to gate EVERY PR, and keeping a filter here
+    # would leave docs-only PRs with zero checks. Packaging legs now also run
+    # on every PR — the accepted cost of the single-source gate.
     branches: [master]
-    paths:
-      - 'src/**'
-      - 'package.json'
-      # windows__devops 6[i] (w08/L2): no 'electron-builder.*' entry — the
-      # builder config lives INSIDE package.json (covered above); no root
-      # electron-builder file has ever existed, so the filter could never match.
-      - '.github/workflows/build.yml'
   # M-WINDOWS-27: the dispatch `version` input was deleted. Its only reader sat
   # inside the tag-gated release job, so a dispatch build could never use it —
   # a lie the UI kept offering. Dispatch remains for pipeline validation.
@@ -90,20 +97,54 @@ jobs:
       - name: Type check tests
         run: npx vue-tsc --noEmit -p tsconfig.test.json
 
+  # S-windows-31: this job is the former test.yml `test` job — the full matrix
+  # test suite (ubuntu + Windows) with the coverage leg. The old ubuntu-only
+  # duplicate is gone: one vitest run per OS per push, not two.
   test:
-    name: Test
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    # M-WINDOWS-25: bounded jobs. Windows npm ci (Electron download) + build +
+    # two test passes + coverage historically lands near 15 min; 30 is headroom.
+    timeout-minutes: 30
+
+    strategy:
+      # A failure on one OS must not cancel the other matrix leg — the two legs
+      # validate independent surfaces (and the default fail-fast:true already
+      # cancelled the Windows results whenever the Ubuntu leg failed).
+      fail-fast: false
+      matrix:
+        # m31: pinned labels — ubuntu-26.04 follows the estate-wide rollover
+        # policy, windows-2025 freezes what the Windows `latest` alias served
+        # at pin time (actions/runner-images, read 2026-11-03). Image rollovers
+        # must be decisions here, never silent toolchain swaps.
+        os: [ubuntu-26.04, windows-2025]
+        node-version: [24.x]
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
+      - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ matrix.node-version }}
           cache: 'npm'
+
+      # m32: setup-node's npm cache above covers packages, not the Electron
+      # binary (postinstall download) or electron-builder's tool zips. Both
+      # caches are version-filename-addressed, so a stale restore can never
+      # supply the wrong artifact and a miss is exactly today's behavior —
+      # this step is a pure speed change, guarded to Windows legs.
+      - name: Cache Electron tooling (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: ${{ runner.os }}-electron-tooling-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-tooling-
 
       - name: Install dependencies
         run: npm ci
@@ -113,6 +154,37 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Run tests with coverage
+        run: npm test -- --coverage
+        # NOTE: this MUST be matrix.os, not runner.os. `runner.os` evaluates to
+        # Linux/Windows/macOS and can NEVER equal 'ubuntu-26.04', so the old
+        # runner.os condition was always false and these steps never ran once.
+        if: matrix.os == 'ubuntu-26.04' && matrix.node-version == '24.x'
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        # NOTE: matrix.os, not runner.os — see the coverage step above.
+        if: matrix.os == 'ubuntu-26.04' && matrix.node-version == '24.x'
+        with:
+          files: ./coverage/lcov.info
+          # The coverage threshold (vitest, see vitest.config.mts) already gates
+          # the run — this upload is best-effort. The repo's CODECOV_TOKEN does
+          # not currently authorize uploads to this repository ("Repository not
+          # found"), and failing CI on an external token issue hides real
+          # regressions. (S-windows-31 truth-fix: a comment here once claimed
+          # master was a protected branch — live gh api measured 404; it is not.)
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload coverage to Codacy
+        uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # v1.3.0
+        continue-on-error: true
+        # NOTE: matrix.os, not runner.os — see the coverage step above.
+        if: matrix.os == 'ubuntu-26.04' && matrix.node-version == '24.x'
+        with:
+          api-token: ${{ secrets.CODACY_API_TOKEN }}
+          coverage-reports: ./coverage/lcov.info
 
   smoke:
     name: Smoke on ${{ matrix.os }}
@@ -144,7 +216,7 @@ jobs:
           cache: 'npm'
 
       # m32: version-addressed Electron/electron-builder caches; Windows-only,
-      # speed-only (full law in the test.yml `test` job and the pinned suite).
+      # speed-only (full law in the `test` job above and the pinned suite).
       - name: Cache Electron tooling (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -207,20 +279,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Allow-list gate (same contract as test.yml's Security audit step): raw
-      # exit code, no `|| true`. Passes only while every reported advisory id is
-      # explicitly justified in scripts/audit-gate.mjs's ALLOWED_ADVISORIES —
-      # the list currently carries exactly TWO reviewed decisions (reopened
-      # 2026-11-06): GHSA-3g3m-2fjr-6pw4 (glob) + GHSA-g3hv-75wg-m249
-      # (minimatch) — dev-chain-only, each with measured no-in-range-fix
-      # evidence, an upstream-watch removal plan and a re-verify-by 2027-02-04
-      # carried on the entries. The earlier 2026-10-29 state (list EMPTY after
-      # the founding retirements — ch52 http-cache-semantics cleared in-range
-      # by 4.3.0, hp3w sprintf-js withdrawn upstream — and 22 time-drift
-      # advisories cleared by in-parent-range bumps) stands recorded in the
-      # script header and the CHANGELOG entry the pair rides with. Any other
-      # advisory — or any unread/failed audit — reddens this job, which blocks
-      # the build → release-latest/release chain below by `needs:`.
+      # Allow-list gate: raw exit code, no `|| true`, no continue-on-error. The
+      # ONLY allow-list source in this repo is scripts/audit-gate.mjs's
+      # ALLOWED_ADVISORIES constant — the reviewed entries, their measured
+      # no-in-range-fix evidence, upstream-watch removal plans and the
+      # re-verify-by duty all ride the entries THERE; this workflow carries no
+      # duplicate list narrative (S-windows-31: the old test.yml copy retired
+      # with it, and hand-copied advisory ids in workflow comments are exactly
+      # the drift this dedup closed). Any advisory outside the list — or any
+      # unread/failed audit — reddens this job, which blocks the build →
+      # release-latest/release chain below by `needs:`.
       - name: Run npm audit
         run: node scripts/audit-gate.mjs
 

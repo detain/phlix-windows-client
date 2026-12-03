@@ -28,7 +28,9 @@ const wf = (name) =>
   readFileSync(resolve(__dirname, '../../.github/workflows', name), 'utf-8');
 
 describe('workflow runner labels are deliberately pinned (m31)', () => {
-  for (const file of ['test.yml', 'build.yml', 'codeql.yml']) {
+  // S-windows-31: test.yml retired into build.yml — the workflow set is now
+  // build.yml + codeql.yml.
+  for (const file of ['build.yml', 'codeql.yml']) {
     it(`${file} carries no floating -latest label`, () => {
       const doc = wf(file);
       expect(doc, 'windows-latest floats the toolchain').not.toMatch(/windows-latest/);
@@ -37,21 +39,15 @@ describe('workflow runner labels are deliberately pinned (m31)', () => {
     });
   }
 
-  it('build.yml pins the label at all four positions (smoke matrix + guard, nsis + appx runs-on)', () => {
+  it('build.yml pins the label at all five positions (test + smoke matrices, smoke guard, nsis + appx runs-on)', () => {
     const doc = wf('build.yml');
-    expect((doc.match(/os: \[ubuntu-26\.04, windows-2025\]/g) ?? []).length).toBe(1);
+    expect((doc.match(/os: \[ubuntu-26\.04, windows-2025\]/g) ?? []).length).toBe(2);
     expect((doc.match(/matrix\.os == 'windows-2025'/g) ?? []).length).toBe(1);
     expect((doc.match(/^ {12}runs-on: windows-2025$/gm) ?? []).length).toBe(2);
   });
 
-  it('test.yml pins the label at all three positions (test + smoke matrices, smoke guard)', () => {
-    const doc = wf('test.yml');
-    expect((doc.match(/os: \[ubuntu-26\.04, windows-2025\]/g) ?? []).length).toBe(2);
-    expect((doc.match(/matrix\.os == 'windows-2025'/g) ?? []).length).toBe(1);
-  });
-
   it('ubuntu legs keep the estate pin', () => {
-    for (const file of ['test.yml', 'build.yml', 'codeql.yml']) {
+    for (const file of ['build.yml', 'codeql.yml']) {
       expect(wf(file), file).toMatch(/ubuntu-26\.04/);
     }
   });

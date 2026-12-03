@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * Guard tests for scripts/audit-gate.mjs — the npm-audit allow-list gate wired
- * into .github/workflows/test.yml + build.yml. The gate is STRICTER than the
+ * as the standalone audit job of .github/workflows/build.yml. The gate is STRICTER than the
  * bare `npm audit --audit-level=high` step it replaces: it may pass ONLY while
  * every reported advisory id is explicitly allow-listed (at any severity), and
  * it must fail LOUD on every neutering vector: unparseable JSON, unknown

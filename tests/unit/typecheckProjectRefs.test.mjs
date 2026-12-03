@@ -12,7 +12,8 @@
  * CI steps' lesson in its inverse form (stale local artifacts mask reds).
  *
  * Law pinned here:
- *  1. BOTH Type Check jobs (test.yml `types`, build.yml `typecheck`) build
+ *  1. the Type Check job (build.yml `typecheck` — S-windows-31 retired
+ *     test.yml's `types` twin into it) builds
  *     the main composite project (exactly `npx tsc -p tsconfig.main.json`)
  *     BEFORE the renderer pass, so the referenced outputs exist;
  *  2. that build step precedes 'Type check renderer' and 'Type check tests'
@@ -45,7 +46,7 @@ const stepNames = (doc) =>
   [...doc.matchAll(/^ {6}- name: (.+)$/gm)].map((m) => m[1]);
 
 describe('Type Check jobs build the composite main project before the renderer pass', () => {
-  for (const file of ['test.yml', 'build.yml']) {
+  for (const file of ['build.yml']) {
     it(`${file} has the main-project build step with the exact command`, () => {
       const doc = wf(file);
       const names = stepNames(doc);

@@ -90,8 +90,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 
 ## CI
 
-- `.github/workflows/test.yml` — on every push/PR (master only): `test` job (build + `npm test` + coverage/upload, matrix `ubuntu-26.04`×`windows-2025`), `lint`, `types` (three-pass typecheck), and `smoke` (Linux + Windows).
-- `.github/workflows/build.yml` — on every `master` push **and** `v*.*.*` tag push: `lint`/`typecheck`/`test`/`smoke`/`security-audit` (the `audit-gate.mjs` hard gate), then `build` (nsis + appx); a bare master push publishes the rolling `latest` pre-release via `release-latest`, a `v*.*.*` tag creates the versioned release.
+- `.github/workflows/build.yml` — THE single CI gate source (S-windows-31 retired `test.yml`; GitHub `needs:` cannot cross workflows): on every push/PR to master (and `v*.*.*` tag push): `lint`, `typecheck` (three-pass), `test` (build + `npm test`, matrix `ubuntu-26.04`×`windows-2025`, coverage + Codecov/Codacy uploads on the ubuntu leg), `smoke` (Linux + Windows), `audit` (the `audit-gate.mjs` hard gate), then `build` (nsis + appx); a bare master push publishes the rolling `latest` pre-release via `release-latest`, a `v*.*.*` tag creates the versioned release.
 
 ## Detailed developer guide
 
@@ -99,7 +98,7 @@ Full architecture diagrams, IPC handler walkthroughs, and packaging notes live i
 
 ## Working preferences
 
-- Workflow credentials go through `${{ secrets.X }}` — the repo's current hygiene (test.yml references `CODECOV_TOKEN`/`CODACY_API_TOKEN` that way, with unprovisioned tokens failing soft by design; signing-cert names in build.yml exist only inside the deliberately-inactive sketch). NEVER hardcode tokens or other credentials in `.github/workflows/*.yml`; provisioning a new secret is an owner action, and until it lands the step stays best-effort, not inline-credentialed.
+- Workflow credentials go through `${{ secrets.X }}` — the repo's current hygiene (build.yml references `CODECOV_TOKEN`/`CODACY_API_TOKEN` that way, with unprovisioned tokens failing soft by design; signing-cert names in build.yml exist only inside the deliberately-inactive sketch). NEVER hardcode tokens or other credentials in `.github/workflows/*.yml`; provisioning a new secret is an owner action, and until it lands the step stays best-effort, not inline-credentialed.
 - When invoking external CLIs, pass all flags every time (use empty strings instead of omitting flags).
 - For multi-PR/multi-slice work, sequence steps one at a time — do not fan out parallel sub-agents.
 

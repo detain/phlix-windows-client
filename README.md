@@ -1,9 +1,8 @@
 # Phlix for Windows
 
 [![Build](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml/badge.svg)](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml)
-[![Test](https://github.com/detain/phlix-windows-client/actions/workflows/test.yml/badge.svg)](https://github.com/detain/phlix-windows-client/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/detain/phlix-windows-client/branch/master/graph/badge.svg)](https://codecov.io/gh/detain/phlix-windows-client)
-[![Node](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](.github/workflows/test.yml)
+[![Node](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](.github/workflows/build.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6?logo=windows&logoColor=white)
 
 A native Windows desktop application for the Phlix Media Server, built with Electron, Vue 3, and TypeScript. The user interface is provided by the shared **`@phlix/ui`** Vue app; this repo is a thin Electron shell + consumer.
@@ -519,8 +518,7 @@ All screens, theming, and application state live in the shared **`@phlix/ui`** a
 
 The project uses GitHub Actions for continuous integration:
 
-- **test.yml** - Runs on every push to `master` and every PR targeting `master` to validate code
-- **build.yml** - Builds NSIS + APPX installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
+- **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
 - **codeql.yml** - GitHub Code Scanning (`security-extended` queries) on pushes to `master` and PRs targeting `master` that touch `src/**` or `.github/workflows/codeql.yml` itself; findings land in the repo's Security tab and it gates nothing by itself
 
 > **Note:** For local development use `npm install`. For automated CI pipelines (including the GitHub Actions workflows above), use `npm ci` — it performs a clean, reproducible install from the lockfile, which is faster and safer than `npm install` in CI environments.
@@ -821,7 +819,7 @@ MIT License - see project repository for details.
 - **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
 - **Packaging** — NSIS installer and APPX package via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
-- **Coverage** — The authoritative coverage gate is vitest's `lines: 54` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` job in `.github/workflows/test.yml` (the windows leg and the build-pipeline test run execute bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
+- **Coverage** — The authoritative coverage gate is vitest's `lines: 54` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` leg of the matrix `test` job in `.github/workflows/build.yml` (the windows leg executes bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
 
 ### Known limitations
 

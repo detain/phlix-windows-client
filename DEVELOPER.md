@@ -301,7 +301,7 @@ describe('boot (renderer entry)', () => {
 
 ### Dev-OS capability matrix
 
-This is a **Windows** client; the CI workflows (`test.yml` / `build.yml`) mirror that
+This is a **Windows** client; the CI workflow (`build.yml`) mirrors that
 split, and so does what you can reproduce locally. Everything above the bottom two rows
 runs on any dev OS — those two rows need Windows:
 

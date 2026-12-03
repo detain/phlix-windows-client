@@ -10,25 +10,31 @@ don't).
 > audit time but have since drifted were corrected in place — audit gate shape,
 > the Codecov authoritativeness claim, and the `build` job's `needs:` list.
 
+> **S-windows-31 note (2026-12-03):** finding phlix-windows-015 closed — test.yml
+> is retired and build.yml is the single CI gate source (matrix test job, lint,
+> typecheck, smoke and the audit hard gate all run there once, then feed the
+> `build` job via `needs:`). The historical run table below predates the
+> unification; its "Test" workflow rows were real at fetch time.
+
 ## W0-W6 Gates Verified
 
 | Gate | Location | Status |
 |------|----------|--------|
-| Smoke test (W0.8) | test.yml:smoke job + build.yml:smoke job | ✅ Present |
-| ESLint | test.yml:lint job + build.yml:lint job | ✅ Present |
-| vue-tsc (renderer) | test.yml:types + build.yml:typecheck | ✅ Present |
-| tsc main (main/preload) | test.yml:types + build.yml:typecheck | ✅ Present |
-| vitest unit tests | test.yml:test + build.yml:test | ✅ Present |
-| Test typecheck (W6.3) | test.yml:types + build.yml:typecheck (tsconfig.test.json) | ✅ Present |
+| Smoke test (W0.8) | build.yml:smoke job | ✅ Present |
+| ESLint | build.yml:lint job | ✅ Present |
+| vue-tsc (renderer) | build.yml:typecheck | ✅ Present |
+| tsc main (main/preload) | build.yml:typecheck | ✅ Present |
+| vitest unit tests | build.yml:test | ✅ Present |
+| Test typecheck (W6.3) | build.yml:typecheck (tsconfig.test.json) | ✅ Present |
 | no-console error (W6.4) | eslint.config.mjs rule `'no-console': ['error', { allow: ['error', 'warn'] }]` (renderer only; off for main/preload/scripts) | ✅ Present |
-| Audit gate (W6.5) | `node scripts/audit-gate.mjs` (wraps `npm audit --json --audit-level=high` with a justified allow-list, fail-loud on any neutering vector) — last step of test.yml:test + its own build.yml:audit job | ✅ Present |
+| Audit gate (W6.5) | `node scripts/audit-gate.mjs` (wraps `npm audit --json --audit-level=high` with a justified allow-list, fail-loud on any neutering vector) — single standalone build.yml:audit job gating `build` via `needs:` (S-windows-31) | ✅ Present |
 | Packaging gated on quality (W6.1) | build.yml:build needs: [lint, typecheck, test, smoke, audit] | ✅ Present |
 | npm ci (W6.2) | All workflow jobs use `npm ci` with `cache: 'npm'` | ✅ Present |
 | CodeQL security analysis (W6.5) | codeql.yml with `security-extended` queries | ✅ Present |
 
 ## continue-on-error checks
 
-**One `continue-on-error: true` found** in `.github/workflows/test.yml` (the Codacy upload step of the `test` job):
+**One `continue-on-error: true` found** in `.github/workflows/build.yml` (the Codacy upload step of the `test` job):
 
 ```yaml
 - name: Upload coverage to Codacy
@@ -77,7 +83,7 @@ coverage: {
 }
 ```
 
-CI fails if overall line coverage drops below 54%. The vitest threshold is the authoritative gate; Codecov upload is best-effort (`fail_ci_if_error: false` — token cannot authorize protected-branch uploads yet); Codacy upload is `continue-on-error: true`.
+CI fails if overall line coverage drops below 54%. The vitest threshold is the authoritative gate; Codecov upload is best-effort (`fail_ci_if_error: false` — token cannot authorize uploads here yet); Codacy upload is `continue-on-error: true`.
 
 ## Recent CI Snapshot (`gh run list`, fetched 2026-10-30T19:16Z)
 
@@ -104,8 +110,9 @@ the SHA column is the pushed commit each run tested.
 | 41104827965 | CodeQL | f5b301a | success |
 
 **Patterns observed (honest reading):**
-- Test, Build and CodeQL all fire per push to master (path filters as
-  inventoried above).
+- Test, Build and CodeQL all fired per push to master at fetch time (path
+  filters as inventoried above). S-windows-31 has since retired the separate
+  Test workflow — the rows above predate that unification.
 - The workflows set `concurrency.cancel-in-progress`, so a rapid push chain
   — like the minors-batch cadence of 2026-10-30 — CANCELS superseded
   in-flight runs. The cancelled rows are that cadence, not failures; each
@@ -116,20 +123,15 @@ the SHA column is the pushed commit each run tested.
 
 ## Workflow Structure Summary
 
-### test.yml — Runs on every push and PR to master
+### build.yml — the single CI gate source: runs on every push to master (and `v*.*.*` tags) and on every PR to master (S-windows-31 retired test.yml and its paths filter; packaging legs ride the same gates)
 
 Master-only: the retired main/develop trigger entries could never fire in this master-only repo.
 
 - **lint** (ubuntu-26.04): `npm ci` → `npm run lint`
-- **types** (ubuntu-26.04): `npm ci` → `vue-tsc --noEmit` → `tsc -p tsconfig.main.json --noEmit` → `vue-tsc --noEmit -p tsconfig.test.json`
-- **test** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → `npm run build` → `npm test` → `npm test -- --coverage` + Codecov/Codacy upload → `node scripts/audit-gate.mjs` (audit runs LAST — a red earlier step can never skip the audit signal, and the audit's own raw exit code still hard-gates the job)
+- **typecheck** (ubuntu-26.04): `npm ci` → build main project → `vue-tsc --noEmit` → `tsc -p tsconfig.main.json --noEmit` → `vue-tsc --noEmit -p tsconfig.test.json`
+- **test** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → `npm run build` → `npm test` → `npm test -- --coverage` + Codecov/Codacy upload on the ubuntu leg (uploads are best-effort by the documented token posture)
 - **smoke** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → Playwright install → `npm run build` → `npm run smoke` (with xvfb-run on Linux)
-
-### build.yml — Runs on push to master (and `v*.*.*` tags) and on PRs to master (PRs path-filtered: src/**, package.json, build.yml)
-- **lint** (ubuntu-26.04): `npm ci` → `npm run lint`
-- **typecheck** (ubuntu-26.04): `npm ci` → `vue-tsc --noEmit` → `tsc -p tsconfig.main.json --noEmit` → `vue-tsc --noEmit -p tsconfig.test.json`
-- **test** (ubuntu-26.04): `npm ci` → `npm run build` → `npm test`
-- **smoke** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → Playwright install → `npm run build` → `npm run smoke`
+- **audit** (ubuntu-26.04): `node scripts/audit-gate.mjs` — the allow-list hard gate; its only list source is the `ALLOWED_ADVISORIES` constant in the script
 - **build** (windows-2025, needs: [lint, typecheck, test, smoke, audit]): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` → `npm run build:electron` → electron-builder (NSIS + APPX)
 - **release-latest** / **release** (on tag push or master push)
 
@@ -151,13 +153,13 @@ Each CI gate is structured so that bypassing it in isolation does not allow the 
 |------|----------------------------|------------------------|
 | **test** (vitest + coverage) | Add `describe.skip`, `it.skip`, or `test.skip` to all test files; or delete tests entirely | `npx vitest run --coverage` still runs — skipped tests count as 0 pass. Coverage threshold `lines: 54` fails if sufficient test code is removed. The `test` job is a `needs:` dependency of `build` (`build.yml:build`'s `needs:` list), so missing/skipped tests block packaging. |
 | **lint** (ESLint) | Add `/* eslint-disable */` comments to suppress all errors; or delete/rename the ESLint config | ESLint runs as `npm run lint` (`eslint .`) — errors always redden the exit code, and the ruleset itself pins the critical patterns to `error` severity in `eslint.config.mjs` (e.g. renderer `no-console`), which inline disables cannot survive a review of the config. The `lint` job is a `needs:` dependency of `build`, so suppressed lint does not unblock packaging. |
-| **typecheck** (vue-tsc + tsc) | Cast all types to `any`; add `// @ts-ignore` everywhere; or disable `strict` mode | `vue-tsc --noEmit` and `tsc -p tsconfig.main.json --noEmit` return non-zero exit code on type errors regardless of file contents. The `typecheck`/`types` job is a `needs:` dependency of `build`, so type suppressions block packaging. |
+| **typecheck** (vue-tsc + tsc) | Cast all types to `any`; add `// @ts-ignore` everywhere; or disable `strict` mode | `vue-tsc --noEmit` and `tsc -p tsconfig.main.json --noEmit` return non-zero exit code on type errors regardless of file contents. The `typecheck` job is a `needs:` dependency of `build`, so type suppressions block packaging. |
 | **smoke** (Playwright) | Make smoke tests always pass (empty `test()` block, `test.skip`, or remove all assertions); delete smoke tests | The `smoke` job still executes — an empty/skipped test is not a test success signal, it is a no-op that does not produce a passing result. The `smoke` job is a `needs:` dependency of `build` (`build.yml:build`'s `needs:` list), so removing smoke from the `needs:` list or making it always-pass requires modifying the YAML, which would be caught in code review. |
 
 ### Packaging gate is the final backstop
 
 `build.yml:build` declares `needs: [lint, typecheck, test, smoke, audit]` (audit joined the list with the 2026-08 gate work). Removing any of these dependencies from the list requires a commit to `.github/workflows/build.yml`, which triggers the standard PR review process. There is no configuration flag or environment variable that can disable this gating — it is structural.
 
-### Audit gate shape (corrected per M-WINDOWS-54)
+### Audit gate shape (corrected per M-WINDOWS-54; re-shaped by S-windows-31)
 
-The audit is no longer a bare `npm audit --audit-level=high` mid-step of the `test` job. It runs as `node scripts/audit-gate.mjs` — the LAST step of test.yml's `test` job (so a red earlier step can never skip the audit signal) plus its own `audit` job in build.yml, wired into `build`'s `needs:`. The script wraps `npm audit --json --audit-level=high` with an explicit, justified allow-list and fails loudly on any neutering vector (unparseable audit output, failed spawn, an audit reporting zero advisories, `|| true`, `continue-on-error`). Raw exit code, no suppression. `npm ci` (used in all jobs) respects `package-lock.json`, so the audited dependencies are the exact ones installed.
+The audit is no longer a bare `npm audit --audit-level=high` mid-step of the `test` job. It runs as the standalone `audit` job in build.yml, wired into `build`'s `needs:` — a red audit blocks packaging, and no earlier step can skip it because no other gate step shares its job. The allow-list exists in exactly one place: the `ALLOWED_ADVISORIES` constant in `scripts/audit-gate.mjs` (S-windows-31 retired the hand-copied advisory-id narratives from workflow comments — that duplication was the drift risk the finding named). The script wraps `npm audit --json --audit-level=high` with an explicit, justified allow-list and fails loudly on any neutering vector (unparseable audit output, failed spawn, an audit reporting zero advisories, `|| true`, `continue-on-error`). Raw exit code, no suppression. `npm ci` (used in all jobs) respects `package-lock.json`, so the audited dependencies are the exact ones installed.

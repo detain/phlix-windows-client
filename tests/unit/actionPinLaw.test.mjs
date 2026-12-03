@@ -138,7 +138,10 @@ function parsedUsesFromYaml() {
 
 describe('M-WINDOWS-09 third-party actions are SHA-pinned (estate law)', () => {
   it('census is live: workflows parsed and third-party uses found (non-vacuous)', () => {
-    expect(workflowFiles.length).toBeGreaterThanOrEqual(3);
+    // S-windows-31 rotated the file floor: test.yml retired into build.yml, so
+    // the workflow set is build.yml + codeql.yml (3→2). The uses floor of 30 is
+    // KEPT unchanged — measured post-merge census: build.yml 27 + codeql.yml 3.
+    expect(workflowFiles.length).toBeGreaterThanOrEqual(2);
     expect(thirdPartyRawLines().length).toBeGreaterThanOrEqual(30);
   });
 

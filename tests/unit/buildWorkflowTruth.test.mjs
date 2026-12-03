@@ -60,12 +60,11 @@ describe('build.yml pipeline truth (M-WINDOWS-27)', () => {
 });
 
 describe('workflows run least-privilege (M-WINDOWS-24)', () => {
-  const testwf = readFileSync(resolve(__dirname, '../../.github/workflows/test.yml'), 'utf-8');
-
-  it('both push workflows declare a read-only default token scope', () => {
-    for (const [name, doc] of [['build.yml', wf], ['test.yml', testwf]]) {
-      expect(doc, name).toMatch(/^permissions:\n {2}contents: read$/m);
-    }
+  // S-windows-31: test.yml retired into build.yml, so there is exactly one
+  // push workflow left to check (codeql.yml never gets a token beyond its own
+  // analyser scopes and is covered by its own guards).
+  it('the build workflow declares a read-only default token scope', () => {
+    expect(wf).toMatch(/^permissions:\n {2}contents: read$/m);
   });
 
   it('the two release-scope job blocks stay (they override the default deliberately)', () => {

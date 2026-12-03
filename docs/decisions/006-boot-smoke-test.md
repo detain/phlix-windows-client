@@ -17,4 +17,4 @@ Added smoke test (`npm run smoke`) that launches Electron on CI runners (ubuntu 
 
 ## Consequences
 
-Any future regression in the boot sequence will fail CI before packaging. The smoke test cannot run in a headless environment without Xvfb — it runs on the ubuntu-26.04 + windows-2025 smoke matrix (`.github/workflows/test.yml`, `build.yml`): Linux under `xvfb-run`, Windows natively.
+Any future regression in the boot sequence will fail CI before packaging. The smoke test cannot run in a headless environment without Xvfb — it runs on the ubuntu-26.04 + windows-2025 smoke matrix (`.github/workflows/build.yml`): Linux under `xvfb-run`, Windows natively.
