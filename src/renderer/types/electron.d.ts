@@ -82,6 +82,12 @@ declare global {
       setPlaybackProgress: (current: number, total: number) => void;
       /** W4.6: prevents display sleep during playback */
       updatePowerBlocker: (playing: boolean) => void;
+      /**
+       * S-windows-08 (phlix-windows-010): forwards an uncaught renderer fault
+       * to main's electron-log file transport. Fire-and-forget; main validates,
+       * rate-limits duplicates, and refuses senders other than the main window.
+       */
+      reportRendererError: (report: { kind: 'error' | 'rejection'; message: string; source: string; lineno: number; colno: number }) => void;
       /** W4.7: shows a native system notification; returns true if shown, false if not */
       showNotification: (title: string, body: string, clickAction?: string) => Promise<boolean>;
       /** WIN-52: persists the active theme --bg for the next launch's window background */

@@ -251,6 +251,14 @@ const electronApiSurface = {
   // W4.6: power save blocker — prevent display sleep during playback
   updatePowerBlocker: (playing: boolean) => ipcRenderer.send('power:update', { playing }),
 
+  // S-windows-08 (phlix-windows-010): forward an uncaught renderer fault
+  // (window 'error' / 'unhandledrejection') to main so it lands in the
+  // persisted electron-log file transport. Main validates the shape,
+  // dedups repeats, and refuses foreign senders — this wrapper is pure
+  // dispatch and must never throw back into the error handler that calls it.
+  reportRendererError: (report: { kind: 'error' | 'rejection'; message: string; source: string; lineno: number; colno: number }) =>
+    ipcRenderer.send('shell:renderer-error', report),
+
   // W4.7: native notifications
   showNotification: (title: string, body: string, clickAction?: string) =>
     ipcRenderer.invoke('notification:show', { title, body, clickAction }),

@@ -2094,6 +2094,71 @@ ipcMain.on('power:update', (event, payload: { playing?: unknown } | null) => {
   syncTrayTooltip();
 });
 
+// S-windows-08 (phlix-windows-010): renderer fault forwarding — uncaught
+// window errors and unhandled rejections arrive via the preload bridge and
+// are persisted through electron-log's file transport (before this, a fault
+// in a production build left no on-disk trace). m4 law: the sender must be
+// the live main window — a forged frame gets one warn line and nothing else.
+// m5 law: strict report shape, fail-closed. Dedup: an identical fingerprint
+// (kind|message|source|line|col) logs once per suppression window, so a
+// retry loop in the renderer cannot flood the log; the fingerprint map is
+// itself capped (oldest-inserted eviction) so a hostile stream cannot grow
+// main's memory without bound.
+const RENDERER_ERROR_MESSAGE_CAP = 4000;
+const RENDERER_ERROR_SOURCE_CAP = 1024;
+const RENDERER_ERROR_SUPPRESSION_MS = 60_000;
+const RENDERER_ERROR_FINGERPRINT_MAX = 100;
+const rendererErrorFingerprints = new Map<string, number>();
+
+/** True when this fingerprint has not been logged inside the suppression window. */
+function rendererErrorShouldLog(fingerprint: string): boolean {
+  const nowMs = Date.now();
+  const lastMs = rendererErrorFingerprints.get(fingerprint);
+  if (lastMs !== undefined && nowMs - lastMs < RENDERER_ERROR_SUPPRESSION_MS) {
+    return false;
+  }
+  rendererErrorFingerprints.set(fingerprint, nowMs);
+  if (rendererErrorFingerprints.size > RENDERER_ERROR_FINGERPRINT_MAX) {
+    const oldest = rendererErrorFingerprints.keys().next();
+    if (!oldest.done) {
+      rendererErrorFingerprints.delete(oldest.value);
+    }
+  }
+  return true;
+}
+
+ipcMain.on('shell:renderer-error', (event, report: { kind?: unknown; message?: unknown; source?: unknown; lineno?: unknown; colno?: unknown } | null) => {
+  if (!senderTrusted(event)) {
+    log.warn('[ipc] shell:renderer-error refused (m4 sender law)');
+    return;
+  }
+  const kind = report?.kind;
+  const message = report?.message;
+  const source = report?.source;
+  const lineno = report?.lineno;
+  const colno = report?.colno;
+  if (
+    (kind !== 'error' && kind !== 'rejection')
+    || typeof message !== 'string' || message.length === 0
+    || typeof source !== 'string'
+    || typeof lineno !== 'number' || !Number.isFinite(lineno) || lineno < 0
+    || typeof colno !== 'number' || !Number.isFinite(colno) || colno < 0
+  ) {
+    log.warn('[ipc] shell:renderer-error refused (m5 report-shape law)');
+    return;
+  }
+  const boundedMessage = message.length > RENDERER_ERROR_MESSAGE_CAP
+    ? `${message.slice(0, RENDERER_ERROR_MESSAGE_CAP)}…[truncated]`
+    : message;
+  const boundedSource = source.length > RENDERER_ERROR_SOURCE_CAP
+    ? `${source.slice(0, RENDERER_ERROR_SOURCE_CAP)}…[truncated]`
+    : source;
+  if (!rendererErrorShouldLog(`${kind}|${boundedMessage}|${boundedSource}|${lineno}|${colno}`)) {
+    return;
+  }
+  log.error(`[renderer-error] ${kind} ${boundedSource}:${lineno}:${colno} ${boundedMessage}`);
+});
+
 // W4.7: native notifications — renderer requests native system notification
 // M-WINDOWS-15 law for producers: `clickAction` MUST be an /app-rooted router
 // path (e.g. '/app/settings'); anything else fails parseDeepLinkUrl's internal

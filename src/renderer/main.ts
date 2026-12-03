@@ -105,6 +105,56 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   });
 }
 
+// S-windows-08 (phlix-windows-010): uncaught renderer faults forwarded to
+// main's electron-log file transport, so a production crash leaves an on-disk
+// trace instead of dying in devtools-only memory. Same module-scope-once law
+// as the WIN-38 block above — one registration per module load, never per
+// boot. Fail-soft twice over: a plain-browser dev session has no bridge (the
+// optional chain drops the report), and a throw from the bridge itself is
+// swallowed after a local warn, because erroring inside the window's own
+// error handler would feed the forwarding loop.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  const forwardRendererFault = (report: { kind: 'error' | 'rejection'; message: string; source: string; lineno: number; colno: number }) => {
+    try {
+      window.electronAPI?.reportRendererError?.(report);
+    } catch (sendFailure) {
+      log.warn('[renderer-error] IPC forwarding failed; fault not persisted:', sendFailure);
+    }
+  };
+  window.addEventListener('error', (event: ErrorEvent) => {
+    forwardRendererFault({
+      kind: 'error',
+      message: event.message,
+      source: event.filename,
+      lineno: event.lineno,
+      colno: event.colno
+    });
+  });
+  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    let detail: string;
+    try {
+      const reason: unknown = event.reason;
+      detail =
+        typeof reason === 'string'
+          ? reason
+          : reason instanceof Error
+            ? reason.stack ?? reason.message
+            : String(reason);
+    } catch {
+      // String coercion of exotic reasons (null-prototype objects) can
+      // throw; a throw here would die inside the rejection handler.
+      detail = 'unhandledrejection (reason not printable)';
+    }
+    forwardRendererFault({
+      kind: 'rejection',
+      message: detail,
+      source: window.location.href,
+      lineno: 0,
+      colno: 0
+    });
+  });
+}
+
 /** The boot-time config this renderer hands to createPhlixApp (typed alias for the mirror below). */
 type BootConfig = PhlixAppConfig;
 
