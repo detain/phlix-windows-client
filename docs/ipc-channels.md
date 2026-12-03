@@ -24,29 +24,29 @@ retired wrapper left behind both redden the suite.
 | `minimize-to-tray` | send | none | — | `ipcMain.on` (1671) | `minimizeToTray` | Not directly called by renderer; preload-only |
 | `tray:get-minimize-to-tray` | invoke | none | `boolean` | `ipcMain.handle` (1682) | `getMinimizeToTray` | Not directly called by renderer; preload-only |
 | `tray:set-minimize-to-tray` | send | `boolean` | — | `ipcMain.on` (1692) | `setMinimizeToTray` | Not directly called by renderer; preload-only |
-| `hub:get-config` | invoke | none | `HubConfig` | `ipcMain.handle` (1712) | `hubGetConfig` | `src/renderer/main.ts:535` & `src/renderer/resolveConfig.ts:17` |
+| `hub:get-config` | invoke | none | `HubConfig` | `ipcMain.handle` (1712) | `hubGetConfig` | `src/renderer/main.ts:563` & `src/renderer/resolveConfig.ts:17` |
 | `hub:set-config` | invoke | `HubConfigPartial` | `boolean` | `ipcMain.handle` (1737) | `hubSetConfig` | Not directly called by renderer; preload-only |
-| `app:get-server-url` | invoke | none | `string \| null` | `ipcMain.handle` (1774) | `getServerUrl` | `src/renderer/main.ts:537` & `src/renderer/resolveConfig.ts:19` |
-| `app:set-server-url` | invoke | `string` | `boolean` | `ipcMain.handle` (1782) | `setServerUrl` | `src/renderer/main.ts:752` |
-| `app:check-server-version` | invoke | `{ apiBase: string }` | `ServerVersionCheck` | `ipcMain.handle` (1802) | `checkServerVersion` | `src/renderer/main.ts:594, 713` |
-| `app:get-device-id` | invoke | none | `string` | `ipcMain.handle` (1847) | `getDeviceId` | `src/renderer/main.ts:536` |
-| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2189) | `showNotification` | `src/renderer/main.ts:613` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
-| `theme:set-launch-background` | invoke | `string` (validated `#rgb`/`#rrggbb`) | `boolean` | `ipcMain.handle` (2218) | `setLaunchBackground` | `src/renderer/launchThemeReporter.ts:22` (WIN-52: active theme `--bg` mirrored for the next launch's BrowserWindow backgroundColor) |
-| `gpu:get-disable-hardware-acceleration` | invoke | none | `boolean` | `ipcMain.handle` (2230) | `getDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
-| `gpu:set-disable-hardware-acceleration` | invoke | `boolean` | `void` | `ipcMain.handle` (2238) | `setDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
-| `gpu:get-feature-status` | invoke | none | `GPUFeatureStatus` | `ipcMain.handle` (2249) | `getGpuFeatureStatus` | Not directly called by renderer; preload-only |
-| `update:check-for-updates` | invoke | none | `UpdateState` | `ipcMain.handle` (2270) | `checkForUpdates` | Not directly called by renderer; preload-only |
-| `update:get-status` | invoke | none | `UpdateState` | `ipcMain.handle` (2300) | `getUpdateStatus` | Not directly called by renderer; preload-only |
-| `thumbar:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2015) | `updateThumbar` | `src/renderer/electronBridge.ts:153, 354` |
-| `playback:progress` | send | `{ current: number; total: number }` | — | `ipcMain.on` (2024) | `setPlaybackProgress` | `src/renderer/electronBridge.ts:168, 180, 355, 381, 390` |
-| `power:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2064) | `updatePowerBlocker` | `src/renderer/electronBridge.ts:154, 357` |
-| `deeplink:ready` | send | none | — | `ipcMain.on` (374) | `notifyDeeplinkReady` | `src/renderer/main.ts:882` (M-WINDOWS-06: fires only after `onDeeplink` subscribed; main drains its pending-deeplink queue on it) |
-| `deeplink:teardown` | send | none | — | `ipcMain.on` (397) | `notifyDeeplinkTeardown` | `src/renderer/main.ts:66` (S-windows-11: `cleanupRenderer` announces receiver removal BEFORE unsubscribing; main flips readiness so later links park in the pending queue and replay on the next `deeplink:ready`) |
-| `vault:get` | sendSync | `{ key: string }` | `string \| null` | `ipcMain.on` (1916) | `vaultGet` | `src/renderer/safeStorageTokenStore.ts:51` — M-WINDOWS-11 DPAPI token vault (sync by @phlix/ui TokenStore contract; sender-pinned to the current main window) |
-| `vault:set` | sendSync | `{ key: string; value: string }` | `boolean` | `ipcMain.on` (1930) | `vaultSet` | `src/renderer/safeStorageTokenStore.ts:52` — M-WINDOWS-11 |
-| `vault:delete` | sendSync | `{ key: string }` | `boolean` | `ipcMain.on` (1949) | `vaultDelete` | `src/renderer/safeStorageTokenStore.ts:53, 119, 120, 121` — M-WINDOWS-11 |
-| `vault:is-available` | sendSync | none | `boolean` | `ipcMain.on` (1968) | `vaultIsAvailable` | `src/renderer/safeStorageTokenStore.ts:54` — M-WINDOWS-11 |
-| `deeplink:open` | push | `string` | — | `webContents.send` (259) | `onDeeplink` | `src/renderer/main.ts:873` |
+| `app:get-server-url` | invoke | none | `string \| null` | `ipcMain.handle` (1774) | `getServerUrl` | `src/renderer/main.ts:565` & `src/renderer/resolveConfig.ts:19` |
+| `app:set-server-url` | invoke | `string` | `boolean` | `ipcMain.handle` (1782) | `setServerUrl` | `src/renderer/main.ts:804` |
+| `app:check-server-version` | invoke | `{ apiBase: string }` | `ServerVersionCheck` | `ipcMain.handle` (1802) | `checkServerVersion` | `src/renderer/main.ts:629, 757, 774` |
+| `app:get-device-id` | invoke | none | `string` | `ipcMain.handle` (1869) | `getDeviceId` | `src/renderer/main.ts:564` |
+| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2211) | `showNotification` | `src/renderer/main.ts:648, 770, 914` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
+| `theme:set-launch-background` | invoke | `string` (validated `#rgb`/`#rrggbb`) | `boolean` | `ipcMain.handle` (2240) | `setLaunchBackground` | `src/renderer/launchThemeReporter.ts:22` (WIN-52: active theme `--bg` mirrored for the next launch's BrowserWindow backgroundColor) |
+| `gpu:get-disable-hardware-acceleration` | invoke | none | `boolean` | `ipcMain.handle` (2252) | `getDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
+| `gpu:set-disable-hardware-acceleration` | invoke | `boolean` | `void` | `ipcMain.handle` (2260) | `setDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
+| `gpu:get-feature-status` | invoke | none | `GPUFeatureStatus` | `ipcMain.handle` (2271) | `getGpuFeatureStatus` | Not directly called by renderer; preload-only |
+| `update:check-for-updates` | invoke | none | `UpdateState` | `ipcMain.handle` (2292) | `checkForUpdates` | Not directly called by renderer; preload-only |
+| `update:get-status` | invoke | none | `UpdateState` | `ipcMain.handle` (2322) | `getUpdateStatus` | Not directly called by renderer; preload-only |
+| `thumbar:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2037) | `updateThumbar` | `src/renderer/electronBridge.ts:153, 354` |
+| `playback:progress` | send | `{ current: number; total: number }` | — | `ipcMain.on` (2046) | `setPlaybackProgress` | `src/renderer/electronBridge.ts:168, 180, 355, 381, 390` |
+| `power:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2086) | `updatePowerBlocker` | `src/renderer/electronBridge.ts:154, 357` |
+| `deeplink:ready` | send | none | — | `ipcMain.on` (374) | `notifyDeeplinkReady` | `src/renderer/main.ts:937` (M-WINDOWS-06: fires only after `onDeeplink` subscribed; main drains its pending-deeplink queue on it) |
+| `deeplink:teardown` | send | none | — | `ipcMain.on` (397) | `notifyDeeplinkTeardown` | `src/renderer/main.ts:72` (S-windows-11: `cleanupRenderer` announces receiver removal BEFORE unsubscribing; main flips readiness so later links park in the pending queue and replay on the next `deeplink:ready`) |
+| `vault:get` | sendSync | `{ key: string }` | `string \| null` | `ipcMain.on` (1938) | `vaultGet` | `src/renderer/safeStorageTokenStore.ts:78, 120, 135` — M-WINDOWS-11 DPAPI token vault (sync by @phlix/ui TokenStore contract; sender-pinned to the current main window) |
+| `vault:set` | sendSync | `{ key: string; value: string }` | `boolean` | `ipcMain.on` (1952) | `vaultSet` | `src/renderer/safeStorageTokenStore.ts:79, 150` — M-WINDOWS-11 |
+| `vault:delete` | sendSync | `{ key: string }` | `boolean` | `ipcMain.on` (1971) | `vaultDelete` | `src/renderer/safeStorageTokenStore.ts:80, 174` — M-WINDOWS-11 |
+| `vault:is-available` | sendSync | none | `boolean` | `ipcMain.on` (1990) | `vaultIsAvailable` | `src/renderer/safeStorageTokenStore.ts:81` & `src/renderer/main.ts:597, 600` — M-WINDOWS-11 |
+| `deeplink:open` | push | `string` | — | `webContents.send` (259) | `onDeeplink` | `src/renderer/main.ts:927, 928` |
 | `media-play-pause` | push | none | — | `webContents.send` (985, 1291, 1362) | `onMediaPlayPause` | `src/renderer/electronBridge.ts:344` |
 | `media-stop` | push | none | — | `webContents.send` (1292, 1363) | `onMediaStop` | `src/renderer/electronBridge.ts:371` |
 | `media-rewind` | push | none | — | `webContents.send` (979, 1365) | `onMediaRewind` | `src/renderer/electronBridge.ts:377` |
@@ -54,8 +54,8 @@ retired wrapper left behind both redden the suite.
 | `open-settings` | push | none | — | `webContents.send` (1589) | `onOpenSettings` | `src/renderer/electronBridge.ts:395` |
 | `update:available` | push | `{ version: string }` | — | `webContents.send` (1099) | `onUpdateAvailable` | No renderer subscriber; the preload listener exists for API completeness (updater UX is main-driven) |
 | `update:progress` | push | `{ percent: number }` | — | `webContents.send` (1156) | `onUpdateProgress` | No renderer subscriber; the preload listener exists for API completeness (updater UX is main-driven) |
-| `power:suspend` | push | — | — | `webContents.send` (2590) | `onPowerSuspend` | No renderer subscriber yet — the vendored ui's wake consumer (force-reconnect + SyncPlay clock re-anchor) is an upstream seam; signal wire shipped (M8) |
-| `power:resume` | push | — | — | `webContents.send` (2600) | `onPowerResume` | As `power:suspend` (M8); on resume main ALSO re-asserts the display-sleep blocker when media believed itself playing |
+| `power:suspend` | push | — | — | `webContents.send` (2618) | `onPowerSuspend` | No renderer subscriber yet — the vendored ui's wake consumer (force-reconnect + SyncPlay clock re-anchor) is an upstream seam; signal wire shipped (M8) |
+| `power:resume` | push | — | — | `webContents.send` (2628) | `onPowerResume` | As `power:suspend` (M8); on resume main ALSO re-asserts the display-sleep blocker when media believed itself playing |
 | `update:downloaded` | push | `{ version: string }` | — | `webContents.send` (1058) | `onUpdateDownloaded` | No renderer subscriber; the preload listener exists for API completeness (updater UX is main-driven) |
 
 ## Behavioral Tests

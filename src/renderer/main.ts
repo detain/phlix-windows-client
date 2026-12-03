@@ -35,7 +35,12 @@ import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
 import { applyFailureScreenContainer, mountPlaintextCustodyNotice, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
 import { startLaunchThemeReporter } from './launchThemeReporter';
-import { SafeStorageTokenStore } from './safeStorageTokenStore';
+import {
+  SafeStorageTokenStore,
+  VAULT_KEY_ACCESS_TOKEN,
+  VAULT_KEY_REFRESH_TOKEN,
+  VAULT_KEY_USER
+} from './safeStorageTokenStore';
 // M-WINDOWS-35: the shell's second SMTC installer import was removed here —
 // transport ownership belongs to the vendored @phlix/ui player store;
 // see the ./mediaSession header.
@@ -168,9 +173,14 @@ function foldOneTokenKey(
 function foldPlaintextTokensToVault(store: SafeStorageTokenStore): void {
   // Indexed (not literal) so PLAIN_TOKEN_KEYS stays the single source: if a
   // key spelling ever moves, the union type and the fold update together.
-  foldOneTokenKey(PLAIN_TOKEN_KEYS[0], () => store.getAccessToken(), (v) => store.setAccessToken(v));
-  foldOneTokenKey(PLAIN_TOKEN_KEYS[1], () => store.getRefreshToken(), (v) => store.setRefreshToken(v));
-  foldOneTokenKey(PLAIN_TOKEN_KEYS[2], () => store.getUser(), (v) => store.setUser(JSON.parse(v)));
+  // S-windows-05 (phlix-windows-047 interaction): the read-backs are
+  // sealedCustodyRead, NOT the memoized getAccessToken/getUser — the memo is
+  // session truth by design and would confirm an unsealed write, orphaning
+  // the very plaintext row this fold exists to protect. Proof of sealing
+  // comes from custody only.
+  foldOneTokenKey(PLAIN_TOKEN_KEYS[0], () => store.sealedCustodyRead(VAULT_KEY_ACCESS_TOKEN), (v) => store.setAccessToken(v));
+  foldOneTokenKey(PLAIN_TOKEN_KEYS[1], () => store.sealedCustodyRead(VAULT_KEY_REFRESH_TOKEN), (v) => store.setRefreshToken(v));
+  foldOneTokenKey(PLAIN_TOKEN_KEYS[2], () => store.sealedCustodyRead(VAULT_KEY_USER), (v) => store.setUser(JSON.parse(v)));
 }
 
 declare global {
@@ -703,6 +713,15 @@ export async function boot(): Promise<void> {
   const tokenStore = createVaultTokenStore(api);
   if (tokenStore) {
     foldPlaintextTokensToVault(tokenStore);
+    // S-windows-05 (phlix-windows-007): sealed custody is fixed-key, so a
+    // server switch used to leave the PREVIOUS base's tokens live. Fold
+    // first (legacy plaintext rows migrate under the persisted base), then
+    // reseat: if the vault's stamped base differs from the base this boot
+    // will actually use, the token rows are flushed before any session read
+    // sees custody. The failure-screen "change server" reseat needs no
+    // extra leg here: it persists setServerUrl('') and re-runs boot(), and
+    // this call against the empty base is exactly that flush.
+    tokenStore.reseatToBase(apiBase);
   }
 
   // MW-110 [review windows__casualgamer 1 — card w14/L4]: the gate above can
@@ -773,6 +792,14 @@ export async function boot(): Promise<void> {
     // URL back into Electron-store so resolveAppConfig re-seeds it next launch.
     requireConnection: true,
     onConnectionChange: (url) => {
+      // S-windows-05 (phlix-windows-007): flush-before-reseat, literally —
+      // sealed token rows belong to the base that wrote them, so a
+      // connection change to a DIFFERENT base sheds them here, before the
+      // new base is persisted or used for any request. Same-base and
+      // first-adoption re-seats are no-ops (the marker decides).
+      if (tokenStore) {
+        tokenStore.reseatToBase(url ?? '');
+      }
       if (api) {
         void api.setServerUrl(url ?? '');
       } else {

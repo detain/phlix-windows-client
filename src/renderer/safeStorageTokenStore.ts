@@ -5,6 +5,7 @@
  */
 
 import type { TokenStore } from '@phlix/ui';
+import log from 'electron-log';
 
 /**
  * M-WINDOWS-11 — DPAPI-backed TokenStore adapter.
@@ -30,6 +31,23 @@ import type { TokenStore } from '@phlix/ui';
  * remains. Tokens no longer touch localStorage on packaged boots.
  * Vendored ui files are not edited (thin-consumer law).
  *
+ * S-windows-05 (phlix-windows-007 / 009 / 047) hardens this layer:
+ * - 007: sealed custody is now BASE-SCOPED. The vault keys are fixed, so a
+ *   server switch used to leave the previous base's tokens live against the
+ *   new base. `reseatToBase()` stamps the connecting base in a sealed row
+ *   and flushes the token rows whenever that stamp diverges.
+ * - 009: every read used to pay a synchronous `vault:get` sendSync IPC —
+ *   once per API call. Reads are memoized in the renderer; the memo is the
+ *   write-through of every sealed write and the tombstone of every sealed
+ *   delete, so the session view and the custody view cannot disagree.
+ * - 047: `vaultSet`/`vaultDelete` answer `false` on oversized (>64 KiB),
+ *   type-invalid or sender-failed custody operations. Those booleans used
+ *   to be discarded — silent "success". They are checked now: a refused
+ *   write stays usable in renderer memory (session works), a refused
+ *   delete is tombstoned (never resurrected this session), and each case
+ *   logs with the KEY NAME ONLY — this layer never logs values (redaction
+ *   law), and `inMemoryFallbackKeys()` makes unsealed custody observable.
+ *
  * The vault VALUES are already encrypted at rest by main; this layer adds
  * no crypto of its own and never logs values (Fail Fast on a missing
  * bridge: constructing outside a trusted Electron boot is a wiring bug,
@@ -42,6 +60,15 @@ export const VAULT_KEY_ACCESS_TOKEN = 'ui.access_token';
 export const VAULT_KEY_REFRESH_TOKEN = 'ui.refresh_token';
 /** Vault key for the JSON-serialised user object. */
 export const VAULT_KEY_USER = 'ui.user';
+/**
+ * S-windows-05 (phlix-windows-007): sealed marker row holding the server
+ * base this custody belongs to. The URL is persisted verbatim in the vault
+ * (it is the check) but is NEVER logged from this layer.
+ */
+export const VAULT_KEY_SERVER_BASE = 'ui.server_base';
+
+/** The three rows that carry a session; flushed together on a base reseat. */
+const VAULT_TOKEN_KEYS: readonly string[] = [VAULT_KEY_ACCESS_TOKEN, VAULT_KEY_REFRESH_TOKEN, VAULT_KEY_USER];
 
 type ElectronApi = NonNullable<Window['electronAPI']>;
 
@@ -57,6 +84,18 @@ function hasVaultBridge(api: Window['electronAPI'] | undefined): api is Electron
 
 export class SafeStorageTokenStore implements TokenStore {
   private readonly vault: ElectronApi;
+  /**
+   * S-windows-05 (phlix-windows-009): renderer-side memo of custody. A `has`
+   * hit serves the cached value — including a null tombstone from a refused
+   * delete — so repeated reads never re-pay the synchronous vault IPC.
+   */
+  private readonly memo = new Map<string, string | null>();
+  /**
+   * S-windows-05 (phlix-windows-047): keys whose last sealed operation the
+   * main side refused (or threw). Their values live in renderer memory this
+   * session only — `inMemoryFallbackKeys()` is the observable marker.
+   */
+  private readonly unconfirmed = new Set<string>();
 
   /**
    * @param electronAPI injectable for tests; defaults to the live
@@ -73,9 +112,122 @@ export class SafeStorageTokenStore implements TokenStore {
     this.vault = api;
   }
 
+  /** Memoized custody read (phlix-windows-009); non-string answers normalize to null. */
   private readString(key: string): string | null {
+    if (this.memo.has(key)) {
+      return this.memo.get(key) ?? null;
+    }
+    const value = this.vault.vaultGet(key);
+    const normalized = typeof value === 'string' ? value : null;
+    this.memo.set(key, normalized);
+    return normalized;
+  }
+
+  /**
+   * HONEST custody view: reads the vault bridge directly, bypassing the
+   * session memo. This is the seal-PROOF read — the memo is session truth
+   * (phlix-windows-009 + the 047 in-memory fallback) and therefore can never
+   * confirm that a write actually sealed. The plaintext-fold read-back in
+   * src/renderer/main.ts uses this, so a refused (or throwing) seal is never
+   * mistaken for a confirmed one by the migration path either.
+   */
+  sealedCustodyRead(key: string): string | null {
     const value = this.vault.vaultGet(key);
     return typeof value === 'string' ? value : null;
+  }
+
+  /**
+   * Sealed write with the result CHECKED (phlix-windows-047). A refused
+   * seal (false) or a throwing bridge never becomes silent success and never
+   * loses the session either: the value is written through to the memo so
+   * the app keeps working in renderer memory, and the key is marked as
+   * unsealed custody. The warn names the key only — the value is never
+   * interpolated (redaction law).
+   */
+  private sealedWrite(key: string, value: string): boolean {
+    let sealed: boolean;
+    try {
+      sealed = this.vault.vaultSet(key, value) === true;
+    } catch {
+      sealed = false;
+    }
+    this.memo.set(key, value);
+    if (sealed) {
+      this.unconfirmed.delete(key);
+    } else {
+      this.unconfirmed.add(key);
+      log.warn(`[vault] sealed write refused for "${key}" — value stays in renderer memory this session (unsealed custody); no value logged`);
+    }
+    return sealed;
+  }
+
+  /**
+   * Sealed delete with the result CHECKED (phlix-windows-047). On a refused
+   * (or throwing) delete the row may still sit in custody, so the memo keeps
+   * a null tombstone: this session treats it as gone and a later read never
+   * resurrects it. On success the memo entry is dropped so the next read
+   * re-checks custody honestly.
+   */
+  private sealedDelete(key: string): boolean {
+    let deleted: boolean;
+    try {
+      deleted = this.vault.vaultDelete(key) === true;
+    } catch {
+      deleted = false;
+    }
+    if (deleted) {
+      this.memo.delete(key);
+      this.unconfirmed.delete(key);
+    } else {
+      this.memo.set(key, null);
+      this.unconfirmed.add(key);
+      log.warn(`[vault] sealed delete refused for "${key}" — row tombstoned in this session (custody copy unconfirmed deleted); no value logged`);
+    }
+    return deleted;
+  }
+
+  /**
+   * Keys whose latest sealed operation main refused — values under renderer
+   * memory custody only, this session. Empty in the healthy path; the pin
+   * surface for phlix-windows-047 ("never silent success" means observable).
+   */
+  inMemoryFallbackKeys(): string[] {
+    return [...this.unconfirmed];
+  }
+
+  /**
+   * phlix-windows-007 — base-scoped custody. Stamps the connecting base in
+   * the sealed marker row; when an existing stamp differs from it, the
+   * previous base's token rows are flushed BEFORE any session read can see
+   * them against the new base. Returns true when a flush happened.
+   *
+   * A vault with no stamp yet (every pre-007 boot) is ADOPTED, not wiped:
+   * an upgrade boot must not sign the user out of a valid session.
+   *
+   * Redaction law: neither the stamp nor the flushed values are ever logged
+   * — the warn below is count-only.
+   */
+  reseatToBase(connectingBase: string): boolean {
+    const stamped = this.readString(VAULT_KEY_SERVER_BASE);
+    if (stamped === null) {
+      this.sealedWrite(VAULT_KEY_SERVER_BASE, connectingBase);
+      return false;
+    }
+    if (stamped === connectingBase) {
+      return false;
+    }
+    let flushed = 0;
+    for (const key of VAULT_TOKEN_KEYS) {
+      if (this.sealedDelete(key)) {
+        flushed += 1;
+      }
+    }
+    this.sealedWrite(VAULT_KEY_SERVER_BASE, connectingBase);
+    log.warn(
+      `[vault] server base changed — flushed ${flushed} of ${VAULT_TOKEN_KEYS.length} sealed token rows before reseat ` +
+        `(${VAULT_KEY_SERVER_BASE} restamped); refused keys are listed by inMemoryFallbackKeys(); no token material logged`
+    );
+    return true;
   }
 
   getAccessToken(): string | null {
@@ -83,7 +235,7 @@ export class SafeStorageTokenStore implements TokenStore {
   }
 
   setAccessToken(token: string): void {
-    this.vault.vaultSet(VAULT_KEY_ACCESS_TOKEN, token);
+    this.sealedWrite(VAULT_KEY_ACCESS_TOKEN, token);
   }
 
   getRefreshToken(): string | null {
@@ -91,7 +243,7 @@ export class SafeStorageTokenStore implements TokenStore {
   }
 
   setRefreshToken(token: string): void {
-    this.vault.vaultSet(VAULT_KEY_REFRESH_TOKEN, token);
+    this.sealedWrite(VAULT_KEY_REFRESH_TOKEN, token);
   }
 
   getUser(): unknown | null {
@@ -109,15 +261,15 @@ export class SafeStorageTokenStore implements TokenStore {
 
   setUser(user: unknown): void {
     if (user === null || user === undefined) {
-      this.vault.vaultDelete(VAULT_KEY_USER);
+      this.sealedDelete(VAULT_KEY_USER);
       return;
     }
-    this.vault.vaultSet(VAULT_KEY_USER, JSON.stringify(user));
+    this.sealedWrite(VAULT_KEY_USER, JSON.stringify(user));
   }
 
   clear(): void {
-    this.vault.vaultDelete(VAULT_KEY_ACCESS_TOKEN);
-    this.vault.vaultDelete(VAULT_KEY_REFRESH_TOKEN);
-    this.vault.vaultDelete(VAULT_KEY_USER);
+    for (const key of VAULT_TOKEN_KEYS) {
+      this.sealedDelete(key);
+    }
   }
 }
