@@ -19,6 +19,12 @@ describe('M-WINDOWS-16: background throttling off for the session window', () =>
     const wp = main.slice(main.indexOf('webPreferences: {'));
     expect(wp.slice(0, 1200)).toMatch(/^\s*backgroundThrottling:\s*false,/m);
   });
+  it('phlix-windows-050: the permissive autoplay policy is pinned explicitly', () => {
+    // The player resumes and joins watch parties without a fresh gesture;
+    // a future Chromium default flip must not silently break those flows.
+    const wp = main.slice(main.indexOf('webPreferences: {'));
+    expect(wp.slice(0, 1200)).toMatch(/^\s*autoplayPolicy:\s*'no-user-gesture-required',/m);
+  });
 });
 
 describe('M-WINDOWS-18: will-navigate uses the navigation law', () => {
@@ -141,5 +147,58 @@ describe('windows__crossfe 4[i] (w08/L2): a packaged app is never the dev shell'
   });
   it('the unpackaged + PHLIX_FORCE_PRODUCTION smoke posture boots the production path', () => {
     expect(devFor({ packaged: false, nodeEnv: 'production', forceProd: '1' })).toBe(false);
+  });
+});
+
+describe('phlix-windows-039 (S-windows-09): showAbout uses the sibling null-guard law', () => {
+  it('the About dialog arms on the live window instead of asserting it non-null', () => {
+    const idx = main.indexOf('function showAbout');
+    expect(idx).toBeGreaterThan(-1);
+    // Ends at the function's own column-0 brace; the guard arms are indented.
+    const block = main.slice(idx, main.indexOf('\n}', idx));
+    expect(block).not.toMatch(/mainWindow!/);
+    expect(block).toMatch(
+      /if \(mainWindow\) \{\s*dialog\.showMessageBox\(mainWindow, options\);\s*\} else \{\s*dialog\.showMessageBox\(options\);\s*\}/
+    );
+  });
+});
+
+describe('phlix-windows-042 (S-windows-09): packaged builds never trust the vite dev origin', () => {
+  it('the :5173 download-trust arm sits behind !app.isPackaged', () => {
+    // Runtime conviction lives in tests/unit/autoUpdater.test.ts; this is the
+    // shape pin so a refactor cannot silently re-open the packaged hole.
+    expect(main).toMatch(
+      /if \(!app\.isPackaged && isLoopbackHostname\(url\.hostname\) && url\.port === '5173'\) return true;/
+    );
+  });
+});
+
+describe('phlix-windows-048 (S-windows-09): the thumbar docstring tells the truth', () => {
+  it('no source text promises an in-place thumbar update that cannot exist', () => {
+    expect(main).not.toMatch(/without rebuilding the/);
+  });
+});
+
+describe('phlix-windows-054 (S-windows-09): the AUMID claim equals what the installer stamps', () => {
+  it('index.ts captures the exact AppUserModelId electron-builder will use', () => {
+    const captured = main.match(/app\.setAppUserModelId\('([^']+)'\)/);
+    if (!captured) {
+      throw new Error('no setAppUserModelId call in index.ts');
+    }
+    const pkg = JSON.parse(read('package.json'));
+    // electron-builder law: NSIS derives appUserModelId from build.appId when
+    // the nsis block does not override it. The test re-derives THAT value —
+    // a divergence between runtime claim and installer stamp reddens here.
+    const stamped = pkg.build?.nsis?.appUserModelId ?? pkg.build?.appId;
+    expect(typeof stamped).toBe('string');
+    expect(captured[1]).toBe(stamped);
+  });
+  it('the claim is win32-guarded and lives in the whenReady boot path', () => {
+    const callAt = main.indexOf("app.setAppUserModelId('");
+    expect(callAt).toBeGreaterThan(-1);
+    const readyAt = main.indexOf('app.whenReady().then');
+    expect(readyAt).toBeGreaterThan(-1);
+    expect(callAt).toBeGreaterThan(readyAt);
+    expect(main.slice(callAt - 200, callAt)).toMatch(/if \(process\.platform === 'win32' && app\.isPackaged\) \{/);
   });
 });

@@ -86,6 +86,8 @@ vi.mock('electron', () => ({
     disableHardwareAcceleration: vi.fn(),
     requestSingleInstanceLock: vi.fn().mockReturnValue(true),
     setAsDefaultProtocolClient: vi.fn(),
+    // phlix-windows-054: the win32+packaged boot legs now reach the AUMID claim.
+    setAppUserModelId: vi.fn(),
     whenReady: mockAppWhenReady,
     on: vi.fn(),
     quit: vi.fn()
@@ -661,5 +663,90 @@ describe('S-windows-28: handleUpdateDownloaded earns a real click→install on b
     row.click();
     expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
     expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledWith(false, false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-09: phlix-windows-042 (packaged build must not trust the dev vite
+// origin), phlix-windows-039 (About dialog sibling null-guard wiring),
+// phlix-windows-041 (the 5s boot update-check is stored and quit-cancelled).
+// This describe MUST stay last in the file: the 041 legs reset the module
+// graph, and everything above pins the first graph's captured handlers.
+// ---------------------------------------------------------------------------
+describe('S-windows-09: update-check lifetime and packaged dev-trust', () => {
+  it('downloadUrlTrusted refuses loopback :5173 once packaged, admits it in dev (first graph)', async () => {
+    const { app } = await import('electron');
+    const { downloadUrlTrusted } = await import('../../src/main/index');
+    const appState = app as unknown as { isPackaged: boolean };
+    const url = 'http://localhost:5173/update.bin';
+    try {
+      // Packaged-hostile pin: this was TRUE on the parent commit — an
+      // installed app must never let a loopback dev server vouch for bytes.
+      appState.isPackaged = true;
+      expect(downloadUrlTrusted(url)).toBe(false);
+      // Dev posture law: the unpackaged smoke/dev path keeps its loopback arm.
+      appState.isPackaged = false;
+      expect(downloadUrlTrusted(url)).toBe(true);
+    } finally {
+      appState.isPackaged = false;
+    }
+  });
+
+  it('the About row opens the dialog through the guarded options shape (first graph)', async () => {
+    const { dialog } = await import('electron');
+    const showMessageBox = dialog.showMessageBox as unknown as ReturnType<typeof vi.fn>;
+    showMessageBox.mockReset();
+    const template = buildAppMenuTemplate() as unknown as MenuItemLike[];
+    const help = template.find((item) => item.label === tMain('menu.help'));
+    const about = help?.submenu?.find((item) => item.label === tMain('menu.about'));
+    if (!about?.click) throw new Error('no About row in the Help menu');
+    about.click();
+    expect(showMessageBox).toHaveBeenCalledTimes(1);
+    const args = showMessageBox.mock.calls[0] as unknown[];
+    // The guard passes the live window explicitly (no non-null assertion).
+    expect(args[0]).toBe(windows[0]);
+    expect(args[1]).toMatchObject({
+      type: 'info',
+      title: tMain('about.title'),
+      message: tMain('about.message')
+    });
+  });
+
+  it('packaged boot: the stored one-shot fires exactly once under a fake clock (fresh graph)', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { app } = await import('electron');
+      (app as unknown as { isPackaged: boolean }).isPackaged = true;
+      // Neutralize any lingering implementation and the first graph's history.
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+      await import('../../src/main/index');
+      vi.advanceTimersByTime(5001);
+      expect(mockAutoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('before-quit cancels the boot one-shot — no check into a dying app (fresh graph)', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    try {
+      const { app } = await import('electron');
+      (app as unknown as { isPackaged: boolean }).isPackaged = true;
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+      await import('../../src/main/index');
+      const onCalls = (app.on as unknown as ReturnType<typeof vi.fn>).mock.calls as unknown[][];
+      const beforeQuit = onCalls
+        .filter((c) => c[0] === 'before-quit')
+        .map((c) => c[1] as () => void)
+        .pop();
+      if (!beforeQuit) throw new Error('main never registered a before-quit handler');
+      beforeQuit();
+      vi.advanceTimersByTime(30000);
+      expect(mockAutoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

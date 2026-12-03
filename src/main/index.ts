@@ -479,6 +479,10 @@ interface UpdateState {
 
 const updateState: UpdateState = { status: 'idle' };
 let _updateCheckTimer: NodeJS.Timeout | null = null;
+// phlix-windows-041: the packaged boot's one-shot initial check gets the
+// same quit-time cancellation as the periodic timer — quitting inside the
+// first 5s must not fire a checkForUpdates into a tearing-down app.
+let _initialUpdateCheckTimer: NodeJS.Timeout | null = null;
 
 // M-WINDOWS-12 [review windows__gameux M1]: a user-initiated check (menu
 // "Check for updates" / the update:check-for-updates IPC) must ANSWER, even
@@ -672,6 +676,12 @@ function createWindow(): void {
       // Chromium's background throttle would starve those timers the moment
       // the window is hidden — the exact moments they matter.
       backgroundThrottling: false,
+      // phlix-windows-050: pin the permissive autoplay policy EXPLICITLY.
+      // The player calls play() without a fresh user gesture on the resume
+      // and watch-party join paths; Electron's current default tolerates
+      // that, but a future Chromium default flip must not silently break
+      // those flows.
+      autoplayPolicy: 'no-user-gesture-required',
       // R-WINDOWS-08: the ONLY sanctioned sync channel a sandboxed preload
       // can read packaged-ness from (its process.argv). The preload trust
       // gate denies every http: document when the flag is present — the dev
@@ -996,10 +1006,21 @@ export function setupThumbarButtons(): void {
 }
 
 /**
- * Updates the play/pause button tooltip in the thumbar without rebuilding the
- * full button array. Called by the thumbar:update IPC handler.
+ * Records the renderer's play/pause state and refreshes the thumbar trio.
+ *
+ * phlix-windows-048: the old docblock lied twice. (1) Electron offers no
+ * in-place thumbar update — setThumbarButtons() is a full replacement, so
+ * this DOES rebuild the button array; the prose now tells the truth.
+ * (2) The renderer legitimately reports the same state twice per transition
+ * (the reactive playback mirror and the synchronous send in
+ * onMediaPlayPause — tests/unit/thumbar.test.ts pins both shapes), so the
+ * native trio was rebuilt twice per play/pause. The change-gate below
+ * collapses duplicate reports into exactly ONE rebuild per real state
+ * transition; the thumbar:update IPC handler stays the single receiving
+ * site.
  */
 function updateThumbarPlayState(playing: boolean): void {
+  if (playing === isPlaying) return;
   isPlaying = playing;
   setupThumbarButtons();
 }
@@ -1208,7 +1229,8 @@ function setupAutoUpdater(): void {
   // tick and only ever ENOENTs; the menu/IPC manual paths stay open below.
   if (app.isPackaged) {
     // W4.9: Check after a short delay — do not block first paint
-    setTimeout(() => {
+    // phlix-windows-041: handle stored; cleared in before-quit.
+    _initialUpdateCheckTimer = setTimeout(() => {
       autoUpdater.checkForUpdates().catch((err) => {
         log.warn(`[updater] Initial check error: ${err.message}`);
       });
@@ -1600,12 +1622,21 @@ function toggleFullscreen(): void {
 }
 
 function showAbout(): void {
-  dialog.showMessageBox(mainWindow!, {
+  const options: MessageBoxOptions = {
     type: 'info',
     title: t('about.title'),
     message: t('about.message'),
     detail: t('about.detail', { version: app.getVersion() })
-  });
+  };
+  // phlix-windows-039: sibling null-guard law (the answerManualCheck
+  // pattern) — About is reachable while mainWindow is null (tray path,
+  // closed window); the non-null assertion threw a TypeError there
+  // instead of showing an unattached dialog.
+  if (mainWindow) {
+    dialog.showMessageBox(mainWindow, options);
+  } else {
+    dialog.showMessageBox(options);
+  }
 }
 
 /**
@@ -2022,7 +2053,11 @@ export function downloadUrlTrusted(rawUrl: unknown): boolean {
   // WIN-56: loopback is pinned to the vite dev port (strictPort 5173); a
   // loopback media server/hub is trusted only via the persisted-base arm below
   // (exact origin = host:port), not by host alone.
-  if (isLoopbackHostname(url.hostname) && url.port === '5173') return true;
+  // phlix-windows-042: the :5173 admission is DEV POSTURE ONLY. A packaged
+  // install runs no vite server; admitting the port there would let any
+  // local process binding 5173 launder a hostile download. The loopback-pin
+  // law above still governs the unpackaged dev shell.
+  if (!app.isPackaged && isLoopbackHostname(url.hostname) && url.port === '5173') return true;
   const bases = [configCustody.read('serverUrl'), configCustody.read('hubUrl')];
   return bases.some((base) => {
     if (typeof base !== 'string' || base.length === 0) return false;
@@ -2595,7 +2630,10 @@ export function setupAppProtocolHandler(): void {
       });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        log.warn(`[app protocol] File not found: ${absoluteFilePath}, serving index.html`);
+        // phlix-windows-012 (M-WINDOWS-44 redaction law): the sibling
+        // refusals above log shape only (segment[:8] + length); this arm
+        // leaked the full absolute path on every SPA fallback.
+        log.warn(`[app protocol] File not found: ${path.basename(absoluteFilePath).slice(0, 8)} (length ${absoluteFilePath.length}), serving index.html`);
         // SPA fallback for missing files (e.g., missing asset that was namespaced)
         try {
           const indexContent = await fs.promises.readFile(path.join(RENDERER_DIST_DIR, 'index.html'));
@@ -2616,6 +2654,21 @@ export function setupAppProtocolHandler(): void {
 
 app.whenReady().then(() => {
   log.info('App ready');
+
+  // phlix-windows-054: Windows attributes toasts AND taskbar grouping to the
+  // process AppUserModelID; without claiming one, the updater/notification
+  // toasts group under the host executable's identity and never merge with
+  // the shortcut's. The literal must equal the AUMID electron-builder stamps
+  // on the Start-menu shortcut — build.nsis.appUserModelId, which defaults
+  // to build.appId; tests/unit/windowHardening.test.mjs pins that equality
+  // against package.json executably. Windows-only concept, and the claim is
+  // packaged-gated in the M-WINDOWS-19 posture: an unpackaged boot (dev, and
+  // every unit suite — including the windows-2025 test-matrix leg) never
+  // mutates OS identity; only the installed app claims the shortcut's AUMID.
+  // Real-Box toast attribution: Could not verify (Windows OS-only).
+  if (process.platform === 'win32' && app.isPackaged) {
+    app.setAppUserModelId('app.phlix.windows');
+  }
 
   // i18n: pin the main-process UI locale now that the app is ready —
   // app.getLocale() is only guaranteed to work after the ready event. Every
@@ -2736,6 +2789,11 @@ app.on('before-quit', () => {
   if (_updateCheckTimer) {
     clearInterval(_updateCheckTimer);
     _updateCheckTimer = null;
+  }
+  // phlix-windows-041: the boot one-shot joins the same cancellation law.
+  if (_initialUpdateCheckTimer) {
+    clearTimeout(_initialUpdateCheckTimer);
+    _initialUpdateCheckTimer = null;
   }
 });
 

@@ -293,6 +293,8 @@ vi.mock('electron', () => {
       whenReady: vi.fn(() => Promise.resolve()),
       quit: vi.fn(),
       setAsDefaultProtocolClient: vi.fn(),
+      // phlix-windows-054: the win32 boot legs now reach the AUMID claim.
+      setAppUserModelId: vi.fn(),
       disableHardwareAcceleration: vi.fn(),
       on: vi.fn((event: string, handler: (event: unknown, ...args: unknown[]) => void) => {
         const list = chrome.appHandlers.get(event) ?? [];
@@ -486,6 +488,94 @@ describe('phlix-windows-014 — win32 chrome guard (runtime legs)', () => {
       // the trio from disabled to enabled.
       const lastButtons = win.setThumbarButtons.mock.calls[win.setThumbarButtons.mock.calls.length - 1][0] as Array<{ flags: string[] }>;
       expect(lastButtons[0].flags).toEqual(['enabled']);
+    } finally {
+      setPlatform(HOST_PLATFORM);
+    }
+  });
+});
+
+describe('phlix-windows-048 — thumbar update honesty (source pin)', () => {
+  it('the docstring no longer claims an in-place update and the change-gate is real', () => {
+    // The old prose promised a refresh "without rebuilding the full button
+    // array" — Electron has no such API. The lie itself is the regression bait.
+    expect(mainSource).not.toMatch(/without rebuilding the/);
+    const fnAt = mainSource.indexOf('function updateThumbarPlayState');
+    expect(fnAt).toBeGreaterThan(-1);
+    const block = mainSource.slice(fnAt, mainSource.indexOf('\n}', fnAt));
+    expect(block).toMatch(
+      /if \(playing === isPlaying\) return;\n {2}isPlaying = playing;\n {2}setupThumbarButtons\(\);/
+    );
+    // The thumbar:update IPC handler stays the ONE receiving site.
+    expect((mainSource.match(/updateThumbarPlayState\(/g) ?? []).length).toBe(2); // definition + handler call
+  });
+});
+
+describe('phlix-windows-048/054 — duplicate-report collapse + AUMID claim (runtime)', () => {
+  it('packaged win32 boot: trio rebuilds once per REAL transition; AUMID claim matches the stamp', async () => {
+    setPlatform('win32');
+    // The claim is packaged-gated (M-WINDOWS-19 posture) — this boot must look
+    // like an installed app. The electron mock instance persists across
+    // bootMain's resetModules, so the flip pre-boot is what index reads.
+    const { app } = (await import('electron')) as unknown as {
+      app: { setAppUserModelId: Mock; isPackaged: boolean };
+    };
+    const wasPackaged = app.isPackaged;
+    app.isPackaged = true;
+    try {
+      const win = await bootMain();
+      for (const handler of win.handlers.get('ready-to-show') ?? []) {
+        handler({} as unknown);
+      }
+      const sender = win.webContents;
+      const rebuilds = () => win.setThumbarButtons.mock.calls.length;
+      // phlix-windows-054 (same boot): the AUMID the main process claims must
+      // equal what electron-builder stamps — derived from package.json, never
+      // a second hand-written literal.
+      const pkg = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf-8'));
+      const expectedAumid = pkg.build?.nsis?.appUserModelId ?? pkg.build?.appId;
+      expect(typeof expectedAumid).toBe('string');
+      expect(app.setAppUserModelId).toHaveBeenCalledWith(expectedAumid);
+      const base = rebuilds();
+      ipcOn('thumbar:update')({ sender }, { playing: true });
+      expect(rebuilds()).toBe(base + 1);
+      // The renderer legitimately reports the same state twice per transition
+      // (reactive mirror + synchronous send); the gate eats the duplicate.
+      ipcOn('thumbar:update')({ sender }, { playing: true });
+      expect(rebuilds()).toBe(base + 1);
+      ipcOn('thumbar:update')({ sender }, { playing: false });
+      expect(rebuilds()).toBe(base + 2);
+      ipcOn('thumbar:update')({ sender }, { playing: false });
+      expect(rebuilds()).toBe(base + 2);
+    } finally {
+      app.isPackaged = wasPackaged;
+      setPlatform(HOST_PLATFORM);
+    }
+  });
+
+  it('linux boot: the AUMID claim never fires', async () => {
+    setPlatform('linux');
+    try {
+      // The electron mock instance persists across bootMain's resetModules,
+      // so win32 legs' earlier calls must not leak into this negative law.
+      const { app } = (await import('electron')) as unknown as { app: { setAppUserModelId: Mock } };
+      app.setAppUserModelId.mockClear();
+      await bootMain();
+      expect(app.setAppUserModelId).not.toHaveBeenCalled();
+    } finally {
+      setPlatform(HOST_PLATFORM);
+    }
+  });
+
+  it('unpackaged win32 boot: the claim never fires (dev leaves OS identity alone)', async () => {
+    setPlatform('win32');
+    try {
+      const { app } = (await import('electron')) as unknown as {
+        app: { setAppUserModelId: Mock; isPackaged: boolean };
+      };
+      expect(app.isPackaged).toBe(false);
+      app.setAppUserModelId.mockClear();
+      await bootMain();
+      expect(app.setAppUserModelId).not.toHaveBeenCalled();
     } finally {
       setPlatform(HOST_PLATFORM);
     }

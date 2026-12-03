@@ -70,4 +70,18 @@ describe('M-WINDOWS-44: log summaries carry no raw rejected input', () => {
     expect(refuse.slice(0, 600)).toMatch(/Refused non-fetchable apiBase/);
     expect(refuse.slice(0, 600)).not.toMatch(/\$\{apiBase\}/);
   });
+
+  it('phlix-windows-012: the app:// ENOENT arm is redacted to basename[:8]+length', () => {
+    const main = readFileSync(resolve(__dirname, '../../src/main/index.ts'), 'utf-8');
+    const idx = main.indexOf('[app protocol] File not found:');
+    expect(idx).toBeGreaterThan(-1);
+    const line = main.slice(idx, main.indexOf('\n', idx));
+    // The redaction law: a stable identity prefix plus the length — never the
+    // absolute path, whose tail segments are user-controlled on SPA routes.
+    expect(line).toMatch(/\$\{path\.basename\(absoluteFilePath\)\.slice\(0, 8\)\}/);
+    expect(line).toMatch(/\(length \$\{absoluteFilePath\.length\}\)/);
+    // Forbidden shape: a BARE interpolation of the variable (property
+    // accesses like ${absoluteFilePath.length} stay allowed).
+    expect(line).not.toMatch(/\$\{absoluteFilePath\}/);
+  });
 });
