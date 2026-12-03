@@ -316,3 +316,53 @@ describe('test-tooling sentences are true to vitest.config.mts in both agent doc
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// S-windows-40 (phlix-windows-032 / -033 / -034): DEVELOPER.md's procedure
+// recipes were false-complete — the IPC handler recipe stopped at the type
+// declaration and never named `docs/ipc-channels.md` (which
+// tests/unit/ipcChannels.test.ts enforces table-exhaustive), the @phlix/ui
+// re-pin recipe skipped the lockfile regeneration and locale re-vendor legs
+// (lockwalk + the locale law pins redden without them), and no doc anywhere
+// told Linux/macOS contributors which CI legs their OS can actually
+// reproduce. The pins below hold all three procedures open.
+// ---------------------------------------------------------------------------
+
+const contributing = read('CONTRIBUTING.md');
+
+describe('DEVELOPER.md procedure truth (phlix-windows-032 / -033 / -034)', () => {
+  it('the IPC recipe names the sender-trust law and the docs/ipc-channels.md registration leg', () => {
+    const security = developer.slice(developer.indexOf('### IPC Security'), developer.indexOf('### Content Security'));
+    expect(security, 'sender-trust convention must be law-stated in IPC Security').toMatch(/senderTrusted/);
+    expect(security, 'deny-by-default posture must be named').toMatch(/deny-by-default/i);
+    const recipe = developer.slice(developer.indexOf('### Adding a New IPC Handler'), developer.indexOf('### Adding UI'));
+    expect(recipe, 'step 1 must gate the handler with the sender check').toMatch(/senderTrusted\(event\)/);
+    expect(recipe, 'recipe must carry a 4th step (phlix-windows-032)').toMatch(/^4\. /m);
+    expect(recipe, 'step 4 must name the channel registry doc').toContain('docs/ipc-channels.md');
+    expect(recipe, 'step 4 must name the enforcing test').toContain('ipcChannels.test.ts');
+  });
+
+  it('the @phlix/ui re-pin recipe is the full 5-leg loop, not bump-and-test', () => {
+    const ui = developer.slice(developer.indexOf('### Adding UI'), developer.indexOf('### Bridging a new Electron media command'));
+    expect(ui, 'leg 1: pin bump').toMatch(/bump the pinned/);
+    expect(ui, 'leg 2: lockfile regeneration').toMatch(/npm install/);
+    expect(ui, 'leg 2: the lockwalk enforcement is named').toContain('lockwalk');
+    expect(ui, 'leg 3: locale re-vendor').toContain('scripts/sync-ui-locale-bundles.mjs');
+    expect(ui, 'leg 4: the pin lines ride SOURCE_REF').toContain('SOURCE_REF');
+    expect(ui, 'leg 4: the pin-history table home is named').toContain('docs/i18n.md');
+    expect(ui, 'leg 5: the verification run').toMatch(/npm test/);
+    expect([...ui.matchAll(/^\d+\. /gm)].length, 're-pin loop is exactly five numbered legs').toBe(5);
+  });
+
+  it('a dev-OS capability matrix exists and CONTRIBUTING points at it', () => {
+    expect(developer, 'matrix section exists').toMatch(/^### Dev-OS capability matrix$/m);
+    const matrix = developer.slice(developer.indexOf('### Dev-OS capability matrix'), developer.indexOf('### TypeScript Configuration'));
+    expect(matrix, 'matrix names the packaging leg Windows-only').toContain('npm run package');
+    expect(matrix, 'matrix mirrors the Windows CI runner').toContain('windows-2025');
+    expect(matrix, 'matrix mirrors the Linux CI runner').toContain('ubuntu-26.04');
+    expect(matrix, 'matrix names the DPAPI custody surface').toMatch(/DPAPI/i);
+    expect(matrix, 'matrix names tray/thumbar verification').toMatch(/tray/i);
+    expect(matrix, 'matrix names SMTC / media-session verification').toMatch(/SMTC|mediaSession/);
+    expect(contributing, 'CONTRIBUTING points contributors at the matrix').toMatch(/capability matrix/i);
+  });
+});

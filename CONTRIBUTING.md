@@ -27,6 +27,10 @@ estate. Small, focused PRs that keep the repo's gates green land fastest.
    coordinated updates (×7 locale catalogs, `docs/ipc-channels.md` coordinate
    tables) which are listed in those comments.
 
+   Which of these gates you can reproduce before pushing depends on your dev OS —
+   see the dev-OS capability matrix in [`DEVELOPER.md`](DEVELOPER.md): packaging,
+   DPAPI token custody, and tray/thumbar/SMTC verification are Windows-only legs.
+
 ## Fork pull requests and CI secrets
 
 CI runs on fork PRs, with two honest caveats:

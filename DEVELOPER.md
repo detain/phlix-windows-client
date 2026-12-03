@@ -299,6 +299,25 @@ describe('boot (renderer entry)', () => {
 });
 ```
 
+### Dev-OS capability matrix
+
+This is a **Windows** client; the CI workflows (`test.yml` / `build.yml`) mirror that
+split, and so does what you can reproduce locally. Everything above the bottom two rows
+runs on any dev OS — those two rows need Windows:
+
+| Work | Linux / macOS dev box | CI runner that checks it |
+|---|---|---|
+| `npm run lint`, `npm run typecheck` | yes | ubuntu-26.04 |
+| `npm test` (unit suite, jsdom) | yes | ubuntu-26.04 **and** windows-2025 |
+| coverage + Codecov/Codacy upload legs | Linux yes; macOS not in the CI matrix | ubuntu-26.04 only |
+| `npm run smoke` (Playwright on real Electron) | Linux yes via `xvfb-run npm run smoke`; macOS not in the CI matrix | ubuntu-26.04 and windows-2025 |
+| `npm run package` (electron-builder NSIS + APPX) | **no — Windows only** | windows-2025 |
+| DPAPI/safeStorage token custody (`src/main/secretStore.ts`), tray + taskbar thumbar (`src/main/index.ts`), SMTC (`src/renderer/mediaSession.ts`), `%APPDATA%` log paths | **no — verify on a Windows machine** | windows-2025 legs + release QA |
+
+A Linux/macOS contributor is not exempt from the bottom rows — they are simply checked
+later, by CI on windows-2025 or by a Windows maintainer. Any change touching those
+surfaces needs a Windows verification pass before release.
+
 ### TypeScript Configuration
 
 The project uses separate TypeScript configs:
@@ -346,6 +365,11 @@ webPreferences: {
 - All IPC uses `invoke`/`send` pattern
 - Preload exposes only necessary APIs via `contextBridge`
 - No direct `ipcRenderer` access in renderer
+- Every main-process handler gates on sender trust: `senderTrusted(event)`
+  (`src/main/index.ts`) admits only messages from the live main window's
+  `webContents` and answers a refusal with neutral defaults — deny-by-default.
+  The sweep is inventory-complete: a new channel registered without that check
+  is a law violation, not an omission.
 
 ### Content Security
 
@@ -361,6 +385,7 @@ webPreferences: {
 1. **Main process** (`src/main/index.ts`):
    ```typescript
    ipcMain.handle('my-handler', async (event, ...args) => {
+     if (!senderTrusted(event)) return DEFAULT_REFUSAL; // sender trust is law (see IPC Security)
      // Handle the request
      return result;
    });
@@ -373,6 +398,12 @@ webPreferences: {
 
 3. **Type it** in `src/renderer/types/electron.d.ts`, then use via `window.electronAPI.myHandler()`.
 
+4. **Register the channel** by adding its row to the coordinate table in
+   `docs/ipc-channels.md` — direction, payload/return shapes, main-process registration
+   site, preload method, renderer call site. `tests/unit/ipcChannels.test.ts` fails CI
+   unless that table enumerates every live channel with exact coordinates and its prose
+   counts match measurement; the recipe is incomplete without this leg.
+
 ### Adding UI / screens / stores / routes
 
 Page VIEWS, application Pinia stores, and theming are vendored from `@phlix/ui` — never fork them
@@ -381,9 +412,17 @@ into this repo. The windows-owned local surfaces — player overlays (`src/rende
 adapter, and the `/app/*` route wiring (`buildExtraRoutes`) — live and evolve here. To add or
 change a screen, store, or theme:
 
-1. Implement it upstream in `@phlix/ui`.
-2. Cut a new `@phlix/ui` release and bump the pinned
+1. Implement it upstream in `@phlix/ui`, cut a release, and bump the pinned
    `"@phlix/ui": "github:detain/phlix-ui#vX.Y.Z"` in `package.json`.
+2. `npm install` to regenerate `package-lock.json` for the new pin — law pins
+   (`tests/unit/lockwalk.test.mjs`) require `package.json` and the lock to agree.
+3. Re-vendor the locale bundles: `node scripts/sync-ui-locale-bundles.mjs --ref <40-hex
+   commit the new tag peels to>` — the `@phlix/ui` message catalogs are vendored here,
+   never hand-edited.
+4. Advance the pin at its two homes: `SOURCE_BRANCH`/`SOURCE_REF` in
+   `scripts/sync-ui-locale-bundles.mjs` (same 40-hex peel in `SOURCE_REF`) and the
+   pin-history table in `docs/i18n.md` — that doc owns the full cascade procedure.
+5. `npm test` — the locale law pins and doc-truth pins stay red until all five legs agree.
 
 To place a vendored screen under a new route, or add admin gating for one, extend
 `buildExtraRoutes` in `src/renderer/main.ts`; to add or change top-bar nav entries, extend
