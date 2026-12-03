@@ -16,6 +16,12 @@ don't).
 > `build` job via `needs:`). The historical run table below predates the
 > unification; its "Test" workflow rows were real at fetch time.
 
+> **S-windows-42 note (2026-12-03):** finding phlix-windows-037 closed — the
+> Notes bullet that defined "fail-fast" as the concurrency `cancel-in-progress`
+> flag conflated two unrelated GitHub Actions mechanisms and stated the matrix
+> posture backwards. It is replaced by two bullets stating both semantics with
+> the values measured at the current workflow tip.
+
 ## W0-W6 Gates Verified
 
 | Gate | Location | Status |
@@ -143,7 +149,8 @@ Master-only: the retired main/develop trigger entries could never fire in this m
 - **No W5.x perf gates in CI.** Performance optimizations (W5.1-5.6) are implemented in code but not enforced via explicit CI thresholds. This is acceptable as performance was improved and there is no regression tracking infrastructure in place.
 - **Lockfile integrity** is enforced via `npm ci` (always uses package-lock.json; `npm install` is not used in CI).
 - **Matrix strategy** for smoke/test runs on both ubuntu-26.04 and windows-2025 for cross-platform coverage. Both labels are deliberately pinned: no workflow anywhere floats a `-latest` label, so a hosted-image rollover can never silently change the toolchain under the release chain.
-- **Fail-fast** is enabled on all workflows via `cancel-in-progress: true` on concurrency groups.
+- **Matrix `fail-fast` is `false` on every matrix job — deliberately (the W7.1 posture: never kill a sibling leg mid-diagnosis).** Measured at the S-windows-31 workflow tip: `build.yml:test` declares `strategy.fail-fast: false` (matrix `os: [ubuntu-26.04, windows-2025]` × `node-version: [24.x]`), `build.yml:smoke` declares `false` (same OS matrix), `build.yml:build` declares `false` (the nsis + appx include-matrix), and `codeql.yml:analyze` declares `false` (its language matrix) — 4 of 4 matrix jobs, no exceptions. The build.yml comment records why: the legs validate independent surfaces, and under the GitHub default (`fail-fast: true`) an ubuntu-leg failure cancelled the Windows results before they could be read.
+- **Concurrency `cancel-in-progress` is a different mechanism** — it cancels superseded whole *runs* of the same concurrency group when a newer push lands; it neither is nor replaces matrix fail-fast. Measured: the `build.yml` workflow group `build-${{ github.ref }}` and the `codeql.yml` workflow group `codeql-${{ github.ref }}` both set `cancel-in-progress: true` (the cancelled rows in the snapshot above are this cadence, as its honest reading says). One deliberate exception, measured: `build.yml:release-latest` overrides with its own group `release-latest-${{ github.repository }}` and `cancel-in-progress: false` — a cancel landing between the delete and the create of the rolling `latest` release would leave no release at all (the WIN-15 / WIN-S13 uncancellable delete+create guard).
 
 ## Mutation Proof
 
