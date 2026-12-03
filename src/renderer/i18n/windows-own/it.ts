@@ -42,8 +42,9 @@ export const WIN_IT = {
   boot: {
     incompatibleTitle: 'Server Phlix troppo vecchio',
     incompatibleIntro: 'Questo server Phlix è troppo vecchio per questa versione di Phlix for Windows.',
-    reportedVersion: 'Il server riporta la versione',
-    requiredVersion: 'Phlix for Windows richiede almeno',
+    reportedVersion: 'Il server riporta la versione: {version}',
+    requiredVersion: 'Phlix for Windows richiede almeno: {version}',
+    unknownVersion: 'sconosciuta',
     incompatibleAction: 'Chiedi al proprietario del server di aggiornare Phlix Media Server e premi "Riprova": il controllo viene ripetuto subito, senza riavvio.',
     incompatibleRetry: 'Riprova'
 ,

@@ -29,6 +29,7 @@ import { resolveAppConfig } from './resolveConfig';
 import { summarizeUrlForLog } from '../main/urlValidator';
 import { messagesForLocale, resolveLocale } from './i18n';
 import { setWindowLocale, tWin } from './i18n/windows-own';
+import type { WindowOwnMessageKey } from './i18n/windows-own';
 import log from 'electron-log';
 import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
@@ -351,9 +352,10 @@ type ServerVersionCheckResult = Awaited<ReturnType<NonNullable<typeof window.ele
  * every outcome that replaces the screen replaces it with a working surface.
  *
  * Every string goes through textContent (NEVER innerHTML): the server-reported
- * version is network input and must never be parsed as HTML. The windows-own
- * catalog has no interpolation seam (its documented YAGNI law), so the dynamic
- * values render as separate label + value rows.
+ * version is network input and must never be parsed as HTML. S-windows-22
+ * (phlix-windows-024): the dynamic values compose through the catalog's
+ * `{version}` named parameter — label wording (and the English 'unknown'
+ * sentinel) are locale-driven, never spliced from code.
  */
 function renderIncompatibleServerScreen(
   result: ServerVersionCheckResult,
@@ -382,13 +384,19 @@ function renderIncompatibleServerScreen(
   action.textContent = tWin('boot.incompatibleAction');
   action.setAttribute('style', 'font-size:14px;margin:20px 0 0;opacity:0.85;');
 
-  const versionRow = (label: string, value: string): HTMLParagraphElement => {
+  // S-windows-22 (phlix-windows-024): label composition is catalog-driven —
+  // the template splits at its {version} seam, so every locale owns the whole
+  // row (label word order, spacing, sentinel). The strong/span element shapes
+  // (and their textContent bytes for the ': ' templates) are unchanged from
+  // the pre-seam rendering. textContent-only law holds: no value is parsed.
+  const versionRow = (key: WindowOwnMessageKey, value: string): HTMLParagraphElement => {
+    const [prefix = '', suffix = ''] = tWin(key).split('{version}');
     const row = document.createElement('p');
     row.setAttribute('style', 'font-size:14px;margin:0 0 6px;');
     const strong = document.createElement('strong');
-    strong.textContent = label;
+    strong.textContent = prefix.trimEnd();
     const span = document.createElement('span');
-    span.textContent = ` ${value}`;
+    span.textContent = ` ${value}${suffix}`;
     row.appendChild(strong);
     row.appendChild(span);
     return row;
@@ -396,8 +404,8 @@ function renderIncompatibleServerScreen(
 
   box.appendChild(heading);
   box.appendChild(intro);
-  box.appendChild(versionRow(`${tWin('boot.reportedVersion')}:`, result.serverVersion ?? 'unknown'));
-  box.appendChild(versionRow(`${tWin('boot.requiredVersion')}:`, result.minimumVersion));
+  box.appendChild(versionRow('boot.reportedVersion', result.serverVersion ?? tWin('boot.unknownVersion')));
+  box.appendChild(versionRow('boot.requiredVersion', result.minimumVersion));
   box.appendChild(action);
 
   const retryButton = document.createElement('button');

@@ -29,6 +29,8 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { en } from '../../src/main/i18n/en';
 import { getMainLocale, setMainLocale, t } from '../../src/main/i18n';
 import type { MainMessageKey } from '../../src/main/i18n';
@@ -136,7 +138,20 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'net.loadBody': 'Phlix could not load {url}.',
   // M7 (batch 10): hub-shaped base named at the version gate.
   'net.hubTitle': 'This address is a Phlix Hub',
-  'net.hubBody': 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.'
+  'net.hubBody': 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.',
+  // S-windows-22 additions (findings phlix-windows-024 / phlix-windows-025):
+  // the English 'unknown' sentinel the too-old dialog interpolated into a
+  // localized detail line, and the app:// error-document copy. The eight
+  // values below are byte-identical to the English literals they replace —
+  // the same pin law binds every extracted string.
+  'boot.unknownVersion': 'unknown',
+  'appError.forbiddenTitle': 'Not allowed',
+  'appError.forbiddenDetail': 'This address is outside the Phlix application.',
+  'appError.unavailableTitle': 'Page unavailable',
+  'appError.unavailableDetail': 'The packaged renderer could not supply this address.',
+  'appError.unreadableTitle': 'Renderer unreadable',
+  'appError.unreadableDetail': 'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.',
+  'appError.reloadLink': 'Reload Phlix'
 };
 
 function flattenedCatalogKeys(): MainMessageKey[] {
@@ -310,5 +325,71 @@ describe('main-process catalog register census [S-windows-21]', () => {
 
   it('pins the Spanish boot.tooOldDetail tú imperative byte-for-byte', () => {
     expect(MAIN_ES.boot.tooOldDetail).toBe('Versión del servidor: {serverVersion}\nMínimo requerido: {minimumVersion}\n\nPide al propietario del servidor que actualice Phlix Media Server. Tras la actualización, la aplicación lo detectará en la siguiente comprobación, sin reiniciar.');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S-windows-22 (findings phlix-windows-024 / phlix-windows-025): the English
+// 'unknown' sentinel and the whole app:// error-document surface ignored the
+// resolved locale. The cure routes every one of those strings through the main
+// catalog (the table above pins the byte-identical English originals); the
+// tests below pin the CALL SITE so the hardcoded literals can never creep back
+// into src/main/index.ts, and prove the error document's lang follows the
+// locale the way the tray menu's text already does.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const MAIN_SOURCE = readFileSync(resolve(__dirname, '../..', 'src/main/index.ts'), 'utf-8').replace(/\r\n/g, '\n');
+
+describe('app:// error documents + boot sentinel localization [S-windows-22]', () => {
+  afterEach(() => {
+    setMainLocale('en');
+  });
+
+  it('no replaced user-facing literal survives as a quoted string in the main source', () => {
+    for (const banned of [
+      "'unknown'",
+      "'Not allowed'",
+      "'This address is outside the Phlix application.'",
+      "'Page unavailable'",
+      "'The packaged renderer could not supply this address.'",
+      "'Renderer unreadable'",
+      "'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.'",
+      "'Reload Phlix'"
+    ]) {
+      expect(MAIN_SOURCE).not.toContain(banned);
+    }
+  });
+
+  it('the too-old dialog and the error documents source every string from the catalog', () => {
+    expect(MAIN_SOURCE).toContain("result.serverVersion ?? t('boot.unknownVersion')");
+    expect(MAIN_SOURCE).toContain("t('appError.forbiddenTitle')");
+    expect(MAIN_SOURCE).toContain("t('appError.forbiddenDetail')");
+    expect(MAIN_SOURCE).toContain("t('appError.unavailableTitle')");
+    expect(MAIN_SOURCE).toContain("t('appError.unavailableDetail')");
+    expect(MAIN_SOURCE).toContain("t('appError.unreadableTitle')");
+    expect(MAIN_SOURCE).toContain("t('appError.unreadableDetail')");
+    expect(MAIN_SOURCE).toContain("t('appError.reloadLink')");
+  });
+
+  it('the error document renders lang from the resolved locale, never a hardcoded English tag', () => {
+    const start = MAIN_SOURCE.indexOf('export function appErrorDocument');
+    expect(start).toBeGreaterThan(-1);
+    const body = MAIN_SOURCE.slice(start, MAIN_SOURCE.indexOf('export function appError(', start));
+    expect(body).toContain('getMainLocale()');
+    expect(body).toContain("+ lang +");
+    expect(body).toContain("? resolved : 'en'");
+    expect(body).not.toContain('lang="en"');
+  });
+
+  it('the sentinel dispatches through resolveLocale — German and Japanese render localized', () => {
+    expect(setMainLocale('de')).toBe('de');
+    expect(MAIN_DE.boot.unknownVersion).toBe('unbekannt');
+    expect(t('boot.unknownVersion')).toBe('unbekannt');
+    expect(t('appError.forbiddenTitle')).toBe('Zugriff nicht erlaubt');
+    expect(t('appError.reloadLink')).toBe('Phlix neu laden');
+    setMainLocale('ja');
+    expect(MAIN_JA.boot.unknownVersion).toBe('不明');
+    expect(t('boot.unknownVersion')).toBe('不明');
+    expect(t('appError.reloadLink')).toBe('Phlix を再読み込み');
   });
 });

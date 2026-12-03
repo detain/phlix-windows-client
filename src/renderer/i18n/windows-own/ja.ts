@@ -38,8 +38,9 @@ export const WIN_JA = {
   boot: {
     incompatibleTitle: 'Phlix サーバーが古すぎます',
     incompatibleIntro: 'この Phlix サーバーは、このバージョンの Phlix for Windows には古すぎます。',
-    reportedVersion: 'サーバーが報告したバージョン',
-    requiredVersion: 'Phlix for Windows の必要最低バージョン',
+    reportedVersion: 'サーバーが報告したバージョン: {version}',
+    requiredVersion: 'Phlix for Windows の必要最低バージョン: {version}',
+    unknownVersion: '不明',
     incompatibleAction: 'サーバー管理者に Phlix Media Server の更新を依頼し、「再試行する」を押してください。その場で再チェックされ、再起動は不要です。',
     incompatibleRetry: '再試行する'
 ,

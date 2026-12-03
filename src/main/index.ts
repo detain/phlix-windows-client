@@ -1627,7 +1627,7 @@ export function showServerTooOldDialog(result: ServerVersionCheck): void {
     title: t('boot.tooOldTitle'),
     message: t('boot.tooOldMessage'),
     detail: t('boot.tooOldDetail', {
-      serverVersion: result.serverVersion ?? 'unknown',
+      serverVersion: result.serverVersion ?? t('boot.unknownVersion'),
       minimumVersion: result.minimumVersion
     })
   };
@@ -2378,10 +2378,16 @@ export const APP_FRAME_CSP = "frame-ancestors 'none'";
  * static, zero reflection of the requested path (the M-WINDOWS-44 echo law
  * holds: refusal bodies are constants), same #1a1a2e boot background the
  * splash uses, no script (a link back to the boot URL is the recovery).
+ * S-windows-22 (phlix-windows-025): the copy arrives through the main-process
+ * catalog and `<html lang>` follows the resolved locale — an error document is
+ * user-facing chrome like the tray menu, not an English-only fixture. The
+ * lang tag is pattern-gated (BCP-47-ish) before it lands in the attribute.
  */
 export function appErrorDocument(title: string, detail: string): string {
+  const resolved = getMainLocale();
+  const lang = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/i.test(resolved) ? resolved : 'en';
   return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8">' +
     `<title>Phlix — ${title}</title>` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '</head><body style="margin:0;min-height:100vh;display:flex;align-items:center;' +
@@ -2390,7 +2396,7 @@ export function appErrorDocument(title: string, detail: string): string {
     '<div style="font-size:1.6rem;font-weight:600;letter-spacing:.02em">Phlix</div>' +
     `<p style="font-size:1.05rem;margin:1.2rem 0 .3rem">${title}</p>` +
     `<p style="color:#9a9ab0;font-size:.9rem">${detail}</p>` +
-    '<p><a href="app://-/app/" style="color:#e8e8f0">Reload Phlix</a></p>' +
+    '<p><a href="app://-/app/" style="color:#e8e8f0">' + t('appError.reloadLink') + '</a></p>' +
     '</main></body></html>'
   );
 }
@@ -2403,10 +2409,10 @@ export function appErrorDocument(title: string, detail: string): string {
 export function appError(status: 403 | 404 | 500): Response {
   const copy =
     status === 403
-      ? { title: 'Not allowed', detail: 'This address is outside the Phlix application.' }
+      ? { title: t('appError.forbiddenTitle'), detail: t('appError.forbiddenDetail') }
       : status === 404
-        ? { title: 'Page unavailable', detail: 'The packaged renderer could not supply this address.' }
-        : { title: 'Renderer unreadable', detail: 'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.' };
+        ? { title: t('appError.unavailableTitle'), detail: t('appError.unavailableDetail') }
+        : { title: t('appError.unreadableTitle'), detail: t('appError.unreadableDetail') };
   return new Response(appErrorDocument(copy.title, copy.detail), {
     status,
     headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': APP_FRAME_CSP }

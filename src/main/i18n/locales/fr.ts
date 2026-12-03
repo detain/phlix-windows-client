@@ -75,7 +75,8 @@ export const fr = {
   boot: {
     tooOldTitle: 'Version du serveur trop ancienne',
     tooOldMessage: 'Le serveur Phlix auquel cette application s’est connectée est trop ancien pour cette version de Phlix for Windows.',
-    tooOldDetail: 'Version du serveur : {serverVersion}\nMinimum requis : {minimumVersion}\n\nDemandez au propriétaire du serveur de mettre à jour Phlix Media Server. Une fois la mise à jour faite, l’application la détecte au prochain contrôle, sans redémarrage.'
+    tooOldDetail: 'Version du serveur : {serverVersion}\nMinimum requis : {minimumVersion}\n\nDemandez au propriétaire du serveur de mettre à jour Phlix Media Server. Une fois la mise à jour faite, l’application la détecte au prochain contrôle, sans redémarrage.',
+    unknownVersion: 'inconnue'
   },
   deeplink: {
     failedTitle: 'Impossible d’ouvrir le lien',
@@ -98,5 +99,14 @@ export const fr = {
     loadBody: "Phlix n’a pas pu charger {url}.",
     hubTitle: "Cette adresse est un hub Phlix",
     hubBody: "Le mode hub n’est pas encore disponible sur ordinateur. Saisissez plutôt l’adresse de votre serveur Phlix."
+  },
+  appError: {
+    forbiddenTitle: 'Accès non autorisé',
+    forbiddenDetail: "Cette adresse est en dehors du périmètre de l’application Phlix.",
+    unavailableTitle: 'Page indisponible',
+    unavailableDetail: "Le moteur de rendu packagé n’a pas pu fournir cette adresse.",
+    unreadableTitle: 'Moteur de rendu illisible',
+    unreadableDetail: "Phlix n’a pas pu lire les fichiers d’interface installés. Un rechargement peut aider ; sinon, réinstallez l’application.",
+    reloadLink: 'Recharger Phlix'
   }
 } satisfies MainCatalog;

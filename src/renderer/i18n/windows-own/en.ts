@@ -8,8 +8,10 @@
  * tests/unit/i18nLocales.test.ts pins that contract via buildMenu() itself.
  *
  * Shape mirrors the estate two-level `group.key` catalog (ui seam + main
- * process read the same way). No `{placeholders}` today — nav labels are
- * static — so the accessor deliberately has no interpolation seam (YAGNI).
+ * process read the same way). The nav labels are static, but the boot panel
+ * composes its version rows through the `{version}` named parameter
+ * (S-windows-22, phlix-windows-024 — retired the old "no interpolation seam
+ * (YAGNI)" posture; the accessor now mirrors main-process `t()`).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -34,14 +36,21 @@ export const WIN_EN = {
     settings: 'Settings'
   },
   // M-WINDOWS-02: the too-old-server failure screen (renderIncompatibleServerScreen
-  // in src/renderer/main.ts). Static labels on purpose — this catalog has no
-  // interpolation seam (YAGNI, see en.ts header): the version numbers the gate
-  // carries are rendered as separate label + value elements, never injected.
+  // in src/renderer/main.ts). S-windows-22 (phlix-windows-024) retired the
+  // "no interpolation seam (YAGNI)" posture: the version values now compose
+  // through the {version} named parameter (same seam shape as the main-process
+  // catalog), so a locale can reorder label/value freely. Rendering stays
+  // textContent-only — the server-reported version is network input and is
+  // never parsed as HTML.
   boot: {
     incompatibleTitle: 'Phlix server too old',
     incompatibleIntro: 'This Phlix server is too old to use with this version of Phlix for Windows.',
-    reportedVersion: 'Server reports version',
-    requiredVersion: 'Phlix for Windows requires at least',
+    reportedVersion: 'Server reports version: {version}',
+    requiredVersion: 'Phlix for Windows requires at least: {version}',
+    // S-windows-22 (phlix-windows-024): the sentinel rendered when the server
+    // reports no version at all — was a hardcoded English 'unknown' spliced
+    // into a localized row.
+    unknownVersion: 'unknown',
     incompatibleAction: 'Ask the server owner to update Phlix Media Server, then press "Try again" — the check re-runs in place, no restart needed.',
     incompatibleRetry: 'Try again',
     // MW-119: escape hatch on the too-old screen — clears the stored server URL

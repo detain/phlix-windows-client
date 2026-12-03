@@ -44,8 +44,9 @@ export const WIN_DE = {
   boot: {
     incompatibleTitle: 'Phlix-Server zu alt',
     incompatibleIntro: 'Dieser Phlix-Server ist für diese Version von Phlix for Windows zu alt.',
-    reportedVersion: 'Der Server meldet die Version',
-    requiredVersion: 'Phlix for Windows benötigt mindestens',
+    reportedVersion: 'Der Server meldet die Version: {version}',
+    requiredVersion: 'Phlix for Windows benötigt mindestens: {version}',
+    unknownVersion: 'unbekannt',
     incompatibleAction: 'Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" – die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.',
     incompatibleRetry: 'Erneut versuchen'
 ,

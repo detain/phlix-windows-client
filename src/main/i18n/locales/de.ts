@@ -75,7 +75,8 @@ export const de = {
   boot: {
     tooOldTitle: 'Server-Version zu alt',
     tooOldMessage: 'Der Phlix-Server, mit dem sich diese App verbunden hat, ist für diese Version von Phlix for Windows zu alt.',
-    tooOldDetail: 'Server-Version: {serverVersion}\nMindestens erforderlich: {minimumVersion}\n\nBitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren. Nach dem Update erkennt die App es beim nächsten Check von selbst – ein Neustart ist nicht nötig.'
+    tooOldDetail: 'Server-Version: {serverVersion}\nMindestens erforderlich: {minimumVersion}\n\nBitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren. Nach dem Update erkennt die App es beim nächsten Check von selbst – ein Neustart ist nicht nötig.',
+    unknownVersion: 'unbekannt'
   },
   deeplink: {
     failedTitle: 'Link konnte nicht geöffnet werden',
@@ -98,5 +99,14 @@ export const de = {
     loadBody: 'Phlix konnte {url} nicht laden.',
     hubTitle: 'Diese Adresse ist ein Phlix-Hub',
     hubBody: 'Der Hub-Modus ist auf dem Desktop noch nicht verfügbar. Geben Sie stattdessen die Adresse Ihres Phlix-Servers ein.'
+  },
+  appError: {
+    forbiddenTitle: 'Zugriff nicht erlaubt',
+    forbiddenDetail: 'Diese Adresse liegt außerhalb der Phlix-Anwendung.',
+    unavailableTitle: 'Seite nicht verfügbar',
+    unavailableDetail: 'Der gepackte Renderer konnte diese Adresse nicht bereitstellen.',
+    unreadableTitle: 'Renderer nicht lesbar',
+    unreadableDetail: 'Phlix konnte die installierten Interface-Dateien nicht lesen. Ein Neuladen kann helfen; andernfalls installieren Sie Phlix for Windows neu.',
+    reloadLink: 'Phlix neu laden'
   }
 } satisfies MainCatalog;

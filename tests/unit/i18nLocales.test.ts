@@ -63,7 +63,7 @@
  *  B+. FR TYPOGRAPHIC APOSTROPHE law over windows-own + main fr VALUES: no
  *      letter'letter survives (SSOT declares ’); elision-bearing catalogs must
  *      render at least one ’ so the absence law can never pass vacuously.
- *  C. MAIN-PROCESS catalog: 59-key identity per locale, placeholder parity,
+ *  C. MAIN-PROCESS catalog: 67-key identity per locale, placeholder parity,
  *     ja CJK sanity, EN-leak allow-lists both directions, t() switching.
  *  D. RESOLUTION MATRIX: raw tag → picked bundle for all three catalogs
  *     (ui seam via messagesForLocale, windows-own via setWindowLocale/tWin,
@@ -506,19 +506,19 @@ describe.skipIf(!SIBLING_PRESENT)(
 // ---------------------------------------------------------------------------
 
 describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leaks', () => {
-  it('every locale table has EXACTLY the 43 English keys — 17 nav + 11 boot + 3 deeplink + 12 overlay (both directions)', () => {
+  it('every locale table has EXACTLY the 44 English keys — 17 nav + 12 boot + 3 deeplink + 12 overlay (both directions)', () => {
     const reference = keySet(WIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(WIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_WIN.size).toBe(43);
+    expect(EN_WIN.size).toBe(44);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {
     expect([...WINDOW_OWN_CATALOG_TAGS].sort()).toEqual(['de', 'en', 'es', 'fr', 'it', 'ja', 'pt_BR']);
   });
 
-  it('no value invents or drops a {placeholder} (nav+boot carry none — tripwire)', () => {
+  it('no value invents or drops a {placeholder} (S-windows-22: boot carries the {version} pair — tripwire)', () => {
     for (const locale of LOCALES) {
       const table = flat(WIN_TABLES[locale]);
       for (const [key, value] of table) {
@@ -652,22 +652,24 @@ describe('fr typographic apostrophe law (windows-own + main catalogs)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// C. MAIN-process catalog (59 chrome strings — every law pinned; M-WINDOWS-31
+// C. MAIN-process catalog (67 chrome strings — every law pinned; M-WINDOWS-31
 // grew it 37 → 40 with the confirm-before-consume question trio, MW-086
 // (windows__gameux 1[m]) rotated 53 → 54 with deeplink.confirmTitle, and the
 // w10/L1 Playback info row rotated 54 → 55 with menu.keyboardShortcutsHint —
 // WIN-8 rotated 55 → 58 with updater.availableDialogBody/downloadButton/laterButton,
-// S-windows-03 rotated 58 → 59 with menu.installUpdate.
+// S-windows-03 rotated 58 → 59 with menu.installUpdate, and S-windows-22 grew
+// it 59 → 67 with boot.unknownVersion plus the seven-key appError group (the
+// app:// error documents + sentinel localize, phlix-windows-024/025).
 // the count below is the rotating pin, the key-set equality is the law)
 // ---------------------------------------------------------------------------
 
 describe('main-process catalog ×6 — key-set, placeholders, sanity', () => {
-  it('every locale carries EXACTLY the 59 English keys (both directions)', () => {
+  it('every locale carries EXACTLY the 67 English keys (both directions)', () => {
     const reference = keySet(MAIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(MAIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_MAIN.size).toBe(59);
+    expect(EN_MAIN.size).toBe(67);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {

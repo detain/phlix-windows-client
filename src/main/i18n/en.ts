@@ -77,7 +77,10 @@ export const en = {
   boot: {
     tooOldTitle: 'Server Version Too Old',
     tooOldMessage: 'The Phlix server this app connected to is too old for this version of Phlix for Windows.',
-    tooOldDetail: 'Server version: {serverVersion}\nMinimum required: {minimumVersion}\n\nAsk the server owner to update Phlix Media Server. After the update, this app detects it on its next check — no restart needed.'
+    tooOldDetail: 'Server version: {serverVersion}\nMinimum required: {minimumVersion}\n\nAsk the server owner to update Phlix Media Server. After the update, this app detects it on its next check — no restart needed.',
+    // S-windows-22 (phlix-windows-024): the version sentinel shown when the
+    // server reports nothing — was a hardcoded English 'unknown'.
+    unknownVersion: 'unknown'
   },
   deeplink: {
     failedTitle: 'Could Not Open Link',
@@ -104,5 +107,17 @@ export const en = {
     loadBody: 'Phlix could not load {url}.',
     hubTitle: 'This address is a Phlix Hub',
     hubBody: 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.'
+  },
+  // S-windows-22 (phlix-windows-025): the app:// error documents — EN values
+  // byte-identical to the literals they replace (the extraction law the
+  // mainI18n table pins). Titles/detail/CTA render through the catalog.
+  appError: {
+    forbiddenTitle: 'Not allowed',
+    forbiddenDetail: 'This address is outside the Phlix application.',
+    unavailableTitle: 'Page unavailable',
+    unavailableDetail: 'The packaged renderer could not supply this address.',
+    unreadableTitle: 'Renderer unreadable',
+    unreadableDetail: 'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.',
+    reloadLink: 'Reload Phlix'
   }
 } as const;

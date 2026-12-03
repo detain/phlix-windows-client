@@ -106,12 +106,18 @@ export function getWindowLocale(): string {
   return activeLocale;
 }
 
+/** Interpolation parameters for `{name}` placeholders (main-process `t()` parity). */
+export type WindowOwnTranslateParams = Record<string, string | number>;
+
 /**
- * Resolve a dotted nav-label key against the active catalog. Throws on an
- * unknown key — keys are statically typed, so a miss means catalog/registry
- * drift (a broken build), never a user-facing condition.
+ * Resolve a dotted key against the active catalog and interpolate any `{name}`
+ * placeholders from `params` (main-process `t()` parity — S-windows-22).
+ * Placeholders without a matching param stay intact so a missing argument is
+ * visible rather than silently eaten. Throws on an unknown key — keys are
+ * statically typed, so a miss means catalog/registry drift (a broken build),
+ * never a user-facing condition.
  */
-export function tWin(key: WindowOwnMessageKey): string {
+export function tWin(key: WindowOwnMessageKey, params?: WindowOwnTranslateParams): string {
   const dot = key.indexOf('.');
   const group = key.slice(0, dot) as keyof WindowOwnCatalog;
   const id = key.slice(dot + 1);
@@ -121,5 +127,9 @@ export function tWin(key: WindowOwnMessageKey): string {
   if (typeof value !== 'string') {
     throw new Error(`[i18n] Unknown windows-own message key "${key}" for locale "${activeLocale}"`);
   }
-  return value;
+
+  if (!params) return value;
+  return value.replace(/\{(\w+)\}/g, (match, name: string) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
+  );
 }

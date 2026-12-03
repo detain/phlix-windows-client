@@ -27,6 +27,9 @@ import { WIN_DE } from '../../src/renderer/i18n/windows-own/de';
 import { WIN_IT } from '../../src/renderer/i18n/windows-own/it';
 import { WIN_PT_BR } from '../../src/renderer/i18n/windows-own/pt_BR';
 import { WIN_JA } from '../../src/renderer/i18n/windows-own/ja';
+// S-windows-22: the translation seam gained a params argument (boot version
+// rows now compose '{label}: {version}' templates); pinned directly.
+import { setWindowLocale, tWin } from '../../src/renderer/i18n/windows-own';
 
 describe('pickLocale priority', () => {
   it('explicit config/env override wins over the system language', () => {
@@ -208,13 +211,34 @@ describe('windows-own brand posture census [S-windows-21]', () => {
     expect(WIN_PT_BR.boot.incompatibleIntro).toBe('Este servidor Phlix é antigo demais para esta versão do Phlix for Windows.');
     expect(WIN_JA.boot.incompatibleIntro).toBe('この Phlix サーバーは、このバージョンの Phlix for Windows には古すぎます。');
 
-    expect(WIN_EN.boot.requiredVersion).toBe('Phlix for Windows requires at least');
-    expect(WIN_DE.boot.requiredVersion).toBe('Phlix for Windows benötigt mindestens');
-    expect(WIN_ES.boot.requiredVersion).toBe('Phlix for Windows requiere como mínimo');
-    expect(WIN_FR.boot.requiredVersion).toBe('Phlix for Windows nécessite au minimum');
-    expect(WIN_IT.boot.requiredVersion).toBe('Phlix for Windows richiede almeno');
-    expect(WIN_PT_BR.boot.requiredVersion).toBe('Phlix for Windows exige no mínimo');
-    expect(WIN_JA.boot.requiredVersion).toBe('Phlix for Windows の必要最低バージョン');
+    // S-windows-22 rotation (phlix-windows-024): the two version-row labels
+    // became named-param templates — the renderer composes label + value from
+    // ONE localized string, and the English 'unknown' sentinel got a catalog
+    // key of its own. The old byte values (pre-rotation) were: 'Server reports
+    // version', 'Phlix for Windows requires at least' + no unknown row.
+    expect(WIN_EN.boot.reportedVersion).toBe('Server reports version: {version}');
+    expect(WIN_DE.boot.reportedVersion).toBe('Der Server meldet die Version: {version}');
+    expect(WIN_ES.boot.reportedVersion).toBe('El servidor informa de la versión: {version}');
+    expect(WIN_FR.boot.reportedVersion).toBe('Le serveur indique la version: {version}');
+    expect(WIN_IT.boot.reportedVersion).toBe('Il server riporta la versione: {version}');
+    expect(WIN_PT_BR.boot.reportedVersion).toBe('O servidor informa a versão: {version}');
+    expect(WIN_JA.boot.reportedVersion).toBe('サーバーが報告したバージョン: {version}');
+
+    expect(WIN_EN.boot.requiredVersion).toBe('Phlix for Windows requires at least: {version}');
+    expect(WIN_DE.boot.requiredVersion).toBe('Phlix for Windows benötigt mindestens: {version}');
+    expect(WIN_ES.boot.requiredVersion).toBe('Phlix for Windows requiere como mínimo: {version}');
+    expect(WIN_FR.boot.requiredVersion).toBe('Phlix for Windows nécessite au minimum: {version}');
+    expect(WIN_IT.boot.requiredVersion).toBe('Phlix for Windows richiede almeno: {version}');
+    expect(WIN_PT_BR.boot.requiredVersion).toBe('Phlix for Windows exige no mínimo: {version}');
+    expect(WIN_JA.boot.requiredVersion).toBe('Phlix for Windows の必要最低バージョン: {version}');
+
+    expect(WIN_EN.boot.unknownVersion).toBe('unknown');
+    expect(WIN_DE.boot.unknownVersion).toBe('unbekannt');
+    expect(WIN_ES.boot.unknownVersion).toBe('desconocida');
+    expect(WIN_FR.boot.unknownVersion).toBe('inconnue');
+    expect(WIN_IT.boot.unknownVersion).toBe('sconosciuta');
+    expect(WIN_PT_BR.boot.unknownVersion).toBe('desconhecida');
+    expect(WIN_JA.boot.unknownVersion).toBe('不明');
 
     expect(WIN_EN.boot.failMessage).toBe('The application failed to load what it needs to open. Secure storage may be unavailable, or the installation damaged. Trying again often helps; otherwise reinstall Phlix for Windows.');
     expect(WIN_DE.boot.failMessage).toBe('Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix for Windows neu installieren.');
@@ -296,5 +320,34 @@ describe('windows-own register census [S-windows-21]', () => {
     expect(WIN_PT_BR.deeplink.inviteBody).toBe('Links de convite vêm de um Phlix Hub. Esta janela está conectada diretamente ao seu servidor — abra o link no navegador onde você o recebeu.');
     expect(WIN_PT_BR.deeplink.serverBody).toBe('Links de servidor pertencem a um Phlix Hub. Esta janela está conectada diretamente ao seu servidor, então não há nada para abrir aqui.');
     expect(WIN_PT_BR.boot.incompatibleAction).toBe('Peça ao proprietário do servidor para atualizar o Phlix Media Server e clique em "Tentar novamente" — a verificação é refeita na hora, sem reiniciar.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-windows-22 (phlix-windows-024): the windows-own seam grew a named-param
+// interpolation (the old no-seam YAGNI law is retired) so the incompatible-
+// server boot panel composes its version rows from ONE localized template and
+// the 'unknown' sentinel renders in the reader's language.
+// ---------------------------------------------------------------------------
+
+describe('windows-own interpolation seam [S-windows-22]', () => {
+  afterEach(() => {
+    setWindowLocale('en');
+  });
+
+  it('tWin renders {version} from named params in every locale it rotates through', () => {
+    expect(tWin('boot.reportedVersion', { version: '1.2.3' })).toBe('Server reports version: 1.2.3');
+    expect(tWin('boot.requiredVersion', { version: '2.0.0' })).toBe('Phlix for Windows requires at least: 2.0.0');
+    setWindowLocale('de');
+    expect(tWin('boot.reportedVersion', { version: '1.2.3' })).toBe('Der Server meldet die Version: 1.2.3');
+    expect(tWin('boot.unknownVersion')).toBe('unbekannt');
+    setWindowLocale('ja');
+    expect(tWin('boot.requiredVersion', { version: '2.0.0' })).toBe('Phlix for Windows の必要最低バージョン: 2.0.0');
+    expect(tWin('boot.unknownVersion')).toBe('不明');
+  });
+
+  it('a missing param leaves the placeholder intact — never a silent English sentinel', () => {
+    expect(tWin('boot.reportedVersion')).toBe('Server reports version: {version}');
+    expect(tWin('boot.reportedVersion', { other: 'x' })).toBe('Server reports version: {version}');
   });
 });
