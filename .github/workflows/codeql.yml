@@ -47,6 +47,12 @@ jobs:
           languages: ${{ matrix.language }}
           queries: security-extended
 
+      # S-windows-33 (phlix-windows-059): install under the packageManager-pinned
+      # npm instead of the runner image's bundled one — lock-churn hazard, full
+      # law at the lint job of build.yml.
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Build
         run: |
           npm ci

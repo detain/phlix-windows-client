@@ -57,6 +57,17 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # S-windows-33 (phlix-windows-059): package.json declares
+      # `packageManager: npm@11.21.2`, but Corepack was never enabled — every
+      # install ran under whatever npm the runner image bundles instead of the
+      # pinned one, the documented lock-churn hazard (differing npm majors
+      # re-resolve around the lock's intent and drift local-vs-CI trees).
+      # `corepack enable` routes every npm call in this job through the
+      # pinned version; the packageManager field and package-lock.json are
+      # untouched — this step makes CI honor what they already declare.
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install dependencies
         run: npm ci
 
@@ -77,6 +88,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
+
+      # S-windows-33: install under the packageManager-pinned npm (law at the lint job).
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install dependencies
         run: npm ci
@@ -129,6 +144,10 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+
+      # S-windows-33: install under the packageManager-pinned npm (law at the lint job).
+      - name: Enable Corepack
+        run: corepack enable
 
       # m32: setup-node's npm cache above covers packages, not the Electron
       # binary (postinstall download) or electron-builder's tool zips. Both
@@ -215,6 +234,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # S-windows-33: install under the packageManager-pinned npm (law at the lint job).
+      - name: Enable Corepack
+        run: corepack enable
+
       # m32: version-addressed Electron/electron-builder caches; Windows-only,
       # speed-only (full law in the `test` job above and the pinned suite).
       - name: Cache Electron tooling (Windows)
@@ -276,6 +299,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # S-windows-33: install under the packageManager-pinned npm (law at the lint job).
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install dependencies
         run: npm ci
 
@@ -320,6 +347,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
+
+      # S-windows-33: install under the packageManager-pinned npm (law at the lint job).
+      # The packaging legs matter most — their lockfile-driven tree is what ships.
+      - name: Enable Corepack
+        run: corepack enable
 
       # m32: the packaging legs are the heavy downloads (Electron binary +
       # winCodeSign/nsis toolchain zips). Version-addressed, Windows-only,
