@@ -401,12 +401,7 @@ describe('preload consumer inventory (M-WINDOWS-39)', () => {
     setDisableHardwareAcceleration: 'same deferred GPU settings surface.',
     getGpuFeatureStatus: 'same deferred GPU diagnostics surface.',
     checkForUpdates: 'updater UX is main-driven (menu item + native toasts); no renderer update UI at v0.99.10 pin (@phlix/ui references no electronAPI — bundle-verified).',
-    getUpdateStatus: 'same deferred updater-UI class as checkForUpdates.',
-    onUpdateAvailable: 'push subscription kept with the update:* trio for the same deferred-UI reason.',
-    onUpdateProgress: 'same deferred updater-UI class.',
-    onUpdateDownloaded: 'same deferred updater-UI class.',
-    onPowerSuspend: 'M8 (batch 10): the powerMonitor signal wire ships now; the renderer consumer (force-reconnect + SyncPlay clock re-anchor on wake) is the upstream vendored-shell seam — deferred with reason in the doc row.',
-    onPowerResume: 'same M8 deferred-consumer class as onPowerSuspend; main additionally re-asserts the display-sleep blocker on resume.'
+    getUpdateStatus: 'same deferred updater-UI class as checkForUpdates.'
   };
 
   it('the no-consumer preload set is exactly the disclosed inventory', () => {
@@ -534,10 +529,12 @@ describe('IPC channel pairing', () => {
       expect(mainOn.sort()).toEqual(['minimize-to-tray', 'set-always-on-top', 'tray:set-minimize-to-tray', 'thumbar:update', 'playback:progress', 'power:update', 'deeplink:ready', 'deeplink:teardown', 'shell:renderer-error', 'vault:get', 'vault:set', 'vault:delete', 'vault:is-available'].sort());
     });
 
-    it('main process sends exactly eleven distinct push channels to renderer', () => {
+    it('main process sends exactly seven distinct push channels to renderer', () => {
       // M-WINDOWS-35: media-previous/media-next/media-seek-to left with the shell's
       // second SMTC installer; media-play-pause/stop/rewind/forward remain (thumbar/tray/menu).
-      // M8 (batch 10): power:suspend/power:resume — the powerMonitor signal wire.
+      // S-windows-04 (phlix-windows-068): update:available/progress/downloaded and
+      // power:suspend were retired — main no longer sends into a renderer that never
+      // subscribed (the resume signal survives; the bridge now consumes it).
       expect([...new Set(mainWebContentsSend)].sort()).toEqual([
         'deeplink:open',
         'media-forward',
@@ -545,15 +542,11 @@ describe('IPC channel pairing', () => {
         'media-rewind',
         'media-stop',
         'open-settings',
-        'power:resume',
-        'power:suspend',
-        'update:available',
-        'update:downloaded',
-        'update:progress'
+        'power:resume'
       ].sort());
     });
 
-    it('preload listens to exactly eleven push channels from main', () => {
+    it('preload listens to exactly seven push channels from main', () => {
       expect(preloadOnChannels.sort()).toEqual([
         'deeplink:open',
         'media-forward',
@@ -561,11 +554,7 @@ describe('IPC channel pairing', () => {
         'media-rewind',
         'media-stop',
         'open-settings',
-        'power:resume',
-        'power:suspend',
-        'update:available',
-        'update:downloaded',
-        'update:progress'
+        'power:resume'
       ].sort());
     });
   });

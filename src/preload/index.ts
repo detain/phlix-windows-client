@@ -276,31 +276,14 @@ const electronApiSurface = {
   // W4.9: Auto-updater
   checkForUpdates: () => ipcRenderer.invoke('update:check-for-updates'),
   getUpdateStatus: () => ipcRenderer.invoke('update:get-status'),
-  onUpdateAvailable: (callback: (data: { version: string }) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, data: { version: string }) => callback(data);
-    ipcRenderer.on('update:available', listener);
-    return () => ipcRenderer.removeListener('update:available', listener);
-  },
-  onUpdateProgress: (callback: (data: { percent: number }) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, data: { percent: number }) => callback(data);
-    ipcRenderer.on('update:progress', listener);
-    return () => ipcRenderer.removeListener('update:progress', listener);
-  },
-  onUpdateDownloaded: (callback: (data: { version: string }) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, data: { version: string }) => callback(data);
-    ipcRenderer.on('update:downloaded', listener);
-    return () => ipcRenderer.removeListener('update:downloaded', listener);
-  },
-
-  // M8 (review batch 10): system suspend/resume signals from powerMonitor.
-  // No renderer subscriber yet — the vendored shell's force-reconnect +
-  // clock re-anchor on resume is the upstream half (logged deferred). The
-  // unsubscribe-return law matches the update:* listeners above.
-  onPowerSuspend: (callback: () => void) => {
-    const listener = () => callback();
-    ipcRenderer.on('power:suspend', listener);
-    return () => ipcRenderer.removeListener('power:suspend', listener);
-  },
+  // S-windows-04 (phlix-windows-068): the update:available/progress/downloaded
+  // listener wrappers and the M8 power:suspend wrapper are removed — main no
+  // longer sends those channels, and every consumer-less push was deleted
+  // preload/type/send/doc together. The request pair above stays.
+  //
+  // S-windows-04 (phlix-windows-006): power:resume now has a real consumer —
+  // src/renderer/electronBridge.ts subscribes and re-derives blocker truth on
+  // wake. The unsubscribe-return law is unchanged.
   onPowerResume: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on('power:resume', listener);

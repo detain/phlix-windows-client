@@ -1053,17 +1053,22 @@ function installDownloadedUpdate(): void {
  *    independent of toast delivery (a menu rebuild is not a notification —
  *    the opt-out silence law stays honored; the tray keeps no install row,
  *    so only the application menu is rebuilt).
- * 2. The renderer 'update:downloaded' message is kept verbatim (S-windows-04
- *    builds the in-app surface on top of it).
+ * 2. The renderer 'update:downloaded' push is REMOVED (S-windows-04 audit,
+ *    phlix-windows-068): no renderer surface consumes it and none is planned —
+ *    the updater UX is main-driven end to end (Help-menu install row + native
+ *    toast, both wired above). Item 1 (the extraction) is unchanged; only the
+ *    send-into-void leg retires, together with its preload listener and doc
+ *    row, per the step's audit law (subscriber or removed together).
  */
 export function handleUpdateDownloaded(info: { version: string }): void {
   updateState.status = 'downloaded';
   updateState.version = info.version;
   log.info(`[updater] Update downloaded: ${info.version}`);
 
-  // W4.9: Notify renderer — do NOT auto-restart silently
-  mainWindow?.webContents.send('update:downloaded', { version: info.version });
-
+  // S-windows-04 (phlix-windows-068): the old 'W4.9: Notify renderer' send of
+  // 'update:downloaded' is retired here — its last recorded law ("do NOT
+  // auto-restart silently") is honored structurally: nothing restarts without
+  // the explicit menu/toast click, and the renderer had no consumer.
   // phlix-windows-011: materialise the menu affordance BEFORE the toast is
   // even attempted, so it exists when notifyUser below declines.
   createMenu();
@@ -1102,8 +1107,9 @@ function setupAutoUpdater(): void {
     manualUpdateCheckPending = false;
     log.info(`[updater] Update available: ${info.version}`);
 
-    // Notify renderer so it can show UI if needed
-    mainWindow?.webContents.send('update:available', { version: info.version });
+    // S-windows-04 (phlix-windows-068): renderer 'update:available' push
+    // retired — zero consumers; the reply below (toast or manual-check modal)
+    // is the user-facing surface.
 
     // M-WINDOWS-40: through notifyUser, so the notificationsEnabled opt-out
     // (and payload law) govern this origin too. Unthrottled: trusted, rare.
@@ -1160,7 +1166,9 @@ function setupAutoUpdater(): void {
   autoUpdater.on('download-progress', (progress) => {
     updateState.status = 'downloading';
     updateState.progress = progress.percent;
-    mainWindow?.webContents.send('update:progress', { percent: progress.percent });
+    // S-windows-04 (phlix-windows-068): renderer 'update:progress' push
+    // retired — zero consumers; progress state stays readable via the
+    // update:get-status invoke (and the updater log).
   });
 
   // S-windows-03 (phlix-windows-011): thin registration — the arm body now
@@ -2708,26 +2716,23 @@ app.whenReady().then(() => {
     notifyUser(t('net.tlsTitle'), t('net.tlsBody', { url: summary }), { throttle: true });
   });
 
-  // M8 (review batch 10): `prevent-display-sleep` does NOT prevent system
-  // suspend — lid close/power-button/sleep policy kill the TCP behind the WS
-  // and jump the wall clock (anchor+elapsed SyncPlay math), yet nothing told
-  // the renderer "the world slept and woke". powerMonitor is ready-only, so
-  // this registers inside whenReady. Literal channel strings in BOTH arms:
-  // the R-WINDOWS-03 source-scanner enumerates webContents.send sites, and
-  // variable-channel sends would slip the inventory. The renderer consumers
-  // (force-reconnect + clock re-anchor on resume) are the vendored shell's
-  // half — the upstream seam is logged deferred; this is the signal wire.
-  powerMonitor.on('suspend', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('power:suspend');
-    }
-  });
+  // M8 (review batch 10) / S-windows-04 (phlix-windows-006): powerMonitor is
+  // ready-only, so this registers inside whenReady. The RESUME push stays a
+  // literal channel string: the R-WINDOWS-03 source-scanner enumerates
+  // webContents.send sites, and variable-channel sends would slip the
+  // inventory. Main deliberately does NOT re-assert the display-sleep blocker
+  // here — the thumbar-derived isPlaying flag can be a ghost (playback died
+  // without a stop, e.g. across the suspend itself), and a ghost used to arm
+  // `prevent-display-sleep` forever on phantom media. The blocker truth is
+  // re-derived renderer-side instead: electronBridge.ts subscribes to
+  // power:resume, re-checks player.playing AND hasPlayableMedia(player), and
+  // re-asserts through the validated power:update channel, which carries the
+  // real answer both ways (true → re-arm for genuinely playing media, false →
+  // stop any phantom blocker). The 'suspend' leg retired with S-windows-04:
+  // it pushed into a receiver that was never built (no renderer subscriber,
+  // no upstream seam landed); its only surviving duty — re-arm after wake —
+  // now lives in the resume subscriber above.
   powerMonitor.on('resume', () => {
-    // The display-sleep blocker does not survive suspend either — if media
-    // believed itself playing, re-assert it; ensurePowerBlocker is idempotent.
-    if (isPlaying) {
-      ensurePowerBlocker(true);
-    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('power:resume');
     }

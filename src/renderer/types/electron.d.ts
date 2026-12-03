@@ -104,27 +104,26 @@ declare global {
       /** W7.6: runtime server version enforcement — checks server meets minimum 1.1.0. M-WINDOWS-02: structured verdict so every blocking outcome carries the versions that decided it (mirrors ServerVersionCheck in src/main/versionCheck.ts). */
       checkServerVersion: (apiBase: string) => Promise<ServerVersionCheck>;
       /**
-       * W4.9 / m18 (crossfe 6): the updater quintet now carries declarations —
-       * preload has always exposed these and the deferred-UI orphan class is
-       * pinned in tests/unit/ipcChannels.test.ts (PRELOAD_SHELL_ONLY). When the
-       * updater-UI rider lands, its first consumer types against a declared
-       * surface; until then nothing in the renderer calls them. The shapes
-       * mirror src/main/index.ts handlers: in-flight checks ANSWER with the
-       * current status (M-WINDOWS-12), never a silent no-op.
+       * W4.9 / m18 (crossfe 6): the updater request pair keeps its
+       * declarations — preload has always exposed these and the deferred-UI
+       * orphan class is pinned in tests/unit/ipcChannels.test.ts
+       * (PRELOAD_SHELL_ONLY). When the updater-UI rider lands, its first
+       * consumer types against a declared surface; until then nothing in the
+       * renderer calls them. The shapes mirror src/main/index.ts handlers:
+       * in-flight checks ANSWER with the current status (M-WINDOWS-12), never
+       * a silent no-op. S-windows-04 (phlix-windows-068): the three update:*
+       * push listener declarations were removed alongside main's sends — the
+       * renderer never subscribed to them.
        */
       checkForUpdates: () => Promise<DesktopUpdateState>;
       getUpdateStatus: () => Promise<DesktopUpdateState>;
-      onUpdateAvailable: (callback: (data: { version: string }) => void) => () => void;
-      onUpdateProgress: (callback: (data: { percent: number }) => void) => () => void;
-      onUpdateDownloaded: (callback: (data: { version: string }) => void) => () => void;
-    /**
-     * M8 (review batch 10): system suspend/resume pushes from the main-side
-     * powerMonitor. TYPED BUT NOT YET CONSUMED — the renderer-side use
-     * (force-reconnect + SyncPlay clock re-anchor after wake) is an upstream
-     * vendored-shell seam, logged deferred; the signal wire ships now.
-     * Same deferred-UI class as the update quintet above (PRELOAD_SHELL_ONLY).
-     */
-    onPowerSuspend: (callback: () => void) => () => void;
+     /**
+      * S-windows-04 (phlix-windows-006): power:resume is CONSUMED — the
+      * shell's electronBridge subscribes and re-derives playback truth on
+      * wake before the display-sleep blocker is re-asserted. The M8
+      * power:suspend declaration was removed with its main-side sender
+      * (phlix-windows-068: no renderer consumer ever existed).
+      */
     onPowerResume: (callback: () => void) => () => void;
     };
   }

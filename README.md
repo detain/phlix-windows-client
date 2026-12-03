@@ -623,7 +623,7 @@ first real bad release is the rehearsal for this section.
 S-windows-03 was executed on Linux. Unit pins cover the logic: the install row's
 materialisation in the rebuilt Help menu (with notifications on **and** off), its click
 wiring to `quitAndInstall(false, false)`, the state gating (row absent when nothing is
-staged), the renderer `update:downloaded` announcement, and the opt-out silence law. What
+staged), and the opt-out silence law. What
 could **not** be exercised here is the interactive UX on real Windows: the visible NSIS
 assisted installer wizard the explicit install opens, and native toast rendering and
 click-through. Both need an owner interactive Windows box to verify end-to-end.

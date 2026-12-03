@@ -14,6 +14,7 @@
  * - electron.d.ts declares updatePowerBlocker type
  * - electronBridge calls updatePowerBlocker after play/pause toggle
  * - Four teardown paths: close handler, before-quit handler, render-process-gone
+ * - power:resume re-arm is renderer-truth-driven (phlix-windows-006 / S-windows-04)
  */
 
 import { describe, it, expect } from 'vitest';
@@ -139,5 +140,36 @@ describe('powerSaveBlocker import (W4.6)', () => {
   it('electron import includes powerSaveBlocker', () => {
     // powerSaveBlocker should be imported from electron
     expect(mainSource).toMatch(/powerSaveBlocker/);
+  });
+});
+
+describe('power:resume re-arm is renderer-truth-driven (phlix-windows-006 / S-windows-04)', () => {
+  it('main registers no powerMonitor suspend arm at all', () => {
+    // phlix-windows-068: the suspend push went to a renderer that never
+    // subscribed — sender, preload wrapper, type and doc row were dropped
+    // together. A re-introduced arm must redden this pin (and the channel
+    // inventories in ipcChannels.test.ts).
+    expect(mainSource).not.toMatch(/powerMonitor\.on\s*\(\s*['"]suspend['"]/);
+  });
+
+  it('the resume arm pushes power:resume but re-arms nothing itself', () => {
+    // The old body re-started the blocker off main's possibly-ghost isPlaying
+    // snapshot (`if (isPlaying) ensurePowerBlocker(true)`) — that blind re-arm
+    // is the #006 defect. The arm is now pure signal delivery.
+    const resumeArm = mainSource.match(/powerMonitor\.on\s*\(\s*['"]resume['"]\s*,[\s\S]*?\n\s*\}\s*\)/);
+    expect(resumeArm, 'resume arm still registered').not.toBeNull();
+    expect(resumeArm[0]).toMatch(/webContents\.send\(\s*'power:resume'/);
+    expect(resumeArm[0]).not.toMatch(/ensurePowerBlocker/);
+  });
+
+  it('the bridge derives resume truth from hasPlayableMedia, not the bare playing flag', () => {
+    // Ghost-state law (#004 predicate, S-windows-01): `playing=true` with
+    // `current=null` must re-assert NOT playing on wake. The behavioral legs
+    // live in tests/unit/electronBridge.test.ts; this is the shape pin.
+    expect(bridgeSource).toMatch(/onPowerResume\??\.\(\s*\(\)\s*=>\s*\{[\s\S]{0,200}?player\.playing && hasPlayableMedia\(player\)/);
+  });
+
+  it('the re-assertion rides the existing power:update sender (no new wire)', () => {
+    expect(bridgeSource).toMatch(/updatePowerBlocker\??\.\(\s*player\.playing && hasPlayableMedia\(player\)\s*\)/);
   });
 });

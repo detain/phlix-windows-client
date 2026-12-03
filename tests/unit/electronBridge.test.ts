@@ -49,6 +49,9 @@ interface FakeElectronAPI {
   onMediaRewind: ReturnType<typeof vi.fn>;
   onMediaForward: ReturnType<typeof vi.fn>;
   onOpenSettings: ReturnType<typeof vi.fn>;
+  // S-windows-04 (phlix-windows-006): the power:resume subscription now has a
+  // REAL consumer in the bridge (blocker truth re-derivation on wake).
+  onPowerResume: ReturnType<typeof vi.fn>;
   // M-WINDOWS-35: onMediaSeekTo/onMediaPrevious/onMediaNext + the
   // mediaPlay..mediaSeekForward invoke fields went with those channels
   // (the shell's second SMTC installer was their only traffic).
@@ -81,6 +84,7 @@ function makeFakeApi(): FakeElectronAPI {
     onMediaRewind: register('media-rewind'),
     onMediaForward: register('media-forward'),
     onOpenSettings: register('open-settings'),
+    onPowerResume: register('power:resume'),
     updateThumbar: vi.fn(),
     setPlaybackProgress: vi.fn(),
     updatePowerBlocker: vi.fn()
@@ -1056,5 +1060,99 @@ describe('ghost-media gate (phlix-windows-004)', () => {
     } finally {
       cleanup();
     }
+  });
+});
+
+/**
+ * phlix-windows-006 (S-windows-04): the display-sleep blocker re-arm after a
+ * suspend/wake cycle follows RENDERER truth. Main's resume arm now only pushes
+ * `power:resume`; the bridge subscribes and re-asserts through the SAME
+ * predicate the transport gate uses (#004 `hasPlayableMedia`), so a stale
+ * `playing=true` ghost (current cleared by closePlayer, duration left stale)
+ * can never re-block display sleep on wake, while genuinely playing media
+ * keeps the blocker. The re-assertion rides the existing validated
+ * `power:update` sender — no new wire.
+ *
+ * The ghost case below is the acceptance mutation pin: blind `true` re-arm
+ * on a ghost state must be impossible from this side of the bridge.
+ */
+describe('power:resume blocker re-arm (phlix-windows-006 / S-windows-04)', () => {
+  function makeResumePlayer(overrides: { playing: boolean; current: unknown }) {
+    return {
+      playing: overrides.playing,
+      current: overrides.current,
+      position: 42.7,
+      duration: 100,
+      play: vi.fn(),
+      pause: vi.fn(),
+      closePlayer: vi.fn(),
+      seekBy: vi.fn()
+    } as any;
+  }
+
+  function wire(api: FakeElectronAPI, player: any): () => void {
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = { electronAPI: api };
+    return wireElectronBridge(player, { push: vi.fn() });
+  }
+
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  it('registers the resume subscription once', () => {
+    const api = makeFakeApi();
+    const cleanup = wire(api, makeResumePlayer({ playing: false, current: null }));
+    try {
+      expect(api.onPowerResume).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('ghost playing (current cleared) re-asserts NOT playing on wake — mutation pin', () => {
+    const api = makeFakeApi();
+    const player = makeResumePlayer({ playing: true, current: null });
+    const cleanup = wire(api, player);
+    try {
+      api.fire('power:resume');
+      expect(api.updatePowerBlocker).toHaveBeenCalledTimes(1);
+      expect(api.updatePowerBlocker).toHaveBeenCalledWith(false);
+      expect(api.updatePowerBlocker).not.toHaveBeenCalledWith(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('genuinely playing media re-arms the blocker on wake', () => {
+    const api = makeFakeApi();
+    const player = makeResumePlayer({ playing: true, current: { id: 'm1', name: 'Sintel' } });
+    const cleanup = wire(api, player);
+    try {
+      api.fire('power:resume');
+      expect(api.updatePowerBlocker).toHaveBeenCalledTimes(1);
+      expect(api.updatePowerBlocker).toHaveBeenCalledWith(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a paused player answers false — the re-assertion is truth both ways', () => {
+    const api = makeFakeApi();
+    const player = makeResumePlayer({ playing: false, current: { id: 'm1', name: 'Sintel' } });
+    const cleanup = wire(api, player);
+    try {
+      api.fire('power:resume');
+      expect(api.updatePowerBlocker).toHaveBeenCalledWith(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('bridge teardown unsubscribes the resume listener (unsubscribe-return law)', () => {
+    const api = makeFakeApi();
+    const cleanup = wire(api, makeResumePlayer({ playing: false, current: null }));
+    cleanup();
+    expect(api.cleanups['power:resume']).toBeDefined();
+    expect(api.cleanups['power:resume']).toHaveBeenCalledTimes(1);
   });
 });

@@ -341,29 +341,44 @@ describe('m19: the version probe is confined to the PERSISTED serverUrl', () => 
   });
 });
 
-describe('M8: powerMonitor suspend/resume reach the renderer as pushes', () => {
+// S-windows-04 (phlix-windows-006): the suspend push had ZERO renderer
+// subscribers and the resume arm re-armed the display-sleep blocker from main's
+// mirrored playing flag alone — a GHOST flag (renderer claims playing while
+// nothing is loaded) re-blocked sleep after every suspend cycle. Both arms are
+// retired in src/main/index.ts: the suspend wire is gone entirely, and resume
+// now ONLY notifies the renderer. The re-arm decision moved renderer-side to
+// the power:resume subscriber in src/renderer/electronBridge.ts, which re-
+// derives the truth (player.playing && hasPlayableMedia(player)) and drives the
+// SAME validated power:update channel this harness already exercises — its pins
+// live in tests/unit/electronBridge.test.ts + tests/unit/powerSaveBlocker.test.ts.
+// (Harness note: the electron mock's isStarted() returns false, so EVERY
+// ensurePowerBlocker(true) call starts here — the old before+1 resume delta is
+// exactly what these FLAT expectations now forbid.)
+describe('S-windows-04: powerMonitor resume is push-only (re-arm moved renderer-side)', () => {
   beforeEach(() => { tracks.wcSend.length = 0; tracks.blockerStart.length = 0; });
 
-  it('suspend pushes power:suspend to the live main window', () => {
-    expect(tracks.powerOn.has('suspend'), 'suspend handler registered').toBe(true);
-    tracks.powerOn.get('suspend')!();
-    expect(tracks.wcSend.some(([c]) => c === 'power:suspend')).toBe(true);
+  it('the suspend arm is retired: no powerMonitor suspend handler, no power:suspend wire', () => {
+    expect(tracks.powerOn.has('suspend'), 'suspend handler registered').toBe(false);
+    expect(tracks.wcSend.some(([c]) => c === 'power:suspend')).toBe(false);
   });
 
-  it('resume re-asserts a live display-sleep blocker and pushes power:resume', () => {
+  it('resume with a hot playing flag pushes power:resume and starts NOTHING', () => {
     // isPlaying's SOLE writer is updateThumbarPlayState (thumbar:update);
-    // power:update only drives the blocker itself (measured at this tip).
+    // power:update drives the blocker itself (measured at this tip). Under the
+    // retired arm these two lines earned a SECOND blocker start on the resume
+    // tick — that blind re-arm is precisely the ghost-flag bug removed.
     invoke('thumbar:update', TRUSTED, { playing: true });
     invoke('power:update', TRUSTED, { playing: true });
     const before = tracks.blockerStart.length;
     tracks.powerOn.get('resume')!();
-    expect(tracks.blockerStart.length).toBe(before + 1);
+    expect(tracks.blockerStart.length).toBe(before);
     expect(tracks.wcSend.some(([c]) => c === 'power:resume')).toBe(true);
+    expect(tracks.wcSend.some(([c]) => c === 'power:suspend')).toBe(false);
   });
 
-  it('resume with nothing playing re-asserts NOTHING (only the push)', () => {
-    // isPlaying LEAKS across tests (module state) — clear it explicitly, then
-    // measure from after the clear (thumbar:false itself never starts blockers).
+  it('resume with nothing playing still pushes power:resume (the notify is unconditional)', () => {
+    // isPlaying LEAKS across tests (module state) — clear it explicitly. The
+    // push fires regardless now: the renderer-side subscriber owns the decision.
     invoke('thumbar:update', TRUSTED, { playing: false });
     const before = tracks.blockerStart.length;
     tracks.powerOn.get('resume')!();

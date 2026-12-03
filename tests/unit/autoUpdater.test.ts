@@ -603,15 +603,10 @@ describe('S-windows-03: downloaded update earns a menu install affordance', () =
     expect(stale).toBeUndefined();
   });
 
-  // Preservation pin (green at parent BY DESIGN — it guards the extraction):
-  // the renderer 'update:downloaded' announcement must survive the arm being
-  // moved into handleUpdateDownloaded (S-windows-04 builds its in-app
-  // surface on exactly this message).
-  it('the arm still announces the download to the renderer', () => {
-    handlers['update-downloaded']({ version: '1.0.2', releaseDate: '2026-01-01' });
-    const send = (windows[0].webContents as { send: ReturnType<typeof vi.fn> }).send;
-    expect(send).toHaveBeenCalledWith('update:downloaded', { version: '1.0.2' });
-  });
+  // S-windows-04 (phlix-windows-068): the 'update:downloaded' renderer push was
+  // retired WITH this arm's extraction — no subscriber ever shipped; main-side
+  // affordances (menu row + native toast, pinned above and in the S-windows-28
+  // block below) are the update-ready UX.
 });
 
 // ---------------------------------------------------------------------------
@@ -627,13 +622,14 @@ describe('S-windows-03: downloaded update earns a menu install affordance', () =
 // or dropping the menu row's click each reddens exactly one case here.
 // ---------------------------------------------------------------------------
 describe('S-windows-28: handleUpdateDownloaded earns a real click→install on both surfaces', () => {
-  it('a direct call records the terminal state and announces the staged version', () => {
+  it('a direct call records the terminal state and stages the version', () => {
     handleUpdateDownloaded({ version: '4.5.6' });
     const status = getUpdateStatus();
     expect(status.status).toBe('downloaded');
     expect(status.version).toBe('4.5.6');
-    const send = (windows[0].webContents as { send: ReturnType<typeof vi.fn> }).send;
-    expect(send).toHaveBeenCalledWith('update:downloaded', { version: '4.5.6' });
+    // S-windows-04: the 'update:downloaded' webContents push this case used to
+    // assert is retired (zero subscribers) — the state recording above is the
+    // contract now; the user-facing legs are pinned by the two cases below.
   });
 
   it('the toast click the direct call raises reaches quitAndInstall(false, false)', () => {

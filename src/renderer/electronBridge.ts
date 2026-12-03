@@ -91,16 +91,24 @@ function playerCanControl(player: BridgePlayer): boolean {
 }
 
 /**
- * The three renderer→main send channels for the OS feedback surfaces this
- * shell owns (a subset of `window.electronAPI`). Every method is optional by
- * the bridge's long-standing `?.`-call law: the same wiring runs against
- * plain fakes in unit tests and against a missing bridge in a browser dev
- * context, and must stay inert (never throw) in both.
+ * The renderer→main send channels for the OS feedback surfaces this shell
+ * owns, plus the one push subscription (power:resume, S-windows-04) that
+ * re-asserts them after a suspend/wake cycle (a subset of
+ * `window.electronAPI`). Every method is optional by the bridge's
+ * long-standing `?.`-call law: the same wiring runs against plain fakes in
+ * unit tests and against a missing bridge in a browser dev context, and must
+ * stay inert (never throw) in both.
  */
 interface OsSurfaceSenders {
   updateThumbar?: (state: { playing: boolean }) => void;
   setPlaybackProgress?: (current: number, total: number) => void;
   updatePowerBlocker?: (playing: boolean) => void;
+  /**
+   * phlix-windows-006 (S-windows-04): subscribe to the main-side wake
+   * signal; returns the unsubscribe. The handler re-derives media truth and
+   * re-asserts it through `updatePowerBlocker` below.
+   */
+  onPowerResume?: (callback: () => void) => () => void;
 }
 
 /**
@@ -402,6 +410,20 @@ export function wireElectronBridge(player: BridgePlayer, router: BridgeRouter): 
   // shell's second SMTC installer (now removed) relaying its own invoke
   // calls, and the prev/next pair were documented no-op log sinks for
   // phantom SMTC buttons the vendored store's gating already prevents.
+
+  // phlix-windows-006 (S-windows-04): on wake, the display-sleep blocker
+  // used to be re-armed by main off its possibly-ghost `isPlaying` snapshot.
+  // That blind re-arm is gone; the truth now re-derives HERE, through the
+  // SAME predicate as the transport gate (#004): a stale `playing=true` with
+  // no media loaded (current cleared by closePlayer) re-asserts "not
+  // playing", so a suspended phantom can never block display sleep after a
+  // resume; loaded, playable media keeps the blocker. The re-assertion rides
+  // the existing power:update send — same validated channel, same
+  // main-side handler, no new wire.
+  const powerResumeCleanup = api.onPowerResume?.(() => {
+    api.updatePowerBlocker?.(player.playing && hasPlayableMedia(player));
+  });
+  if (powerResumeCleanup) cleanups.push(powerResumeCleanup);
 
   // M-WINDOWS-14: the in-app transport never enters any handler above — the
   // vendored player drives the store directly. Mirror the store's reactive
