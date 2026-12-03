@@ -21,7 +21,15 @@ import {
 } from './deepLinkValidator';
 import { getMainLocale, setMainLocale, t } from './i18n';
 import { resolveLaunchBackground, sanitizeLaunchBackground } from './launchTheme';
-import { boundsOnScreen, restoreWindow, type RestoreBoundsProbe } from './windowRestore';
+import { restoreWindow, type RestoreBoundsProbe } from './windowRestore';
+import {
+  createBoundsSaver,
+  isBoundsOnScreen,
+  resolveBootBounds,
+  DEFAULT_WIDTH,
+  DEFAULT_HEIGHT,
+  type WindowBounds
+} from './windowBounds';
 import { validateNotificationText, createToastThrottle } from './notificationGuard';
 import { installPermissionGuard, isLoopbackHostname } from './permissionGuard';
 import { trayTooltipFor } from './trayTooltip';
@@ -42,17 +50,13 @@ if (process.env.PHLIX_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration();
 }
 
-// Window bounds persistence schema
-interface WindowBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  isMaximized: boolean;
-}
-
-const DEFAULT_WIDTH = 1280;
-const DEFAULT_HEIGHT = 870;
+// Window bounds persistence schema + defaults + the debounce/on-screen laws
+// now live in the PURE src/main/windowBounds.ts (S-windows-24 /
+// phlix-windows-019), where tests/unit/windowBounds.test.ts executes them
+// under fake timers and stubbed display frames. This file keeps only the
+// Electron wiring. Re-exported below for the existing import surface.
+export { createBoundsSaver, isBoundsOnScreen, resolveBootBounds, DEFAULT_WIDTH, DEFAULT_HEIGHT };
+export type { WindowBounds };
 
 // Re-export validateExternalUrl for backwards compatibility
 export { validateExternalUrl };
@@ -503,16 +507,6 @@ log.initialize();
 log.info('Phlix Windows starting...');
 
 /**
- * Validates that the given bounds overlap with at least one display's work area.
- * w10/L1: the comparison math moved to windowRestore.boundsOnScreen — THE
- * single on-screen source, now shared by this boot path and the restore
- * clamp (`tests/unit/windowBounds.test.ts` pins the math at its new home).
- */
-function isBoundsOnScreen(bounds: WindowBounds): boolean {
-  return boundsOnScreen(bounds, screen.getAllDisplays());
-}
-
-/**
  * w10/L1 (windows__casualgamer 4): the geometry probe every restoreWindow
  * call site hands the pure clamp law — live window bounds + the real display
  * frames. Construction is side-effect-free; a destroyed window never has its
@@ -534,25 +528,15 @@ function restoreProbe(window: Electron.BrowserWindow | null | undefined): Restor
   };
 }
 
-let saveBoundsTimer: NodeJS.Timeout | null = null;
-
-/**
- * Schedules a debounced save of current window bounds to the store (250ms).
- */
-function scheduleSaveBounds(): void {
-  if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
-  saveBoundsTimer = setTimeout(() => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      store.set('windowBounds', {
-        x: mainWindow.getBounds().x,
-        y: mainWindow.getBounds().y,
-        width: mainWindow.getBounds().width,
-        height: mainWindow.getBounds().height,
-        isMaximized: mainWindow.isMaximized()
-      });
-    }
-  }, 250);
-}
+// S-windows-24 (phlix-windows-019): the debounce law lives in the pure
+// windowBounds.createBoundsSaver — fake-timer goldens execute it in
+// tests/unit/windowBounds.test.ts. This is the Electron wiring: the timer
+// callback re-reads the module-scoped window reference, honors the
+// destroyed-window guard, and `before-quit` cancels a pending save.
+const boundsSaver = createBoundsSaver(
+  () => mainWindow,
+  (bounds) => store.set('windowBounds', bounds)
+);
 
 /**
  * MW-120 (review windows__secnet #1): the window-title provenance law, as a
@@ -641,13 +625,15 @@ function applyChromeTitle(label: string | null): void {
 function createWindow(): void {
   log.info('Creating main window');
 
-  // Read saved bounds and validate against current displays
+  // Read saved bounds and validate against current displays (S-windows-24:
+  // the rejection law is the pure windowBounds.resolveBootBounds — executed
+  // with stubbed frames in tests/unit/windowBounds.test.ts; the live path
+  // feeds it the real display set).
   const savedBounds = store.get('windowBounds') as WindowBounds | undefined;
-  let useBounds = savedBounds;
+  const { useBounds, fellBack } = resolveBootBounds(savedBounds, screen.getAllDisplays());
 
-  if (savedBounds && !isBoundsOnScreen(savedBounds)) {
+  if (fellBack) {
     log.warn('Saved window bounds are off-screen, falling back to defaults');
-    useBounds = undefined;
   }
 
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
@@ -792,8 +778,8 @@ function createWindow(): void {
   });
 
   // Debounced resize/move handlers for live bounds persistence
-  mainWindow.on('resize', scheduleSaveBounds);
-  mainWindow.on('move', scheduleSaveBounds);
+  mainWindow.on('resize', () => boundsSaver.scheduleSaveBounds());
+  mainWindow.on('move', () => boundsSaver.scheduleSaveBounds());
 
   // Handle external links
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -2782,9 +2768,9 @@ app.on('before-quit', () => {
   // W4.6: release power blocker on before-quit
   ensurePowerBlocker(false);
   // W-low(e): cancel a pending debounced bounds save so it cannot fire while
-  // the window is tearing down.
-  if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
-  saveBoundsTimer = null;
+  // the window is tearing down (S-windows-24: the cancel law lives in the
+  // pure saver and is fake-timer executed in tests/unit/windowBounds.test.ts).
+  boundsSaver.cancelSaveBounds();
   // W4.9: stop the periodic update check so the process can exit cleanly
   if (_updateCheckTimer) {
     clearInterval(_updateCheckTimer);
