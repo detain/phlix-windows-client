@@ -825,7 +825,7 @@ MIT License - see project repository for details.
 - **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
 - **Packaging** — NSIS installer and APPX package via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
-- **Coverage** — The authoritative coverage gate is vitest's `lines: 54` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` leg of the matrix `test` job in `.github/workflows/build.yml` (the windows leg executes bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
+- **Coverage** — The authoritative coverage gate is vitest's `lines: 85` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` leg of the matrix `test` job in `.github/workflows/build.yml` (the windows leg executes bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
 
 ### Known limitations
 

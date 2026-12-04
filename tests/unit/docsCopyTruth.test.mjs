@@ -295,10 +295,10 @@ describe('resolveConfig law in the CLAUDE.md twin + localhost:8096 fail-loud (ph
 });
 
 describe('test-tooling sentences are true to vitest.config.mts in both agent docs (phlix-windows-029 / -030 / -067)', () => {
-  it('the authority itself holds the shape the docs teach: three globs, lcov reporter, lines: 54', () => {
+  it('the authority itself holds the shape the docs teach: three globs, lcov reporter, lines: 85', () => {
     expect(vitestConfig).toMatch(/include:\s*\[[^\]]*'tests\/\*\*\/\*\.test\.ts'[^\]]*'tests\/\*\*\/\*\.test\.tsx'[^\]]*'tests\/\*\*\/\*\.test\.mjs'[^\]]*\]/s);
     expect(vitestConfig).toMatch(/reporter:\s*\[[^\]]*'lcov'[^\]]*\]/s);
-    expect(vitestConfig).toMatch(/lines:\s*54\b/);
+    expect(vitestConfig).toMatch(/lines:\s*85\b/);
   });
   for (const [name, doc] of [['AGENTS.md', agents], ['CLAUDE.md', claude]]) {
     it(`${name} enumerates all three test globs including *.test.mjs (phlix-windows-030)`, () => {
@@ -310,8 +310,8 @@ describe('test-tooling sentences are true to vitest.config.mts in both agent doc
       expect(doc, `${name}: lcov is listed among the reporters`).toMatch(/`lcov`/);
       expect(doc, `${name}: the lcov.info upload purpose is stated`).toMatch(/lcov\.info/);
     });
-    it(`${name} states the real coverage floor (lines: 54), not the fabricated 58% (phlix-windows-029)`, () => {
-      expect(doc, `${name}: the vitest.config.mts threshold is quoted`).toMatch(/lines: 54/);
+    it(`${name} states the real coverage floor (lines: 85), not the fabricated 58% (phlix-windows-029)`, () => {
+      expect(doc, `${name}: the vitest.config.mts threshold is quoted`).toMatch(/lines: 85/);
       expect(doc, `${name}: 58% floor prose must not return`).not.toMatch(/58\s*%/);
     });
   }

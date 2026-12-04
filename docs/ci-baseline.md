@@ -22,6 +22,18 @@ don't).
 > posture backwards. It is replaced by two bullets stating both semantics with
 > the values measured at the current workflow tip.
 
+> **S-windows-29 note (2026-12-04):** finding phlix-windows-064 closed — the
+> floor is now a RATCHET, not a relic. `thresholds.lines` was raised from the
+> decayed W0.7-era `54` to **`85`**, derived from measured coverage, never
+> from the old number: `npm run build && npx vitest run --coverage
+> --no-file-parallelism` on a clean clone of origin/master `c93b149d`
+> (node 24.22.3) measured **87.27% lines**. The guard
+> `tests/unit/coverageFloorGuard.test.mjs` fails if the config floor drops
+> below the recorded value, if it is raised without rotating that record in
+> the same commit, or if this document's floor quotes drift out of sync.
+> Bumps follow the rotation ritual in that file's header (measured-from-red,
+> config + guard + doc together).
+
 ## W0-W6 Gates Verified
 
 | Gate | Location | Status |
@@ -50,15 +62,15 @@ don't).
 
 **Assessment: LEGITIMATE.** This step uploads coverage to Codacy, a third-party SaaS service. Failure of the Codacy upload step (e.g., due to network issues or temporary Codacy unavailability) should not block CI.
 
-**Correction (M-WINDOWS-54):** the original text named Codecov the "authoritative gate" via `fail_ci_if_error: true` — that is no longer (and per the workflow's own comment, can currently not be) the case: the repo's CODECOV_TOKEN does not authorize uploads here, so the step runs `fail_ci_if_error: false` as best-effort. The authoritative coverage gate is the **vitest threshold** (`thresholds: { lines: 54 }` in `vitest.config.mts`), which fails the job in CI — and locally as well, whenever coverage runs against the same config.
+**Correction (M-WINDOWS-54):** the original text named Codecov the "authoritative gate" via `fail_ci_if_error: true` — that is no longer (and per the workflow's own comment, can currently not be) the case: the repo's CODECOV_TOKEN does not authorize uploads here, so the step runs `fail_ci_if_error: false` as best-effort. The authoritative coverage gate is the **vitest threshold** (`thresholds: { lines: 85 }` in `vitest.config.mts` — ratcheted from `54` by S-windows-29, see the note above), which fails the job in CI — and locally as well, whenever coverage runs against the same config.
 
 ## Coverage Floor
 
-**Coverage enforced at `lines: 54`** (verified still true 2026-10-31). The `vitest.config.mts` coverage `thresholds` block specifies:
+**Coverage enforced at `lines: 85`** (ratcheted 2026-12-04 from measured 87.27% lines; previously `54` since W0.7, which the S-windows-29 note above dissects). The `vitest.config.mts` coverage `thresholds` block specifies:
 
 ```javascript
 thresholds: {
-  lines: 54
+  lines: 85
 }
 ```
 
@@ -69,6 +81,7 @@ thresholds: {
 | **Before W0.7** | `src/main/**` and `src/preload/**` were **excluded** from coverage; no threshold set | Renderer-only (~58%) |
 | **After W0.7** | Removed `src/main/**` and `src/preload/**` from `exclude`; added `thresholds: { lines: 54 }` | ~69% |
 | **After W2.5** (deletions: offline/syncplay UI) | Config unchanged | 69.41% → 69.33% (negligible impact) |
+| **After S-windows-29** (2026-12-04, floor ratchet + drift guard) | `thresholds: { lines: 85 }` — measured-from-red raise from the decayed `54`, guarded by tests/unit/coverageFloorGuard.test.mjs | 87.27% lines measured |
 
 **Config at audit time** (the `coverage` block of `vitest.config.mts`; exclude-list unchanged today):
 ```javascript
@@ -89,7 +102,7 @@ coverage: {
 }
 ```
 
-CI fails if overall line coverage drops below 54%. The vitest threshold is the authoritative gate; Codecov upload is best-effort (`fail_ci_if_error: false` — token cannot authorize uploads here yet); Codacy upload is `continue-on-error: true`.
+CI fails if overall line coverage drops below 85%. The vitest threshold is the authoritative gate; Codecov upload is best-effort (`fail_ci_if_error: false` — token cannot authorize uploads here yet); Codacy upload is `continue-on-error: true`. The floor itself is ratcheted (S-windows-29 / phlix-windows-064): `tests/unit/coverageFloorGuard.test.mjs` fails CI if `thresholds.lines` drops below the recorded value, and the history row above is the record.
 
 ## Recent CI Snapshot (`gh run list`, fetched 2026-10-30T19:16Z)
 
@@ -162,7 +175,7 @@ Each CI gate is structured so that bypassing it in isolation does not allow the 
 
 | Gate | How to break it (mutations) | Why CI still catches it |
 |------|----------------------------|------------------------|
-| **test** (vitest + coverage) | Add `describe.skip`, `it.skip`, or `test.skip` to all test files; or delete tests entirely | `npx vitest run --coverage` still runs — skipped tests count as 0 pass. Coverage threshold `lines: 54` fails if sufficient test code is removed. The `test` job is a `needs:` dependency of `build` (`build.yml:build`'s `needs:` list), so missing/skipped tests block packaging. |
+| **test** (vitest + coverage) | Add `describe.skip`, `it.skip`, or `test.skip` to all test files; or delete tests entirely | `npx vitest run --coverage` still runs — skipped tests count as 0 pass. Coverage threshold `lines: 85` fails if sufficient test code is removed. The `test` job is a `needs:` dependency of `build` (`build.yml:build`'s `needs:` list), so missing/skipped tests block packaging. And lowering the threshold itself reddens `tests/unit/coverageFloorGuard.test.mjs` (S-windows-29 ratchet). |
 | **lint** (ESLint) | Add `/* eslint-disable */` comments to suppress all errors; or delete/rename the ESLint config | ESLint runs as `npm run lint` (`eslint .`) — errors always redden the exit code, and the ruleset itself pins the critical patterns to `error` severity in `eslint.config.mjs` (e.g. renderer `no-console`), which inline disables cannot survive a review of the config. The `lint` job is a `needs:` dependency of `build`, so suppressed lint does not unblock packaging. |
 | **typecheck** (vue-tsc + tsc) | Cast all types to `any`; add `// @ts-ignore` everywhere; or disable `strict` mode | `vue-tsc --noEmit` and `tsc -p tsconfig.main.json --noEmit` return non-zero exit code on type errors regardless of file contents. The `typecheck` job is a `needs:` dependency of `build`, so type suppressions block packaging. |
 | **smoke** (Playwright) | Make smoke tests always pass (empty `test()` block, `test.skip`, or remove all assertions); delete smoke tests | The `smoke` job still executes — an empty/skipped test is not a test success signal, it is a no-op that does not produce a passing result. The `smoke` job is a `needs:` dependency of `build` (`build.yml:build`'s `needs:` list), so removing smoke from the `needs:` list or making it always-pass requires modifying the YAML, which would be caught in code review. |

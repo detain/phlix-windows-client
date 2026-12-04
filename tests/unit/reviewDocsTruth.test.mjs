@@ -106,8 +106,8 @@ describe('coverage pipeline honesty (D3)', () => {
     expect(README).not.toMatch(/uploaded to Codecov and Codacy on each CI run/i);
   });
 
-  it('the vitest lines:54 threshold is named as the authoritative gate', () => {
-    expect(README).toMatch(/lines: 54/);
+  it('the vitest lines:85 threshold is named as the authoritative gate', () => {
+    expect(README).toMatch(/lines: 85/);
     expect(README).toMatch(/best-effort/i);
     expect(README).toMatch(/ci-baseline\.md/);
   });
@@ -129,12 +129,12 @@ describe('dev-loop wording scoped (D5)', () => {
 describe('testing stats truthful (D6)', () => {
   it('the "22 tests across three files" era is retired in DEVELOPER.md', () => {
     expect(DEVELOPER).not.toMatch(/22 tests across three/i);
-    expect(DEVELOPER).toMatch(/lines: 54/);
+    expect(DEVELOPER).toMatch(/lines: 85/);
     expect(DEVELOPER).not.toMatch(/58% floor/);
   });
 
   it('AGENTS.md carries the threshold, not the stale 58%', () => {
-    expect(AGENTS).toMatch(/lines: 54/);
+    expect(AGENTS).toMatch(/lines: 85/);
     expect(AGENTS).not.toMatch(/58%/);
   });
 });

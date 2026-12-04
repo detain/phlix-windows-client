@@ -36,7 +36,14 @@ export default defineConfig({
         '**/*.config.{ts,mts,js,mjs,cjs}'
       ],
       thresholds: {
-        lines: 54
+        // S-windows-29 (phlix-windows-064): floor is a RATCHET, not a relic.
+        // 85 was derived from measured coverage (87.27% lines, 2026-12-04 at
+        // origin tip c93b149d) — never from the old 54. tests/unit/
+        // coverageFloorGuard.test.mjs fails if this number drifts below the
+        // recorded floor or is raised without rotating that record in the
+        // same commit. Bumps are measured-from-red: run --coverage, read the
+        // number, rotate config + guard + docs/ci-baseline.md together.
+        lines: 85
       }
     }
   },
