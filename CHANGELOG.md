@@ -9,6 +9,148 @@ historical entries are preserved verbatim.
 
 ## [Unreleased]
 
+- fix(windows): update-downloaded install affordance independent of toast delivery — extracted handleUpdateDownloaded, Help-menu 'Restart to install Phlix <version>' row materialises on a staged update regardless of the notificationsEnabled pref, renderer announcement preserved, README/config update-flow truth pass (assisted NSIS wizard non-silent, quit-time install by default) [phlix-windows-011 / S-windows-03]
+
+- fix(windows): token-vault base-scoped reseat, memoized sealed reads, checked sealed writes — a sealed `ui.server_base` marker stamps which base the custody belongs to: an unstamped vault is adopted WITHOUT wiping (upgrade boot keeps the session), a differing connecting base flushes all three token rows before reseat — gated at boot (`reseatToBase(apiBase)` after the plaintext fold) and on every `onConnectionChange` as its first statement, so the flush precedes persistence of the new base; no stale-server sealed tokens survive a server switch. `getAccessToken`-family reads now serve from a per-instance renderer memo (one `sendSync` per key per invalidation instead of per API call), write-through on set, tombstone-on-refused-clear so a refused deletion never resurrects; the plaintext-fold read-back confirmation switched to the new seal-proof `sealedCustodyRead`, so a memo can never certify a seal. `vaultSet`/`vaultDelete` results are checked: a refused op (false or throw — oversized / type-invalid / sender-fail) keeps the value in renderer memory for the session, records the key in the observable `inMemoryFallbackKeys()` marker, and logs a key-name-only warning under the redaction law (no token material, never silent success). `docs/ipc-channels.md` fully re-pinned from measured red: 17 main-handler coordinate rows drifted pre-existing under the sibling-lane era + renderer cites rotated by this change; suite conservation +11 tests (safeStorageTokenStore 7 -> 18 its), full battery 86 files / 1305 tests green. [phlix-windows-007, phlix-windows-009, phlix-windows-047 / S-windows-05]
+
+- feat(ipc): forward uncaught renderer faults to electron-log via validated `shell:renderer-error` channel (S-windows-08 / phlix-windows-010)
+  - New send channel `shell:renderer-error`: the renderer registers module-scope `window` `error` + `unhandledrejection` listeners (WIN-38 law — once per load, not per boot) that funnel every fault through one `forwardRendererFault` closure onto the new preload wrapper `reportRendererError`; optional chaining keeps plain-browser dev fail-soft (no bridge → no crash).
+  - Main-side handler validates before trusting: m4 sender-identity law (frames not from the live main window refused with one warn), m5 strict report-shape guard (kind enum `error|rejection`, non-empty string message, string source, finite non-negative lineno/colno — hostile shapes refused fail-closed), message/source length caps (4000/1024 with `…[truncated]` marker), and a per-fingerprint 60s dedup window backed by a 100-entry evict-oldest map so retry loops can't flood the log and distinct-fault streams can't grow main's memory unboundedly.
+  - Validated faults persist as one `[renderer-error] <kind> <source>:<line>:<col> <message>` `log.error` line through electron-log's file transport (`%APPDATA%\Phlix\logs`) — production renderer crashes now leave an on-disk trace.
+  - Docs: `docs/ipc-channels.md` gains the `shell:renderer-error` row; live line coordinates re-derived for every row (renderer install +50 shift; handler insert +65 shift); prose counts rotated 39→40 channels, 8→9 send.
+  - Tests: `tests/unit/rendererErrorForwarding.test.ts` boots the real main entry (node-env harness per mainSecretCustody) and pins registration, one-line landing, content-keyed dedup, kind-participating fingerprints, forged-sender refusal, ten hostile-shape refusals, cap truncation, and the evict-oldest map-cap; `tests/unit/ipcChannels.test.ts` censuses rotated to nine send / thirteen on-channels.
+
+- Fixed the app:// file-not-found refusal to log the basename prefix and path
+  length instead of the full absolute path (phlix-windows-012), matching the
+  existing redaction law on the sibling refusals.
+- showAbout now uses the sibling null-guard dialog pattern instead of a
+  non-null window assertion, so the About row works when no window is live
+  (phlix-windows-039).
+- The 5-second boot update-check timer is now stored and cancelled on
+  before-quit, so quitting within the first five seconds can no longer fire
+  checkForUpdates into a dying app (phlix-windows-041).
+- downloadUrlTrusted no longer admits http://localhost:5173 once packaged;
+  the dev-origin trust arm is gated on !app.isPackaged (phlix-windows-042).
+- Corrected the thumbar play-state docstring (Electron has no in-place
+  update) and added a change-gate so the renderer's duplicate play/pause
+  reports rebuild the native trio exactly once per real transition
+  (phlix-windows-048).
+- Pinned autoplayPolicy 'no-user-gesture-required' explicitly in
+  webPreferences (phlix-windows-050).
+- Packaged Windows boots now claim the process AppUserModelID
+  ('app.phlix.windows', equality-pinned to what electron-builder stamps on
+  the shortcut; the finding's 'com.phlix.desktop' premise was false-to-disk),
+  so updater/notification toasts group with the app identity. Real-box toast
+  attribution: Could not verify (Windows OS-only) (phlix-windows-054).
+
+- Auto-PiP rejection split (phlix-windows-051): a transient `NotAllowedError` from `requestPictureInPicture()` no longer wipes the user-persisted auto-PiP opt-in — it logs and retries on the next play; only the `NotSupportedError` class (permanent) clears the saved preference.
+
+- fix(windows): localize the app:// error documents and the English 'unknown' version sentinel — error copy and the sentinel now route through the main-process catalog (new seven-key appError group + boot.unknownVersion across all seven locales), the error document's <html lang> follows the resolved locale (pattern-gated tag), and the windows-own renderer seam gained named-param interpolation so the incompatible-server boot panel composes its version rows (label word order, spacing, sentinel) per locale [phlix-windows-024 / phlix-windows-025 / S-windows-22]
+
+- i18n consistency family (phlix-windows-071): SleepTimer preset labels became
+  catalog-owned `{value}`-interpolating keys (`overlay.presetMinutes/
+  presetHour/presetHours`), so ja renders `2時間` without an ASCII space and the
+  hours fraction rides `Intl.NumberFormat` on the active tag — de now reads
+  `1,5 Std`, en `1.5 hrs`; the consent dialog trio unified on the locale
+  open-verb in all seven main catalogs (the accept button no longer says
+  "Follow" under an "Open this link?" question); fr catalogs moved to the
+  French colon rule (`version : {version}`); every en-dash clause separator in
+  both catalog trees normalized to the single em-dash style (fr/de boot
+  actions, de invite body, de too-old detail); ja `net.hubTitle`/`hubBody`
+  restored the spaces around Latin brands (`このアドレスは Phlix Hub です`) and
+  fr `net.hubTitle` stopped inverting the brand (`un Phlix Hub`, not
+  `hub Phlix`); ja/es unified the boot retry button with its sibling
+  (`再試行する`/`Volver a intentarlo`). docs/i18n.md counts re-derived from the
+  disk census (windows-own 42→44, main 55→67 with the appError group and the
+  current per-group shapes). New guard `tests/unit/i18nConsistency.test.mjs`
+  makes all five shapes lintable (composition, verb, fr colon, dash, brand +
+  docs census) so per-string drift reddens in CI instead of in screenshots.
+
+- windowBounds persistence laws (phlix-windows-019, S-windows-24; landed via
+  fd2e8cf): the debounced save + boot off-screen fallback moved from
+  src/main/index.ts into the pure, electron-free src/main/windowBounds.ts
+  (createBoundsSaver / isBoundsOnScreen / resolveBootBounds; reachability
+  delegates to the single windowRestore.boundsOnScreen source — no copied
+  TITLEBAR math), and tests/unit/windowBounds.test.ts now EXECUTES them —
+  fake timers prove N rapid resize/move events collapse to one at-fire-time
+  store write, cancel/destroyed/null windows write nothing, and stubbed
+  display frames run the WIN-53 title-bar law (100px reach, band depth,
+  per-display judgment, maximized outset, first-boot-not-a-fallback).
+  index.ts keeps the Electron wiring and re-exports the pure surface.
+
+- test(electron-mock): shared `tests/support/electronMock.ts` factory (createElectronMock) built against electron.d.ts replaces the drifted per-file mocks in autoUpdater/trayIcon whose `dialog.showMessageBox` was sync where real Electron returns `Promise<MessageBoxReturnValue>`; new `tests/unit/electronMockFidelity.test.ts` guard pins mock-vs-d.ts shape (both showMessageBox overloads async, sync dialog set, Notification class + all six d.ts statics, production import coverage, no invented members) and the belt-currency pin documents the kept `Promise.resolve(shown)` fallback in index.ts as future cleanup [phlix-windows-020, S-windows-25]. Also re-blessed two stale committed pins found red at base tip: permissionGuard I-w1 law pin (dev-only guard arm from 38bfc8f) and docs/ipc-channels.md Main Handler coordinates (+24-line drift from a443383, rotated live-computed).
+
+- test-only: race tests in `tests/unit/main.test.ts` + `tests/unit/deepLinkDrain.test.ts` are now ordered by causality, not wall clock — the MW-110 stale TOO_OLD verdict gate is proven with deferred promises the test releases itself, the cold-start deeplink deadline-absence proof is a fake-clock census in `beforeAll` (no delivery may exist across a wholly fake clock), and a static tripwire pins both files free of positive-delay timers; guard-strip mutation reddens the stale test exactly (phlix-windows-021)
+
+- test(vitest): default test environment is now 'node' (was 'jsdom'); the 13 DOM-dependent suites opt in explicitly via `// @vitest-environment jsdom` pragmas, ending the ~54-65% jsdom-boot tax (was 90 jsdom environments created per run, 16.5s; measured suite wall 36.5s -> 27.3s at identical counts 1414 pass/1 skip) [phlix-windows-062]
+
+- Coverage floor ratchet (phlix-windows-064): `thresholds.lines` raised 54 -> 85, derived from measured 87.27% lines (clean clone of origin/master c93b149d, node 24.22.3, `npm run build && npx vitest run --coverage --no-file-parallelism`, RC=0). New `tests/unit/coverageFloorGuard.test.mjs` fails if the config floor drops, is raised without rotating the guard record + `docs/ci-baseline.md` in the same commit, or if the doc quotes a floor above the record (mutation-proven: config drop 1 red; guard loosened alone 4 red; doc above record 2 red). Floor copies rotated in AGENTS/CLAUDE/README/DEVELOPER and the docsCopyTruth/reviewDocsTruth pins. Full suite: 91 files / 1420 pass / 1 skip. Cure 2026-12-06 (r1 INFO-2, orchestrator): the '91 files / 1420 pass / 1 skip' figure above is the CARRIER-TIP run; the PARENT (c93b149d) re-measures 90 files / 1414 pass / 1 skip — the commit body's parent-attribution wording was mislabeled provenance of real numbers (erratum-forward; bodies immutable per verbatim-history).
+Cure 2026-12-04 (r1 sole-Minor, fix1 308985ac): CONTRIBUTING.md:44 present-tense floor copy rotated 54 -> 85, and the drift guard gained a 7th test scanning every CONTRIBUTING.md `lines: NN` quote with strict equality to RECORDED_FLOOR (ci-baseline.md keeps its <= rule for legitimate historical table rows) — closing the rotation-net escape the r1 review caught; mutation-proven both ways (stale quote reddens exactly the new test 1f|6p; arm-removed guard lets it escape green), touched suites 88/88 green.
+
+## CI: single gate source — test.yml deduped into build.yml (S-windows-31, finding phlix-windows-015)
+
+`.github/workflows/test.yml` is retired. `build.yml` is now the sole CI gate
+source: the matrix `test` job (ubuntu-26.04 × windows-2025, Node 24.x;
+coverage + Codecov/Codacy uploads on the ubuntu leg) replaces the old
+ubuntu-only test job, carrying every step the Test workflow ran (lint and
+typecheck jobs were already mirrored here; smoke already matched). The
+`build` job's `needs:` gate chain is unchanged — GitHub Actions cannot
+express cross-workflow `needs:`, which is why dedup means merge, not
+split-responsibilities.
+
+Trigger changes: `pull_request` keeps `branches: [master]` but the
+`paths:` filter is retired with the dedup — every PR is gated now (the
+Test workflow used to gate every PR; docs-only PRs previously got zero
+checks). Packaging legs consequently also run on PRs; that cost is
+accepted as the price of the single-source gate. Push triggers (master +
+`v*.*.*` tags) and the rolling `latest` pre-release law are untouched.
+
+Allow-list single-sourcing: the two hand-copied GHSA id narratives in
+workflow comments are gone — `scripts/audit-gate.mjs`'s
+`ALLOWED_ADVISORIES` constant (entries unchanged, owner-gated exact-set
+GHSA-3g3m-2fjr-6pw4 + GHSA-g3hv-75wg-m249) is the only allow-list source
+in the repo, and the standalone `audit` job is the only gate execution
+(the old test.yml copy ran it a second time as the test job's last step).
+
+Truth-fix folded in: a stale comment claimed master was a protected
+branch making the Codecov upload mandatory — live `gh api` measured 404
+(not protected); the comment now states the real best-effort posture.
+
+Guard + docs rotation: buildWorkflowTruth, runnerPinning,
+electronToolingCache (3 cache steps: test + smoke + build),
+typecheckProjectRefs, audit-gate header, actionPinLaw (workflow-file
+floor 3→2 measured; uses-line floor 30 kept — 27 + codeql 3),
+i18nLocales cite; README badges/CI/coverage sections, AGENTS.md +
+CLAUDE.md CI bullets, DEVELOPER.md, CALIBER_LEARNINGS.md Node-pin
+convention, docs/ci-baseline.md (table rows, sections, audit narrative,
+snapshot-row dated note), docs/i18n.md, docs/decisions/006, codeql.yml
+cite, vitest.config.mts comment.
+
+- `build.win` nsis target is now x64-only: the inert `arm64` entry added by d5bc747 is deleted (it never shaped any artifact). A new truth block in `tests/unit/buildWorkflowTruth.test.mjs` pins the law -> the shipped config promises no second architecture; the packaging legs stay explicit CLI-target runs (`--win nsis`, `--win appx`) on the x64 windows-2025 host; any future multi-arch target must carry an `${arch}` slot in its artifactName (clobber guard); the release-latest `-ne 2` files / `-ne 3` assets count math derives from the config (x64-only: NSIS + APPX installers, unchanged); README and the config must tell the same architecture story.
+- Forward correction of the d5bc747 commit narrative: electron-builder does not consult config `arch` when packaging via explicit CLI targets (each leg builds the host architecture only), and NSIS has no combined x64+arm64 installer -> the "one combined installer under the existing artifactName" premise was false on both counts. Nothing arm64 ever shipped; artifact set, checksums, and release assets are unchanged.
+
+- `build.protocols` declares `phlix://` (`{name: "Phlix", schemes: ["phlix"]}`), so APPX/Store and sideloaded packages now ship the `<uap:Protocol Name="phlix">` manifest entry electron-builder's AppxTarget emits only from this config — deep links can activate the packaged app on the APPX path, where the runtime HKCU registration could never work (phlix-windows-001). Under package identity `setAsDefaultProtocolClient()` now skips the HKCU write (virtualised into the package container; it registers nothing) via `hasMsixPackageIdentity()` — the WindowsApps install directory as observable proxy; NSIS keeps the m16 packaged-only runtime arm, and activation arrives through the unchanged cold-start/second-instance argv contract (`extractDeepLinkUrl` scans every entry case-folded). `tests/unit/protocolHandler.test.ts` pins the emission contract and the schema-cleanliness of every key used against the installed app-builder-lib `scheme.json`; `docs/deep-links.md` gains the NSIS-vs-APPX arrival-path split.
+- `build.appx` manifest currency (phlix-windows-053): `minVersion` 10.0.19041.0 + `maxVersionTested` 10.0.26100.0 replace the 2016-era 10.0.14316.0 default (schema-correct pair — `AppXOptions` has no `minVersionTested` key and `additionalProperties:false` makes that spelling a hard packaging failure), and `languages` now lists all seven shipped locales (`en-US` default first + de/es/fr/it/ja/pt-BR) instead of en-US-only resources.
+
+- **Packaging (Store APPX)**: the appx build now ships a real Phlix tileset
+  (`build/appx/`, 23 scaled tiles generated by `scripts/generate-icons.mjs`).
+  Previously electron-builder silently substituted Microsoft's SampleAppx
+  placeholder tiles for StoreLogo / Square150x150Logo / Square44x44Logo /
+  Wide310x150Logo, and no SplashScreen shipped at all.
+- **Build gate**: `scripts/check-assets.mjs` (prebuild + CI) now fails loud —
+  naming every missing file — when any appx tile is absent, and re-runs
+  app-builder-lib's fallback-inclusion census so the SampleAppx substitution
+  can never return silently.
+- **Config**: `build.directories.buildResources` pinned explicitly in
+  package.json (the electron-builder option that actually resolves the appx
+  user-asset dir; there is no `build.appx.userAssets` option).
+- Tests: `tests/unit/buildAssetGate.test.mjs` executes the gate (pass on
+  committed + regenerated trees, per-tile deletion convictions, pixel table,
+  byte lockstep, manifest-slot coverage). Tile art remains the brand-orange
+  placeholder pending the owner/art pass.
+
+- Docs prose-polish tail batch (phlix-windows-072): Swept the bucket's fifteen prose defects across the law docs. README: node badge made static and aligned to the engines floor (>=24.0.0; it previously linked the workflow YAML), first-launch section gained the hub-mode notice (what you type there is always a direct server; hub mode requires a hub config no in-app surface writes today), a Player Overlays feature bullet describes the sleep timer (presets 15/30/45/60/90/120 min, fade+pause on expiry, survives reloads) and Picture-in-Picture toggle per the shipped components, the test-tree census now reads 90 files (2026-12-04 re-measure at tip f9e19a1; the first carrier's 89 was stale vs windows-25's added file), and the deployment note points at the single reconciled install posture. AGENTS.md + CLAUDE.md: eslint 9 → 10 (package.json pins ^10.15.0) and the 76-file census → 90. CONTRIBUTING.md: ledger-id law now states measured truth (not every numbered id carries a CHANGELOG hit — do not invent one) and step 2's install posture links the README reconciliation instead of duplicating it; DEVELOPER.md test-structure count → 90 with the denominator corrected to tests/unit (91 across tests/ incl. the Playwright smoke spec; stale 1159-test parenthetical dropped; vitest verbose remains the source of truth). docs/: signing.md intro says Phlix for Windows; performance-notes.md dropped the W5.6 heading id and the '~1000 × 1' math artifact; ci-baseline.md fixed 'fails the job locally in CI' and moved lane ids out of three headings; i18n.md 'Adding a 7th locale' → 'Adding another locale' (seven ship today); deep-links.md replaced the 'segment-exactly' coinage and de-headinged the NSIS-vs-APPX split ids; ipc-channels.md reworded the dangling 'third question' at :11 to name the four legs above, and repaired the vault:get garble; ui-surface.md repaired page/pronoun agreement. docs/decisions/005: dated note appended — the frozen 'v1.0.0 at 2026-11-13' parenthetical is a point-in-time observation; read package.json. docsCopyTruth.test.mjs gained a banned-form guard (no lane/finding ids in doc headings; 14 law docs covered; CHANGELOG excluded per verbatim history). Dispositioned: the 4 '->' glyphs in CHANGELOG [Unreleased] are committed history — verbatim law forbids rewrite; future entries use '→'. Fix1 (2026-12-04): the src/renderer/i18n docblock cites renamed to the new 'Adding another locale' heading; the :11 reword and the 90-file census landed in the same forward-fix after the r1 review caught the carrier's false-to-disk disposition. Fix2 (2026-12-04): fix1 overreached into the VENDORED ui-locale-bundles/index.ts — PIN-covered upstream bytes — leaving the disk hash at c18d3bfa against the registry's 37c3f760 and standing the i18nLocales vendored-hash duty red on origin tip (4bd8d03 reverts it). The PIN is strict JSON with no comment slot, and its source_sha256↔vendored_sha256 pairing plus the CI source leg admit no local drift; vendored bytes move only through scripts/sync-ui-locale-bundles.mjs. The windows-own cite stays repaired; rider: the vendored docblock keeps upstream's stale 'Adding a 7th locale' phrase — it cures at the next genuine re-vendor, when the PIN rotates fully.
+
 ### Chore — @phlix/ui re-pin v1.0.2 -> v1.0.3 — 2026-11-20
 
 - `@phlix/ui` pin `github:detain/phlix-ui#v1.0.3` (annotated tag object `2149a26f`, peel `1381cab3`; its manifest reads an honest `1.0.3`); `@phlix/contracts` HELD at `#v0.5.8` (ui v1.0.3 requests it outright — equality era carries, waiver map stays present-but-empty), syncplay `#v0.1.7` unchanged. ui's runtime dependency RANGES moved (`apexcharts ^5.16.0`, `hls.js ^1.7.4`, `vue3-apexcharts ^1.11.3`) — the hoisted resolutions already sat at those versions, so the lock delta is exactly 6+/6− with zero node churn and zero nested copies. Locale vendor HELD (tenth hold): `ef4d07af..1381cab3` touches no `src/i18n` file and all seven vendored source hashes are byte-ident across the refs, so the PIN table's hash entries stay and only `SOURCE_REF`/ref advance. The window carries the player shortcut-gate behind the similar-by-marker modal (ui `aba92bc3`) + dist rebuild (`fb8f54da`) + ui-side toolchain/lib upgrades (`29fb2f0c`/`e10df977`, devDeps-only, consumer-invisible). dist identity: 897 files, name-list identical (no hashed-chunk rotation — PlayerPage/shortcuts/usePlayerStore carriers byte-ident); the four entry bundles + style.css + 17 `.d.ts` + maps moved; `phlix-ui.js` md5 `6696bad9`, `player.js` md5 `246e946f`; installed node verified byte-ident to the tag's git tree (`diff -r` rc=0). vitest 86 files/1168 tests exact vs the a2a559f-era baseline; the two `electronBridge` bundle-reality literals survive the bump measured-green. Audit posture UNCHANGED: `audit-gate.mjs` findings remain exactly the two allowlisted dev-chain advisories (`GHSA-3g3m-2fjr-6pw4`, `GHSA-g3hv-75wg-m249`), zero new from the bump. Clears the hub UI Pin Skew (S181) report for this consumer at v1.0.3.
