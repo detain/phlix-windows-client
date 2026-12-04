@@ -1,6 +1,6 @@
 # Signing Guide
 
-This document describes how to sign the Phlix Windows client for release builds.
+This document describes how to sign Phlix for Windows release builds.
 
 > **CURRENT STATUS (measured 2026-10-29): signing is NOT active — releases
 > ship UNSIGNED.** No certificate secret is provisioned for this repo, no CI

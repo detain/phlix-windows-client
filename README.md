@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml/badge.svg)](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml)
 [![codecov](https://codecov.io/gh/detain/phlix-windows-client/branch/master/graph/badge.svg)](https://codecov.io/gh/detain/phlix-windows-client)
-[![Node](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](.github/workflows/build.yml)
+![Node](https://img.shields.io/badge/node-%3E%3D24.0.0-339933?logo=node.js&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6?logo=windows&logoColor=white)
 
 A native Windows desktop application for the Phlix Media Server, built with Electron, Vue 3, and TypeScript. The user interface is provided by the shared **`@phlix/ui`** Vue app; this repo is a thin Electron shell + consumer.
@@ -38,6 +38,7 @@ Informal usage: in user-facing copy, "your Phlix server" (lowercase `server`) is
 - **Authentication** - Secure login with session persistence (handled by `@phlix/ui`)
 - **Shared UI** - Modern Vue 3 interface from `@phlix/ui` with the Nocturne theme (deliberate default — the client does not follow the OS dark/light preference; one consistent look across every launch is the estate-wide brand posture. Change it any time in Settings, which persists to your server profile)
 - **Settings Management** - Configurable preferences including minimize-to-tray behavior and a desktop-notifications toggle (View menu or tray menu)
+- **Player Overlays** - The player's gear surface carries a **sleep timer** (presets 15/30/45/60/90/120 minutes; on expiry the audio fades out and playback pauses, and the countdown survives page reloads) and a **Picture-in-Picture** toggle (the playing video moves into a floating PiP window so it stays visible while you work elsewhere; the choice persists across sessions)
 
 ## Minimum server version
 
@@ -129,6 +130,11 @@ Once a signing certificate is provisioned this dialog will no longer appear
 On first launch the app shows a **Connect** screen asking for your Phlix server URL —
 there is no default server baked in, so type (or paste) the address of the Phlix Media
 Server you use, then sign in with an account on that server.
+
+What you type here always addresses a **direct** server. The app runs in hub mode only
+when a hub config (a `hubUrl` plus a non-`direct` connection mode) already exists in the
+on-disk config store — today no in-app surface writes one, so first launch is server mode
+by construction (see *Hub Mode (not yet enterable)* below).
 
 The server must be **Phlix Media Server 1.1.0 or later** (see *Minimum Server Version*
 above). The app checks the server's version at every launch, and the gate is precise
@@ -477,7 +483,7 @@ phlix-windows-client/
 │       ├── vite-env.d.ts
 │       └── types/electron.d.ts
 ├── tests/
-│   └── unit/           # 86 test files as of 2026-11-13 (re-measure; see DEVELOPER.md "Test structure") — founding trio: resolveConfig · electronBridge · main
+│   └── unit/           # 89 test files as of 2026-12-04 (re-measure; see DEVELOPER.md "Test structure") — founding trio: resolveConfig · electronBridge · main
 ├── build/              # Build resources (icons)
 ├── release/            # Packaged application output (gitignored)
 ├── package.json
@@ -521,7 +527,7 @@ The project uses GitHub Actions for continuous integration:
 - **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
 - **codeql.yml** - GitHub Code Scanning (`security-extended` queries) on pushes to `master` and PRs targeting `master` that touch `src/**` or `.github/workflows/codeql.yml` itself; findings land in the repo's Security tab and it gates nothing by itself
 
-> **Note:** For local development use `npm install`. For automated CI pipelines (including the GitHub Actions workflows above), use `npm ci` — it performs a clean, reproducible install from the lockfile, which is faster and safer than `npm install` in CI environments.
+> **Note:** For local development use `npm install`; for automated CI pipelines (including the GitHub Actions workflows above) use `npm ci` — a clean, reproducible install from the lockfile. This is the same posture reconciled under *Install dependencies* above — one reconciliation, both reading paths.
 
 ### Release process
 

@@ -191,8 +191,8 @@ The reference web-ui supplies a `menu`, which suppresses all default navigation,
 `WatchHistoryPage`, `ExplorePage`, `RecommendationsPage` (registered by `createPhlixApp`) and
 `SyncPlayPage` carry UNREACHABLE in the web-ui column. **windows-client differs**: its shipped
 `buildMenu` links `history`, `explore` and `recommendations` in BOTH modes (hub list and server
-list), so those three rows were rotated out of this section. The page still unlinked in
-windows-client is below. No navigation link exists for any of them **in hub mode**:
+list), so those three rows were rotated out of this section. The unlinked-page rows
+are below — in windows-client exactly one page still remains among them. No navigation link exists for any of them **in hub mode**:
 
 | Page | Path | web-ui | Note |
 |------|------|--------|------|

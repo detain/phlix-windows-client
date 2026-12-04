@@ -13,7 +13,10 @@ estate. Small, focused PRs that keep the repo's gates green land fastest.
    project owner, not PRs). On npm 12+: this repo's `@phlix/ui` / `@phlix/contracts`
    deps resolve from GitHub tags and newer npm majors gate non-registry deps behind
    an allowlist — an `EALLOWGIT`/`EALLOWREMOTE` refusal means set `allow-git=all` in
-   your npm userconfig first (Node 24's bundled npm 11 needs nothing extra).
+   your npm userconfig first (Node 24's bundled npm 11 needs nothing extra). The reconciled
+   install posture — `npm install` for local development, `npm ci` for automation — is
+   the README *Install dependencies* posture note; this step is its contributor-facing
+   twin, not a second source.
 3. Run the gates your change touches — CI enforces all of them:
    ```bash
    npm run typecheck    # vue-tsc (renderer) + tsc (main/preload)
@@ -72,8 +75,9 @@ CI runs on fork PRs, with these honest caveats:
 
 Docs, code comments and test headers cite fix-campaign ledger ids such as
 `M-WINDOWS-NN` (a numbered review finding) and review-lane tags such as
-`windows__secnet`. They are provenance pointers, not requirements: the full
-history of every id lives in `CHANGELOG.md`'s entries. Cite an id at most once
-per section and never inside a heading.
+`windows__secnet`. They are provenance pointers, not requirements: the CHANGELOG records what
+shipped at fold time, and not every numbered id carries a CHANGELOG hit — do not
+expect one, and do not invent one. Cite an id at most once per section and never
+inside a heading.
 
 Questions? Open an issue first for anything bigger than a typo or an obvious bug.

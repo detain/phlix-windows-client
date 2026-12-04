@@ -40,7 +40,7 @@ phlix://<host>/<value>
 > parser ↔ route-record pin (built over the hub route set) lives in
 > `tests/unit/deepLinkRouteContract.test.ts`.
 
-> **Note:** The `'internal'` host is also accepted by the parser (for notification click-action routing) but is omitted from this table as it is an implementation detail, not a user-facing link type. It is not a bypass: an internal path is emitted only when it is exactly `/app` or `/app/`-rooted segment-exactly (`/appevil` is refused), and it runs through the same traversal, null-byte and length gates (≤1024 chars) as every other host — so every path the parser accepts resolves to at least the `/app/:pathMatch(.*)*` 404 view in every app mode, and the renderer is never handed a dead off-base path [M-WINDOWS-15].
+> **Note:** The `'internal'` host is also accepted by the parser (for notification click-action routing) but is omitted from this table as it is an implementation detail, not a user-facing link type. It is not a bypass: an internal path is emitted only when it is exactly `/app` or rooted at a `/app/` path-segment boundary (`/appevil` is refused), and it runs through the same traversal, null-byte and length gates (≤1024 chars) as every other host — so every path the parser accepts resolves to at least the `/app/:pathMatch(.*)*` 404 view in every app mode, and the renderer is never handed a dead off-base path [M-WINDOWS-15].
 
 > **No producer today (finding phlix-windows-070):** Nothing in the estate mints
 > `phlix://` URLs today — a `grep` for `phlix://` over `phlix-server/src`,
@@ -92,7 +92,9 @@ When the app is launched via a `phlix://` URL (e.g., from a browser link or anot
 ### Windows Warm Start
 When a second instance is launched with a `phlix://` URL while the app is already running, the `second-instance` event fires with the URL in its argv. The app focuses the existing window and routes the deep link.
 
-### NSIS vs APPX (package-identity split — S-windows-35 / phlix-windows-001)
+### NSIS vs APPX (package-identity split)
+
+Provenance: S-windows-35 / phlix-windows-001.
 The two Windows install shapes register `phlix://` by different mechanisms, and only one of them can use the runtime one:
 
 - **NSIS (the `phlix-windows` installer)** — a plain per-user install with no package identity. On packaged startup `setAsDefaultProtocolClient()` performs the runtime HKCU class registration (`app.setAsDefaultProtocolClient('phlix', …)`, the m16 packaged-only gate). Links then arrive exactly as described above: URI in `process.argv` on cold start, URI in the `second-instance` argv on warm start.

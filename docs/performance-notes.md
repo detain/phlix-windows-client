@@ -8,7 +8,7 @@
 > the durable named source of truth is `dist/components/virtual-grid.d.ts`,
 > whose declarations outlive chunk renames.
 
-## List Virtualization (W5.6)
+## List Virtualization
 
 **Local lists:** None remain after Phase W2 deletion of local forks.
 
@@ -37,5 +37,5 @@
 **DOM Node Count:** (source estimate, poster grid at 4 columns)
 - Estimated visible rows in viewport: ~5–7 rows × 4 columns = **20–28 item nodes** per window
 - `overscan` prop (default: 2) adds ~8 extra nodes above/below
-- vs. non-virtualized for 1000 items: ~1000 × 1 = **1000 item nodes** (4 columns each, but all rendered)
+- vs. non-virtualized for 1000 items: **1000 item nodes** — every card rendered, not just the windowed ones
 - Virtualized renders only ~**2–3%** of items as DOM nodes at any scroll position

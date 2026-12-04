@@ -50,7 +50,7 @@ don't).
 
 **Assessment: LEGITIMATE.** This step uploads coverage to Codacy, a third-party SaaS service. Failure of the Codacy upload step (e.g., due to network issues or temporary Codacy unavailability) should not block CI.
 
-**Correction (M-WINDOWS-54):** the original text named Codecov the "authoritative gate" via `fail_ci_if_error: true` — that is no longer (and per the workflow's own comment, can currently not be) the case: the repo's CODECOV_TOKEN does not authorize uploads here, so the step runs `fail_ci_if_error: false` as best-effort. The authoritative coverage gate is the **vitest threshold** (`thresholds: { lines: 54 }` in `vitest.config.mts`), which fails the job locally in CI.
+**Correction (M-WINDOWS-54):** the original text named Codecov the "authoritative gate" via `fail_ci_if_error: true` — that is no longer (and per the workflow's own comment, can currently not be) the case: the repo's CODECOV_TOKEN does not authorize uploads here, so the step runs `fail_ci_if_error: false` as best-effort. The authoritative coverage gate is the **vitest threshold** (`thresholds: { lines: 54 }` in `vitest.config.mts`), which fails the job in CI — and locally as well, whenever coverage runs against the same config.
 
 ## Coverage Floor
 
@@ -129,7 +129,9 @@ the SHA column is the pushed commit each run tested.
 
 ## Workflow Structure Summary
 
-### build.yml — the single CI gate source: runs on every push to master (and `v*.*.*` tags) and on every PR to master (S-windows-31 retired test.yml and its paths filter; packaging legs ride the same gates)
+### build.yml — the single CI gate source
+
+It runs on every push to master (and `v*.*.*` tags) and on every PR to master — S-windows-31 retired test.yml and its paths filter, and the packaging legs ride the same gates.
 
 Master-only: the retired main/develop trigger entries could never fire in this master-only repo.
 
@@ -141,7 +143,9 @@ Master-only: the retired main/develop trigger entries could never fire in this m
 - **build** (windows-2025, needs: [lint, typecheck, test, smoke, audit]): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` → `npm run build:electron` → electron-builder (NSIS + APPX)
 - **release-latest** / **release** (on tag push or master push)
 
-### codeql.yml — Runs on push/PR to master touching `src/**` or `.github/workflows/codeql.yml` itself (w08/L2 master-only like the rest)
+### codeql.yml — Runs on push/PR to master touching `src/**` or `.github/workflows/codeql.yml` itself
+
+Master-only, like the rest (w08/L2).
 - **analyze** (ubuntu-26.04): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` + `npm run build:electron` → CodeQL `security-extended` analysis
 
 ## Notes
@@ -167,6 +171,8 @@ Each CI gate is structured so that bypassing it in isolation does not allow the 
 
 `build.yml:build` declares `needs: [lint, typecheck, test, smoke, audit]` (audit joined the list with the 2026-08 gate work). Removing any of these dependencies from the list requires a commit to `.github/workflows/build.yml`, which triggers the standard PR review process. There is no configuration flag or environment variable that can disable this gating — it is structural.
 
-### Audit gate shape (corrected per M-WINDOWS-54; re-shaped by S-windows-31)
+### Audit gate shape
+
+Corrected per M-WINDOWS-54; re-shaped by S-windows-31.
 
 The audit is no longer a bare `npm audit --audit-level=high` mid-step of the `test` job. It runs as the standalone `audit` job in build.yml, wired into `build`'s `needs:` — a red audit blocks packaging, and no earlier step can skip it because no other gate step shares its job. The allow-list exists in exactly one place: the `ALLOWED_ADVISORIES` constant in `scripts/audit-gate.mjs` (S-windows-31 retired the hand-copied advisory-id narratives from workflow comments — that duplication was the drift risk the finding named). The script wraps `npm audit --json --audit-level=high` with an explicit, justified allow-list and fails loudly on any neutering vector (unparseable audit output, failed spawn, an audit reporting zero advisories, `|| true`, `continue-on-error`). Raw exit code, no suppression. `npm ci` (used in all jobs) respects `package-lock.json`, so the audited dependencies are the exact ones installed.

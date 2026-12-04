@@ -72,7 +72,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 - Vitest with `jsdom` env (`vitest.config.mts`, `@vitejs/plugin-vue`), setup file `src/renderer/test-setup.ts` mocks `localStorage`.
 - Includes globs: `tests/**/*.test.ts`, `tests/**/*.test.tsx` and `tests/**/*.test.mjs` — the `.mjs` glob carries the plain-Node ESM law pins (copyright, docsCopyTruth, lockwalk, audit-gate, signingPosturePolicy, contractsPin) authored outside the TypeScript project (`tsconfig.json` only includes `src/renderer`).
 - Coverage via `@vitest/coverage-v8` (`v8` provider), reporters `text`/`json`/`html`/`lcov` — `lcov` is load-bearing, not cosmetic: CI uploads `coverage/lcov.info` to Codecov and Codacy, and without the reporter both uploads silently no-op; all source including `src/main/**` and `src/preload/**` is covered (`lines: 54` threshold enforced in `vitest.config.mts` — the authoritative gate).
-- Test files: hundreds of law pins across `tests/unit/` (76 files as of 2026-11-03). The founding trio: `resolveConfig.test.ts` (app-mode/apiBase resolution), `electronBridge.test.ts` (`wireElectronBridge` + `installElectronBridge`), `main.test.ts` (`boot()` entry — hub/direct/browser-fallback/env-fallback).
+- Test files: hundreds of law pins across `tests/unit/` (89 files as of 2026-12-04). The founding trio: `resolveConfig.test.ts` (app-mode/apiBase resolution), `electronBridge.test.ts` (`wireElectronBridge` + `installElectronBridge`), `main.test.ts` (`boot()` entry — hub/direct/browser-fallback/env-fallback).
 - Path alias: `@` → `src/renderer/` (both `vite.config.mts` and `vitest.config.mts`).
 
 ## TypeScript configs
@@ -86,7 +86,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 - Main entry shipped is `dist/main/index.js`; preload referenced as `preload.js` next to it (output by `tsc -p tsconfig.main.json`).
 - Logs go to `%APPDATA%\Phlix\logs\` (packaged app) and `%APPDATA%\phlix-windows\logs\` (source run) via `electron-log` — the app-data folder keys off the running app's name, same packaged-vs-source split as the config store (README *Configuration*/*Logs*, DEVELOPER.md §Logging).
 - `dist/` is gitignored and NOT committed — CI (`build.yml`) builds it. `coverage/`, `release/`, and `*.tsbuildinfo` are gitignored too.
-- ESLint is flat config (`eslint.config.mjs`, eslint 9 + `typescript-eslint` + `eslint-plugin-vue`). The old `.eslintrc.cjs`/`.eslintignore` were removed. Vite/Vitest configs use explicit-ESM extensions (`vite.config.mts`, `vitest.config.mts`).
+- ESLint is flat config (`eslint.config.mjs`, eslint 10 + `typescript-eslint` + `eslint-plugin-vue`). The old `.eslintrc.cjs`/`.eslintignore` were removed. Vite/Vitest configs use explicit-ESM extensions (`vite.config.mts`, `vitest.config.mts`).
 
 ## CI
 

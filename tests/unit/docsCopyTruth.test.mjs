@@ -14,7 +14,7 @@
  *    serverUrl -> envUrl -> EMPTY base with requireConnection routing.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { resolve } from 'path';
 
 const read = (p) => readFileSync(resolve(__dirname, '../../', p), 'utf-8');
@@ -365,4 +365,22 @@ describe('DEVELOPER.md procedure truth (phlix-windows-032 / -033 / -034)', () =>
     expect(matrix, 'matrix names SMTC / media-session verification').toMatch(/SMTC|mediaSession/);
     expect(contributing, 'CONTRIBUTING points contributors at the matrix').toMatch(/capability matrix/i);
   });
+});
+
+
+describe('heading shape — no lane ids in doc headings (phlix-windows-072)', () => {
+  const LANE_ID_HEADING = /^#{1,6} .*(W\d+\.\d+|w\d+\/L\d+|S-windows-\d+|M-WINDOWS-\d+|WIN-\d+|phlix-windows-\d+)/;
+  const lawDocs = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'DEVELOPER.md']
+    .map((p) => [p, read(p)])
+    .concat(
+      readdirSync(resolve(__dirname, '../../docs'))
+        .filter((f) => f.endsWith('.md'))
+        .map((f) => ['docs/' + f, read('docs/' + f)]),
+    );
+  for (const [file, text] of lawDocs) {
+    it(`${file} carries no lane-id headings`, () => {
+      const offenders = text.split('\n').filter((line) => LANE_ID_HEADING.test(line));
+      expect(offenders, `${file}: lane ids belong in body prose, not headings`).toEqual([]);
+    });
+  }
 });
