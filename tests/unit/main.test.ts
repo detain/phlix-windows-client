@@ -717,8 +717,25 @@ describe('boot (renderer entry)', () => {
     }
   });
 
+  // phlix-windows-021 [race tests → causality]: these two gates are ordered
+  // by DEFERRED PROMISES the test controls, never by wall clock. The law
+  // underneath: recheckConnectionGate (src/renderer/main.ts) calls
+  // api.checkServerVersion(base) SYNCHRONOUSLY inside onConnectionChange and
+  // chains its verdict handler onto the returned promise immediately. A test
+  // that awaits the very same promise object therefore resumes strictly AFTER
+  // the gate has processed that verdict — reaction callbacks run in
+  // registration order. If the sequence guard is ever removed (stale verdict
+  // wins), the stale handler unmounts before our assertion executes: the test
+  // reddens deterministically, on any CI load, with zero sleeps.
   it('MW-110: a compatible connection change tears nothing down', async () => {
-    const api = makeDirectApi(async () => OK_VERDICT);
+    let gateSettled: Promise<unknown> | null = null;
+    const api = makeDirectApi((base) => {
+      const verdict = Promise.resolve(OK_VERDICT);
+      if (base === 'http://good:8096') {
+        gateSettled = verdict; // the promise the gate itself chains onto
+      }
+      return verdict;
+    });
     setElectronApi(api);
     const container = document.createElement('div');
     container.id = 'phlix-app';
@@ -726,7 +743,10 @@ describe('boot (renderer entry)', () => {
     const cfg = await bootMounted(container);
     try {
       cfg.onConnectionChange('http://good:8096');
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      if (!gateSettled) {
+        throw new Error('the gate never checked the chosen base — the causal await would be vacuous');
+      }
+      await gateSettled; // resumes after the gate acted on the compatible verdict
       expect(unmountSpy).not.toHaveBeenCalled();
       expect(container.querySelector('[role="alert"]')).toBeNull();
     } finally {
@@ -735,13 +755,25 @@ describe('boot (renderer entry)', () => {
   });
 
   it('MW-110: a stale too-old verdict cannot tear down a newer compatible connection', async () => {
-    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const api = makeDirectApi(async (base) => {
+    // The stale probe's verdict is a deferred only THIS test releases — the
+    // race is injected causally: newer base lands and is processed first,
+    // then the held TOO_OLD lands and must be discarded by the seq guard.
+    let releaseStaleVerdict!: (verdict: unknown) => void;
+    const staleVerdict = new Promise<unknown>((resolve) => {
+      releaseStaleVerdict = resolve;
+    });
+    let fastLanded: Promise<unknown> | null = null;
+    let staleLanded: Promise<unknown> | null = null;
+    const api = makeDirectApi((base) => {
       if (base === 'http://slow-old:8096') {
-        await sleep(25);
-        return TOO_OLD;
+        staleLanded = staleVerdict;
+        return staleVerdict; // in flight until the test lets it answer
       }
-      return OK_VERDICT;
+      const verdict = Promise.resolve(OK_VERDICT);
+      if (base === 'http://fast-ok:8096') {
+        fastLanded = verdict;
+      }
+      return verdict;
     });
     setElectronApi(api);
     const container = document.createElement('div');
@@ -749,13 +781,35 @@ describe('boot (renderer entry)', () => {
 
     const cfg = await bootMounted(container);
     try {
-      cfg.onConnectionChange('http://slow-old:8096'); // probe in flight (slow)
+      cfg.onConnectionChange('http://slow-old:8096'); // probe in flight (held)
       cfg.onConnectionChange('http://fast-ok:8096'); // newer base answers first
-      await sleep(60); // the stale TOO_OLD verdict lands here and must be discarded
+      if (!fastLanded || !staleLanded) {
+        throw new Error('both probes must reach the gate — the causal race would be vacuous');
+      }
+      await fastLanded; // newer verdict processed by the gate
+      releaseStaleVerdict(TOO_OLD); // the stale TOO_OLD lands here — causally late
+      await staleLanded; // and its discard runs before we resume
+
       expect(unmountSpy, 'the newer connection owns the gate').not.toHaveBeenCalled();
       expect(container.querySelector('[role="alert"]')).toBeNull();
     } finally {
       container.remove();
+    }
+  });
+
+  it('phlix-windows-021 pin: these race suites carry no wall-clock sleeps', () => {
+    // Static tripwire for the cure: a positive-delay setTimeout in either
+    // race-test file re-buys the CI flake profile + suite tax the finding
+    // names. (Zero-delay ticks are event-loop yields, not sleeps; comments
+    // are stripped so the docblock retelling of the OLD deadline code stays
+    // legal prose.)
+    const codeOnly = (source: string): string =>
+      source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    for (const file of ['main.test.ts', 'deepLinkDrain.test.ts']) {
+      const source = codeOnly(readFileSync(path.resolve(__dirname, '../../tests/unit', file), 'utf8'));
+      const sleeps = source.match(/setTimeout\s*\([^,]*,\s*(?:[1-9]|ms\b)/g) ?? [];
+      expect(sleeps, `${file}: positive-delay timers reintroduced: ${sleeps.join(', ') || 'none'}`).toEqual([]);
+      expect(source, `${file}: a real-timer sleep helper is back`).not.toMatch(/\bsleep\s*\(/);
     }
   });
 

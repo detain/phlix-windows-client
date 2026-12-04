@@ -12,11 +12,14 @@
  *
  * The cure: every deep-link surface enqueues into one pending queue; the
  * drain fires ONLY when the renderer announces 'deeplink:ready' after its
- * listener is live. These tests run with REAL timers and drive the EVENT
- * sequence (handshake late, reloads, window replacement) — deliberately NOT
- * fake timers: the whole law is that no timer exists on this path anymore,
- * and the 1100ms hold-past-the-old-deadline test is exactly the shape the
- * setTimeout era could not survive.
+ * listener is live. phlix-windows-021 [race tests → causality]: the whole
+ * file is driven by the EVENT sequence (handshake late, reloads, window
+ * replacement) — no wall-clock sleep remains anywhere. The proof that the
+ * retired 1000ms deadline dispatch cannot come back is a FAKE-CLOCK CENSUS
+ * in beforeAll: boot is imported under vi.useFakeTimers(), the virtual
+ * clock is advanced far past the old deadline, and zero deliveries are
+ * asserted before real timers are restored for the event-driven tests.
+ * Same law, proven by causality instead of by elapsed time.
  *
  * The harness mirrors tests/unit/trayRestoreWiring.test.ts (same electron
  * mock discipline) with one extension: window/webContents event handlers are
@@ -313,24 +316,42 @@ function sentPaths(): unknown[] {
 beforeAll(async () => {
   // True cold start: the phlix:// URL is already in process.argv when the
   // main module body evaluates (dynamic import — static imports would run
-  // before we can plant the argv). Restoring argv afterwards is hygiene:
+  // before we can plant the argv). Restoring argv in finally is hygiene:
   // extractDeepLinkUrl already captured its value at module scope.
+  //
+  // phlix-windows-021 [race tests → causality]: the absence check that used
+  // to be a 1100ms REAL sleep inside the first test now happens HERE, as a
+  // fake-clock census. Module evaluation and the whenReady().then(...) boot
+  // chain are microtasks — fake timers do not gate them — so boot still runs
+  // to completion; then one virtual sweep past the retired 1000ms deadline
+  // proves no timer delivers ahead of the handshake. The wall clock never
+  // runs. Real timers are restored in finally, so every later test in this
+  // file keeps the exact event-driven shape it already had.
   const savedArgv = process.argv;
   process.argv = [savedArgv[0] ?? 'electron', 'phlix://media/cs-abc'];
-  await import('../../src/main/index');
-  process.argv = savedArgv;
-  // Drain the whenReady().then(...) boot microtasks (createWindow et al).
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  vi.useFakeTimers();
+  try {
+    await import('../../src/main/index');
+    // Drain boot microtasks AND run the virtual clock far past the old
+    // deadline in one causal sweep (advanceTimersByTimeAsync flushes
+    // microtasks between timer fires — the old setTimeout(0) drain, plus
+    // the retired 1100ms hold, both live here now).
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(tracks.deepLinkSends, 'no timer may deliver before the handshake — the retired deadline dispatch is back').toEqual([]);
+  } finally {
+    process.argv = savedArgv;
+    vi.useRealTimers();
+  }
 });
 
 describe('M-WINDOWS-06 event-driven deeplink drain', () => {
   it('cold-start link waits PAST the old 1000ms deadline and delivers exactly once on the handshake', async () => {
     // A phlix:// URL was already in process.argv at module evaluation — the
-    // real cold-start arm. Nothing may have been sent yet: no handshake has
-    // happened. This is the race made testable: the old code dispatched at
-    // t≈1000ms regardless of readiness.
-    expect(tracks.deepLinkSends).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    // real cold-start arm. The "waits past the old deadline" leg of this
+    // law is proven causally in the beforeAll fake-clock census (5 virtual
+    // seconds elapsed, zero sends); phlix-windows-021 retired the 1100ms
+    // wall-clock sleep that used to stand in for that proof. What remains
+    // here is the event half: still nothing sent until the handshake.
     expect(tracks.deepLinkSends).toEqual([]);
 
     announceReadyFrom(currentWindow());
