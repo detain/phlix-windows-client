@@ -47,7 +47,7 @@ export const WIN_DE = {
     reportedVersion: 'Der Server meldet die Version: {version}',
     requiredVersion: 'Phlix for Windows benötigt mindestens: {version}',
     unknownVersion: 'unbekannt',
-    incompatibleAction: 'Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" – die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.',
+    incompatibleAction: 'Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" — die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.',
     incompatibleRetry: 'Erneut versuchen'
 ,
     incompatibleChange: 'Anderen Server verwenden',
@@ -60,7 +60,7 @@ export const WIN_DE = {
   // this locale's translations of the shipped literals).
   deeplink: {
     hubOnlyTitle: 'Dieser Link gehört zu einem Phlix-Hub',
-    inviteBody: 'Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden – öffnen Sie den Link im Browser, in dem Sie ihn erhalten haben.',
+    inviteBody: 'Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden — öffnen Sie den Link im Browser, in dem Sie ihn erhalten haben.',
     serverBody: 'Server-Links gehören zu einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden, daher gibt es hier nichts zu öffnen.'
   },
   overlay: {
@@ -69,9 +69,9 @@ export const WIN_DE = {
     expiredNotice: 'Sleep-Timer abgelaufen — Wiedergabe gestoppt',
     menuHeading: 'Sleep-Timer',
     cancelMenuItem: 'Timer abbrechen',
-    unitMin: 'min',
-    unitHr: 'Std',
-    unitHrs: 'Std',
+    presetMinutes: '{value} min',
+    presetHour: '{value} Std',
+    presetHours: '{value} Std',
     enterPip: 'Bild-im-Bild aktivieren',
     exitPip: 'Bild-im-Bild beenden',
     titlePip: 'Bild-im-Bild',

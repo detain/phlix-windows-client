@@ -75,15 +75,15 @@ export const de = {
   boot: {
     tooOldTitle: 'Server-Version zu alt',
     tooOldMessage: 'Der Phlix-Server, mit dem sich diese App verbunden hat, ist für diese Version von Phlix for Windows zu alt.',
-    tooOldDetail: 'Server-Version: {serverVersion}\nMindestens erforderlich: {minimumVersion}\n\nBitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren. Nach dem Update erkennt die App es beim nächsten Check von selbst – ein Neustart ist nicht nötig.',
+    tooOldDetail: 'Server-Version: {serverVersion}\nMindestens erforderlich: {minimumVersion}\n\nBitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren. Nach dem Update erkennt die App es beim nächsten Check von selbst — ein Neustart ist nicht nötig.',
     unknownVersion: 'unbekannt'
   },
   deeplink: {
     failedTitle: 'Link konnte nicht geöffnet werden',
     failedMessage: 'Phlix hat einen Link erhalten, der nicht geöffnet werden konnte. Prüfen Sie die Quelle und versuchen Sie es erneut.',
     confirmTitle: 'Diesen Link öffnen?',
-    confirmMessage: 'Diesem Phlix-Link folgen?',
-    confirmAccept: 'Link folgen',
+    confirmMessage: 'Diesen Phlix-Link öffnen?',
+    confirmAccept: 'Link öffnen',
     confirmReject: 'Abbrechen'
   },
   crash: {

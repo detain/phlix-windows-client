@@ -120,8 +120,10 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   // windows__gameux 1[m] (MW-086): own title for the consent dialog — the
   // question no longer wears the failure title (era-rotation precedent).
   'deeplink.confirmTitle': 'Open this link?',
-  'deeplink.confirmMessage': 'Follow this Phlix link?',
-  'deeplink.confirmAccept': 'Follow link',
+  // S-windows-23 (phlix-windows-071): the consent trio unified on the OPEN verb
+  // — the old 'Follow' button contradicted its own question (era rotation).
+  'deeplink.confirmMessage': 'Open this Phlix link?',
+  'deeplink.confirmAccept': 'Open link',
   'deeplink.confirmReject': 'Cancel',
   // M-WINDOWS-09 additions (born in the catalog): the renderer-crash
   // recovery question (title, message, Reload / Dismiss buttons).

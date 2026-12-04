@@ -84,8 +84,8 @@ export const pt_BR = {
     failedTitle: 'Não foi possível abrir o link',
     failedMessage: 'O Phlix recebeu um link que não pôde abrir. Verifique a origem e tente novamente.',
     confirmTitle: 'Abrir este link?',
-    confirmMessage: 'Seguir este link do Phlix?',
-    confirmAccept: 'Seguir link',
+    confirmMessage: 'Abrir este link do Phlix?',
+    confirmAccept: 'Abrir link',
     confirmReject: 'Cancelar'
   },
   crash: {

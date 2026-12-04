@@ -89,9 +89,13 @@ export const en = {
     // not wear the failure title — a parsed-but-not-yet-approved link is a
     // consent question, not a "Could Not Open Link" error. failedTitle stays
     // exclusive to showDeepLinkRejectedDialog.
+    // S-windows-23 (phlix-windows-071): ONE VERB PER INTENT — the consent
+    // trio asks to OPEN, so every seat (title/message/accept) carries the
+    // open verb in every locale; the "Follow" drift made the accept button
+    // contradict its own question. Pinned by i18nConsistency.test.mjs.
     confirmTitle: 'Open this link?',
-    confirmMessage: 'Follow this Phlix link?',
-    confirmAccept: 'Follow link',
+    confirmMessage: 'Open this Phlix link?',
+    confirmAccept: 'Open link',
     confirmReject: 'Cancel'
   },
   crash: {

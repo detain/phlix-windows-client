@@ -219,7 +219,7 @@ describe('windows-own brand posture census [S-windows-21]', () => {
     expect(WIN_EN.boot.reportedVersion).toBe('Server reports version: {version}');
     expect(WIN_DE.boot.reportedVersion).toBe('Der Server meldet die Version: {version}');
     expect(WIN_ES.boot.reportedVersion).toBe('El servidor informa de la versión: {version}');
-    expect(WIN_FR.boot.reportedVersion).toBe('Le serveur indique la version: {version}');
+    expect(WIN_FR.boot.reportedVersion).toBe('Le serveur indique la version : {version}');
     expect(WIN_IT.boot.reportedVersion).toBe('Il server riporta la versione: {version}');
     expect(WIN_PT_BR.boot.reportedVersion).toBe('O servidor informa a versão: {version}');
     expect(WIN_JA.boot.reportedVersion).toBe('サーバーが報告したバージョン: {version}');
@@ -227,7 +227,7 @@ describe('windows-own brand posture census [S-windows-21]', () => {
     expect(WIN_EN.boot.requiredVersion).toBe('Phlix for Windows requires at least: {version}');
     expect(WIN_DE.boot.requiredVersion).toBe('Phlix for Windows benötigt mindestens: {version}');
     expect(WIN_ES.boot.requiredVersion).toBe('Phlix for Windows requiere como mínimo: {version}');
-    expect(WIN_FR.boot.requiredVersion).toBe('Phlix for Windows nécessite au minimum: {version}');
+    expect(WIN_FR.boot.requiredVersion).toBe('Phlix for Windows nécessite au minimum : {version}');
     expect(WIN_IT.boot.requiredVersion).toBe('Phlix for Windows richiede almeno: {version}');
     expect(WIN_PT_BR.boot.requiredVersion).toBe('Phlix for Windows exige no mínimo: {version}');
     expect(WIN_JA.boot.requiredVersion).toBe('Phlix for Windows の必要最低バージョン: {version}');
@@ -265,9 +265,9 @@ describe('windows-own register census [S-windows-21]', () => {
   });
 
   it('pins the German Sie consent bodies byte-for-byte', () => {
-    expect(WIN_DE.deeplink.inviteBody).toBe('Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden – öffnen Sie den Link im Browser, in dem Sie ihn erhalten haben.');
+    expect(WIN_DE.deeplink.inviteBody).toBe('Einladungslinks stammen von einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden — öffnen Sie den Link im Browser, in dem Sie ihn erhalten haben.');
     expect(WIN_DE.deeplink.serverBody).toBe('Server-Links gehören zu einem Phlix-Hub. Dieses Fenster ist direkt mit Ihrem Server verbunden, daher gibt es hier nichts zu öffnen.');
-    expect(WIN_DE.boot.incompatibleAction).toBe('Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" – die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.');
+    expect(WIN_DE.boot.incompatibleAction).toBe('Bitten Sie den Betreiber des Servers, Phlix Media Server zu aktualisieren, und klicken Sie auf "Erneut versuchen" — die Prüfung läuft sofort weiter; ein Neustart ist nicht nötig.');
   });
 
   it('Spanish boot + deeplink address the user with tú (usted forms reddened)', () => {
@@ -293,7 +293,7 @@ describe('windows-own register census [S-windows-21]', () => {
   it('pins the French vous consent bodies byte-for-byte', () => {
     expect(WIN_FR.deeplink.inviteBody).toBe('Les liens d’invitation proviennent d’un Phlix Hub. Cette fenêtre est connectée directement à votre serveur — ouvrez le lien dans le navigateur où vous l’avez reçu.');
     expect(WIN_FR.deeplink.serverBody).toBe('Les liens de serveur appartiennent à un Phlix Hub. Cette fenêtre est connectée directement à votre serveur ; rien à ouvrir ici.');
-    expect(WIN_FR.boot.incompatibleAction).toBe('Demandez au propriétaire du serveur de mettre à jour Phlix Media Server, puis cliquez sur « Réessayer » – le contrôle est relancé sur place, sans redémarrage.');
+    expect(WIN_FR.boot.incompatibleAction).toBe('Demandez au propriétaire du serveur de mettre à jour Phlix Media Server, puis cliquez sur « Réessayer » — le contrôle est relancé sur place, sans redémarrage.');
   });
 
   it('Italian boot + deeplink keep the informal tu register (Lei drift reddened)', () => {

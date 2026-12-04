@@ -38,7 +38,7 @@ const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(
 
 const OVERLAY_KEYS = [
   'sleepTimer', 'cancelSleepTimer', 'expiredNotice', 'menuHeading', 'cancelMenuItem',
-  'unitMin', 'unitHr', 'unitHrs', 'enterPip', 'exitPip', 'titlePip', 'titlePipExit'
+  'presetMinutes', 'presetHour', 'presetHours', 'enterPip', 'exitPip', 'titlePip', 'titlePipExit'
 ] as const;
 
 describe('windows-own overlay catalog (M-WINDOWS-11)', () => {
@@ -48,9 +48,9 @@ describe('windows-own overlay catalog (M-WINDOWS-11)', () => {
     expect(WIN_EN.overlay.sleepTimer).toBe('Sleep timer');
     expect(WIN_EN.overlay.menuHeading).toBe('Sleep Timer');
     expect(WIN_EN.overlay.cancelMenuItem).toBe('Cancel timer');
-    expect(WIN_EN.overlay.unitMin).toBe('min');
-    expect(WIN_EN.overlay.unitHr).toBe('hr');
-    expect(WIN_EN.overlay.unitHrs).toBe('hrs');
+    expect(WIN_EN.overlay.presetMinutes).toBe('{value} min');
+    expect(WIN_EN.overlay.presetHour).toBe('{value} hr');
+    expect(WIN_EN.overlay.presetHours).toBe('{value} hrs');
     expect(WIN_EN.overlay.enterPip).toBe('Enter picture-in-picture');
     expect(WIN_EN.overlay.exitPip).toBe('Exit picture-in-picture');
     expect(WIN_EN.overlay.titlePip).toBe('Picture-in-Picture');
@@ -75,7 +75,7 @@ describe('windows-own overlay catalog (M-WINDOWS-11)', () => {
     for (const literal of ['Cancel sleep timer', 'Sleep timer expired', 'Sleep Timer', 'Cancel timer', '"Sleep timer"', 'title="Sleep timer"']) {
       expect(code, literal).not.toContain(literal);
     }
-    expect(code).toMatch(/import \{ tWin \} from '\.\.\/i18n\/windows-own'/);
+    expect(code).toMatch(/import \{ tWin[^\n]*\} from '\.\.\/i18n\/windows-own'/);
     expect((code.match(/tWin\('overlay\./g) ?? []).length).toBeGreaterThanOrEqual(6);
   });
 

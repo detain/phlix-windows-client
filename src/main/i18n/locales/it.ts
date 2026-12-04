@@ -83,8 +83,8 @@ export const it = {
     failedTitle: 'Impossibile aprire il collegamento',
     failedMessage: 'Phlix ha ricevuto un collegamento che non è stato possibile aprire. Verifica la provenienza e riprova.',
     confirmTitle: 'Aprire questo link?',
-    confirmMessage: 'Seguire questo link Phlix?',
-    confirmAccept: 'Segui link',
+    confirmMessage: 'Aprire questo link Phlix?',
+    confirmAccept: 'Apri link',
     confirmReject: 'Annulla'
   },
   crash: {

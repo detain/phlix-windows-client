@@ -52,7 +52,7 @@ export const WIN_ES = {
     incompatibleChange: 'Usar un servidor diferente',
     failTitle: 'Phlix no pudo iniciarse',
     failMessage: 'La aplicación no pudo cargar lo necesario para abrirse. Puede que el almacenamiento seguro no esté disponible o que la instalación esté dañada. Reintentar suele ayudar; si no, reinstala Phlix for Windows.',
-    failRetry: 'Reintentar',
+    failRetry: 'Volver a intentarlo',
     checking: 'Comprobando…'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
@@ -68,9 +68,9 @@ export const WIN_ES = {
     expiredNotice: 'Temporizador de sueño expirado: reproducción detenida',
     menuHeading: 'Temporizador de sueño',
     cancelMenuItem: 'Cancelar temporizador',
-    unitMin: 'min',
-    unitHr: 'h',
-    unitHrs: 'h',
+    presetMinutes: '{value} min',
+    presetHour: '{value} h',
+    presetHours: '{value} h',
     enterPip: 'Activar imagen en imagen',
     exitPip: 'Salir de imagen en imagen',
     titlePip: 'Imagen en imagen',

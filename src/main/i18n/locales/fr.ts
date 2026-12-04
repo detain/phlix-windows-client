@@ -82,8 +82,8 @@ export const fr = {
     failedTitle: 'Impossible d’ouvrir le lien',
     failedMessage: 'Phlix a reçu un lien qu’il n’a pas pu ouvrir. Vérifiez son origine et réessayez.',
     confirmTitle: 'Ouvrir ce lien ?',
-    confirmMessage: 'Suivre ce lien Phlix ?',
-    confirmAccept: 'Suivre le lien',
+    confirmMessage: 'Ouvrir ce lien Phlix ?',
+    confirmAccept: 'Ouvrir le lien',
     confirmReject: 'Annuler'
   },
   crash: {
@@ -97,7 +97,7 @@ export const fr = {
     tlsBody: "Une connexion sécurisée vers {url} a été rejetée, car son certificat n’a pas pu être vérifié.",
     loadTitle: 'Échec du chargement de la page',
     loadBody: "Phlix n’a pas pu charger {url}.",
-    hubTitle: "Cette adresse est un hub Phlix",
+    hubTitle: "Cette adresse est un Phlix Hub",
     hubBody: "Le mode hub n’est pas encore disponible sur ordinateur. Saisissez plutôt l’adresse de votre serveur Phlix."
   },
   appError: {

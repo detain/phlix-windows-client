@@ -65,9 +65,13 @@ export const WIN_EN = {
   // (SleepTimer + PiPButton) shipped hardcoded English while everything else
   // localized. EN values are byte-identical to the pre-extraction literals —
   // same law as every other catalog here. The overlay is a DYNAMIC import of
-  // main.ts (same module instance), so the shell's boot-time locale pin
-  // governs its tWin() reads. Unit strings stay concatenation pieces (the
-  // catalog has no interpolation seam) — component code owns `${value} ${unit}`.
+  // main.ts (same module instance), so the shell’s boot-time locale pin
+  // governs its tWin() reads. S-windows-23 (phlix-windows-071): unit
+  // composition is CATALOG-OWNED — the preset labels interpolate {value}
+  // (locale decides spacing: en '{value} min', ja '{value}分' no space) and
+  // the component passes an Intl.NumberFormat-LOCALIZED decimal string, so de
+  // reads '1,5 Std'. Code never concatenates value+unit. Pinned by
+  // tests/unit/i18nConsistency.test.mjs.
   deeplink: {
     hubOnlyTitle: 'This link belongs to a Phlix Hub',
     inviteBody: 'Invite links come from a Phlix Hub. This window is connected directly to your server — open the link in the browser where you received it.',
@@ -79,9 +83,9 @@ export const WIN_EN = {
     expiredNotice: 'Sleep timer expired — playback stopped',
     menuHeading: 'Sleep Timer',
     cancelMenuItem: 'Cancel timer',
-    unitMin: 'min',
-    unitHr: 'hr',
-    unitHrs: 'hrs',
+    presetMinutes: '{value} min',
+    presetHour: '{value} hr',
+    presetHours: '{value} hrs',
     enterPip: 'Enter picture-in-picture',
     exitPip: 'Exit picture-in-picture',
     titlePip: 'Picture-in-Picture',

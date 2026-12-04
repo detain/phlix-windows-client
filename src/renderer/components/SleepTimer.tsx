@@ -31,9 +31,18 @@
 
 import { defineComponent, ref, watch, onUnmounted, computed } from 'vue';
 import { usePlayerStore } from '@phlix/ui';
-import { tWin } from '../i18n/windows-own';
+import { tWin, getWindowLocale, windowLocaleToBcp47 } from '../i18n/windows-own';
 
 const PRESETS_MINUTES = [15, 30, 45, 60, 90, 120];
+
+// S-windows-23 (phlix-windows-071): the catalog owns the unit composition
+// ('{value} min' / ja '{value}分'), and the component contributes the
+// LOCALE-FORMATTED decimal string — de renders 90 min as '1,5 Std', en as
+// '1.5 hrs' — via Intl.NumberFormat on the active windows-own BCP-47 tag.
+// Code never concatenates a raw value with a unit piece.
+function formatHours(hours: number): string {
+  return new Intl.NumberFormat(windowLocaleToBcp47(getWindowLocale()), { maximumFractionDigits: 2 }).format(hours);
+}
 
 const STORAGE_KEY = 'phlix-sleep-timer';
 const FADE_DURATION_MS = 3000;
@@ -493,7 +502,7 @@ const SleepTimer = defineComponent({
                   onMouseover={handleMouseOver}
                   onMouseout={handleMouseOut}
                 >
-                  {min < 60 ? `${min} ${tWin('overlay.unitMin')}` : `${min / 60} ${min > 60 ? tWin('overlay.unitHrs') : tWin('overlay.unitHr')}`}
+                  {min < 60 ? tWin('overlay.presetMinutes', { value: String(min) }) : tWin(min > 60 ? 'overlay.presetHours' : 'overlay.presetHour', { value: formatHours(min / 60) })}
                 </button>
               ))}
               {state.value.endTime && (

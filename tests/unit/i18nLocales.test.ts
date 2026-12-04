@@ -193,17 +193,17 @@ const FORMER_AHEAD_KEYS: readonly string[] = [
 // (M-WINDOWS-04 rider leg 2). The ja catalog likewise honours the brand but
 // composes it CJK-side ('SyncPlay同期視聴', the ui-ja 'SyncPlayルーム…' style),
 // so ja passes the 100%-CJK law WITHOUT a leak-list entry.
-// overlay.unitMin 'min' is the SI time symbol — written identically in these
+// overlay.presetMinutes carries the SI time symbol 'min' — written identically in these
 // orthographies (ja uses 分, de too keeps 'min'); it's overlay.sleepTimer
 // 'Sleep timer' is the established Italian loanword (menuHeading renders the
 // native 'Timer per dormire'). EN 'hr'/'hrs' are NOT mirrored anywhere
 // (de 'Std', the rest 'h', ja '時間').
 const WIN_EN_LEAK_OK: Record<Locale, readonly string[]> = {
-  es: ['overlay.unitMin', 'nav.syncPlay'],
-  fr: ['nav.photos', 'overlay.unitMin', 'nav.syncPlay'],
-  de: ['nav.admin', 'overlay.unitMin', 'nav.syncPlay'],
-  it: ['overlay.unitMin', 'overlay.sleepTimer', 'nav.syncPlay'],
-  pt_BR: ['overlay.unitMin', 'nav.syncPlay'],
+  es: ['overlay.presetMinutes', 'nav.syncPlay'],
+  fr: ['nav.photos', 'overlay.presetMinutes', 'nav.syncPlay'],
+  de: ['nav.admin', 'overlay.presetMinutes', 'nav.syncPlay'],
+  it: ['overlay.presetMinutes', 'overlay.sleepTimer', 'nav.syncPlay'],
+  pt_BR: ['overlay.presetMinutes', 'nav.syncPlay'],
   ja: [],
 };
 // main-process chrome: the brand 'Phlix' (tray.tooltip) and the product name

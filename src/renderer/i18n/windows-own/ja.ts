@@ -47,7 +47,7 @@ export const WIN_JA = {
     incompatibleChange: '別のサーバーを使用',
     failTitle: 'Phlix を起動できませんでした',
     failMessage: 'アプリは起動に必要なデータを読み込めませんでした。安全なストレージが利用できないか、インストールが破損している可能性があります。再度試すと解決することがあります。解決しない場合は Phlix for Windows を再インストールしてください。',
-    failRetry: '再試行',
+    failRetry: '再試行する',
     checking: '確認中…'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
@@ -63,9 +63,9 @@ export const WIN_JA = {
     expiredNotice: 'スリープタイマーが終了しました — 再生は停止しました',
     menuHeading: 'スリープタイマー',
     cancelMenuItem: 'タイマーをキャンセル',
-    unitMin: '分',
-    unitHr: '時間',
-    unitHrs: '時間',
+    presetMinutes: '{value}分',
+    presetHour: '{value}時間',
+    presetHours: '{value}時間',
     enterPip: 'ピクチャー・イン・ピクチャーを開始',
     exitPip: 'ピクチャー・イン・ピクチャーを終了',
     titlePip: 'ピクチャー・イン・ピクチャー',
