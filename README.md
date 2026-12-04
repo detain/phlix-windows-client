@@ -483,7 +483,7 @@ phlix-windows-client/
 │       ├── vite-env.d.ts
 │       └── types/electron.d.ts
 ├── tests/
-│   └── unit/           # 89 test files as of 2026-12-04 (re-measure; see DEVELOPER.md "Test structure") — founding trio: resolveConfig · electronBridge · main
+│   └── unit/           # 90 test files as of 2026-12-04 (re-measure; see DEVELOPER.md "Test structure") — founding trio: resolveConfig · electronBridge · main
 ├── build/              # Build resources (icons)
 ├── release/            # Packaged application output (gitignored)
 ├── package.json

@@ -15,7 +15,7 @@
  *   import { createPhlixApp, JA_MESSAGES } from '@phlix/ui';
  *   createPhlixApp({ ..., messages: JA_MESSAGES });
  *
- * Adding a 7th locale: create `xx.ts` mirroring the group/key order of
+ * Adding another locale: create `xx.ts` mirroring the group/key order of
  * `messages.ts`, type it `satisfies PhlixMessages`, register it in
  * `LOCALE_MESSAGES` below, and add one entry to the table in
  * `locales.test.ts` (expected plural-segment count + sanity rule). The compiler

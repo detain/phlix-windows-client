@@ -269,7 +269,7 @@ npm test -- --coverage
 ### Test structure
 
 Tests use Vitest (`jsdom`, `@vitejs/plugin-vue`) with TypeScript. The suite has grown
-far past its three-file origin: 89 test files in `tests/` (file census as of 2026-12-04 —
+far past its three-file origin: 90 test files in `tests/unit/` (file census as of 2026-12-04 —
 `npx vitest run --reporter=verbose` is the source of truth, do not trust any count
 written here long-term) plus one Playwright smoke spec (`tests/smoke/boot.spec.ts`,
 CI-gated on real Electron). The original trio:

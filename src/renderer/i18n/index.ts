@@ -24,7 +24,7 @@
  * Adding a locale = vendor/re-pin its ui bundle (scripts/sync-ui-locale-bundles.mjs),
  * add one `registerLocaleOverrides` line below, author the two windows-own
  * halves (src/renderer/i18n/windows-own/, src/main/i18n/locales/). See
- * docs/i18n.md "Adding a 7th locale".
+ * docs/i18n.md "Adding another locale".
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */

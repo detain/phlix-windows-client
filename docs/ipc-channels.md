@@ -8,7 +8,7 @@ live registration-site set exactly, every cited renderer line really calls the r
 preload method, and the prose counts match the measured inventories. Coordinates are
 `src/main/index.ts` lines in the parentheses; renderer sites are `file:line`.
 
-A fifth leg (M-WINDOWS-39) covers the third question the pairing pins never asked:
+A fifth leg (M-WINDOWS-39) covers a question the four legs above never ask:
 which preload wrappers have NO renderer consumer. That set is not hidden in "preload-only"
 prose — it is an explicit named inventory with per-method retention rationale in
 `tests/unit/ipcChannels.test.ts` (`PRELOAD_SHELL_ONLY`), so a new silent orphan or a
