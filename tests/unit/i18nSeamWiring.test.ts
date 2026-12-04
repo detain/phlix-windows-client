@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Seam wiring proof: the renderer boot path must hand the locale-resolved
  * override map to createPhlixApp as `config.messages` — and must OMIT the key

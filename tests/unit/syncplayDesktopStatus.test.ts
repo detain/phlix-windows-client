@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * M-WINDOWS-04 status pins — friend-watch (SyncPlay) on the desktop.
  *

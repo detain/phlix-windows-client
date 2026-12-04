@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 // Using relative path because @ alias points to src/renderer/, not src/main/
 import { parseServerVersion, checkMinServerVersion, probeServerVersion, detectHubShapedBase, lastBootSystemInfo, MIN_SERVER_VERSION } from '../../src/main/versionCheck';

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Deep-link grammar ↔ router table contract guard.
  *

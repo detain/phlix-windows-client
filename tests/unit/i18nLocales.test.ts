@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Six-locale integrity suite — the law-gate for every catalog the
  * feat/i18n-locales lane ships (es, fr, de, it, pt_BR, ja):

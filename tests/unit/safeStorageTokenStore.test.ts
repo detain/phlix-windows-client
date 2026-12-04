@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * M-WINDOWS-11 — SafeStorageTokenStore adapter pins.
  *

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Route reachability guard test.
  *

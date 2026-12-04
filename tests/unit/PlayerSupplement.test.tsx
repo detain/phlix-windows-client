@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Phlix Media Server Client for Windows.
  *

@@ -7,7 +7,10 @@ export default defineConfig({
   plugins: [vue(), vueJsx()],
   test: {
     globals: true,
-    environment: 'jsdom',
+    // Default 'node' (phlix-windows-062): jsdom boot was ~54-65% of tracked suite
+    // time while the majority of suites are pure-node law tests. DOM-dependent
+    // files opt in explicitly with a `// @vitest-environment jsdom` pragma.
+    environment: 'node',
     setupFiles: ['./src/renderer/test-setup.ts'],
     // vitest@5 flipped this default from false to true: spies are now cleared
     // before every test. autoUpdater.test.ts captures module-load-time handlers
