@@ -2321,6 +2321,15 @@ function answerManualCheck(
     noLink: true,
     ...(withAction ? { buttons: [dialogCopy!.downloadLabel, dialogCopy!.laterLabel], defaultId: 0, cancelId: 1 } : {})
   };
+  // S-windows-25 (phlix-windows-020) annotation: the Promise.resolve() belt
+  // around dialog.showMessageBox existed because several hand-rolled unit
+  // mocks made showMessageBox SYNC (returning undefined) where real Electron
+  // returns Promise<MessageBoxReturnValue>. Those mocks are now cured at the
+  // source: tests/support/electronMock.ts is built against electron.d.ts and
+  // tests/unit/electronMockFidelity.test.ts pins the async shape. The belt is
+  // KEPT — harmless and defensive (the d.ts type already promises, so it only
+  // ever engages for foreign sync stubs) — and REMOVING it is future cleanup,
+  // coordinated with any consumer still mocking dialog synchronously.
   const shown = mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options);
   Promise.resolve(shown).then((r) => {
     if (withAction && r && (r as { response?: number }).response === 0) onClick!();

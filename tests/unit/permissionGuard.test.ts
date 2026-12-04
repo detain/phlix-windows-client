@@ -120,7 +120,11 @@ describe('m15/w10: the clipboard carve-out is origin- AND port-bound (review win
     expect(guardSource).toMatch(/return url\.protocol === 'http:' && url\.port === '5173' && isLoopbackHostname\(url\.hostname\);/);
     expect(mainSource).toMatch(/import \{ installPermissionGuard, isLoopbackHostname \} from '\.\/permissionGuard';/);
     // downloadUrlTrusted's loopback arm routes through the same helper...
-    expect(mainSource).toMatch(/if \(isLoopbackHostname\(url\.hostname\) && url\.port === '5173'\) return true;/);
+    // S-windows-09 (38bfc8f) strengthened the carve-out to dev-only: the arm
+    // now opens with !app.isPackaged, so the law pin includes the guard. The
+    // host-helper routing, port binding and bare-"::1" extinction below are
+    // unchanged by that hardening — re-blessed at the shape, not relaxed.
+    expect(mainSource).toMatch(/if \(!app\.isPackaged && isLoopbackHostname\(url\.hostname\) && url\.port === '5173'\) return true;/);
     // ...and the unmatchable bare comparison is gone from BOTH files (extinction).
     expect(guardSource).not.toMatch(/hostname === '::1'/);
     expect(mainSource).not.toMatch(/hostname === '::1'/);

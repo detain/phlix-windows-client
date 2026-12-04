@@ -26,50 +26,25 @@ vi.mock('electron-log', () => ({
   }
 }));
 
-// Mock electron
-vi.mock('electron', () => ({
-  // M8 batch 10: index.ts imports powerMonitor — partial electron mocks
-  // make the named import throw at boot (exit-7 class, see batch 6).
-  powerMonitor: { on: vi.fn() },
-  app: {
-    isPackaged: false,
-    getVersion: () => '1.0.0',
-    getPath: () => '/tmp',
-    whenReady: () => Promise.resolve(),
-    quit: vi.fn(),
-    on: vi.fn()
-  },
-  Tray: vi.fn().mockImplementation(() => {
-    trayCreated = true;
-    return {
-      setToolTip: vi.fn(),
-      setContextMenu: vi.fn(),
-      on: vi.fn()
-    };
-  }),
-  nativeImage: {
-    createFromPath: vi.fn()
-  },
-  Menu: {
-    buildFromTemplate: vi.fn(() => ({}))
-  },
-  BrowserWindow: vi.fn(),
-  // M-WINDOWS-11: safeStorage stub (see singleInstance.test.ts note) — SUT
-  // destructures it at module-eval; unavailable ⇒ disclosed plaintext fallback.
-  safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: () => {
-      throw new Error('mock safeStorage');
-    },
-    decryptString: () => {
-      throw new Error('mock safeStorage');
-    }
-  },
-  ipcMain: { handle: vi.fn(), on: vi.fn() },
-  shell: { openExternal: vi.fn() },
-  dialog: { showMessageBox: vi.fn() },
-  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() }
-}));
+// Mock electron — shared electron.d.ts-shaped stubs from
+// tests/support/electronMock.ts (S-windows-25 / phlix-windows-020; this file's
+// hand-rolled `dialog: { showMessageBox: vi.fn() }` was SYNC while production
+// Electron returns a Promise — the shared default cures that drift). Only the
+// Tray recorder stays file-local. The factory runs lazily (this suite imports
+// 'electron' only inside tests, after `let trayCreated` is initialized).
+vi.mock('electron', async () => {
+  const { createElectronMock } = await import('../support/electronMock');
+  return createElectronMock({
+    Tray: vi.fn().mockImplementation(() => {
+      trayCreated = true;
+      return {
+        setToolTip: vi.fn(),
+        setContextMenu: vi.fn(),
+        on: vi.fn()
+      };
+    })
+  });
+});
 
 // Mock renderer modules
 vi.mock('@phlix/ui/style.css', () => ({}));

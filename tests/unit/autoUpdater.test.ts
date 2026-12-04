@@ -73,111 +73,68 @@ vi.mock('electron-updater', () => ({
   autoUpdater: mockAutoUpdater
 }));
 
-// Mock electron — must use mockAppWhenReady so app.whenReady() triggers
-// setupAutoUpdater synchronously during module import.
+// Mock electron — shared electron.d.ts-shaped stubs from
+// tests/support/electronMock.ts (S-windows-25 / phlix-windows-020; this is
+// one of the two files whose hand-rolled `dialog: { showMessageBox: vi.fn() }`
+// was SYNC while production Electron returns a Promise — the shared default
+// cures that drift). Only the boot-critical overrides stay file-local:
+// mockAppWhenReady (must use it so app.whenReady() triggers setupAutoUpdater
+// synchronously during module import) and the two recorders this suite needs
+// — the window list (w10/L1 sender-identity pins) and notifications
+// (M-WINDOWS-12 payload copy + S-windows-28 click/show drives).
+// vi.mock factories reference only vi.hoisted()/lazy bindings, per vitest.
 const mockNotification = vi.fn();
-vi.mock('electron', () => ({
-  // M8 batch 10: index.ts imports powerMonitor — partial electron mocks
-  // make the named import throw at boot (exit-7 class, see batch 6).
-  powerMonitor: { on: vi.fn() },
-  app: {
-    isPackaged: false,
-    getVersion: () => '1.0.0',
-    disableHardwareAcceleration: vi.fn(),
-    requestSingleInstanceLock: vi.fn().mockReturnValue(true),
-    setAsDefaultProtocolClient: vi.fn(),
-    // phlix-windows-054: the win32+packaged boot legs now reach the AUMID claim.
-    setAppUserModelId: vi.fn(),
-    whenReady: mockAppWhenReady,
-    on: vi.fn(),
-    quit: vi.fn()
-  },
-  // vitest@5: `mockReturnValue` is rejected when the mock is called with `new`
-  // ("Use mockImplementation with a function/class instead"). Same stub shape.
-  BrowserWindow: vi.fn().mockImplementation(function () {
-    const win = {
-      loadURL: vi.fn(),
-      loadFile: vi.fn(),
-      show: vi.fn(),
-      hide: vi.fn(),
-      close: vi.fn(),
-      isDestroyed: vi.fn().mockReturnValue(false),
-      setAlwaysOnTop: vi.fn(),
-      setFullScreen: vi.fn(),
-      isFullScreen: vi.fn().mockReturnValue(false),
-      maximize: vi.fn(),
-      isMaximized: vi.fn().mockReturnValue(false),
-      setProgressBar: vi.fn(),
-      setThumbarButtons: vi.fn(),
-      webContents: {
-        send: vi.fn(),
-        setWindowOpenHandler: vi.fn(),
+vi.mock('electron', async () => {
+  const { createElectronMock } = await import('../support/electronMock');
+  return createElectronMock({
+    app: { whenReady: mockAppWhenReady },
+    BrowserWindow: vi.fn().mockImplementation(function () {
+      const win = {
+        loadURL: vi.fn(),
+        loadFile: vi.fn(),
+        show: vi.fn(),
+        hide: vi.fn(),
+        close: vi.fn(),
+        isDestroyed: vi.fn().mockReturnValue(false),
+        setAlwaysOnTop: vi.fn(),
+        setFullScreen: vi.fn(),
+        isFullScreen: vi.fn().mockReturnValue(false),
+        maximize: vi.fn(),
+        isMaximized: vi.fn().mockReturnValue(false),
+        setProgressBar: vi.fn(),
+        setThumbarButtons: vi.fn(),
+        webContents: {
+          send: vi.fn(),
+          setWindowOpenHandler: vi.fn(),
+          on: vi.fn(),
+          openDevTools: vi.fn()
+        },
         on: vi.fn(),
-        openDevTools: vi.fn()
-      },
-      on: vi.fn(),
-      once: vi.fn()
-    };
-    windows.push(win);
-    return win;
-  }),
-  Menu: {
-    buildFromTemplate: vi.fn().mockReturnValue({}),
-    setApplicationMenu: vi.fn()
-  },
-  // vitest@5: `new Tray()` cannot come from mockReturnValue — function impl, same stub.
-  Tray: vi.fn().mockImplementation(function () {
-    return {
-      setToolTip: vi.fn(),
-      setContextMenu: vi.fn(),
-      on: vi.fn()
-    };
-  }),
-  // M-WINDOWS-11: src/main/index.ts destructures electron.safeStorage at module-eval
-  // time (custody wiring). Stub = encryption unavailable → the disclosed plaintext
-  // fallback path, which leaves the store-mock interactions these tests pin unchanged.
-  // M-WINDOWS-29: src/main/index.ts installs the permission guard on
-  // defaultSession inside app.whenReady — the mock must expose it.
-  session: { defaultSession: { on: vi.fn(), setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
-  safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: () => {
-      throw new Error('mock safeStorage');
-    },
-    decryptString: () => {
-      throw new Error('mock safeStorage');
+        once: vi.fn()
+      };
+      windows.push(win);
+      return win;
+    }),
+    Notification: class {
+      static isSupported = vi.fn().mockReturnValue(true);
+      // M-WINDOWS-12: capture the constructor options so payload copy can be
+      // asserted byte-for-byte (previously only "a Notification was built").
+      // S-windows-28 (phlix-windows-063): also capture the registered click
+      // callback and show() — the vacuous "was constructed" pin let a broken
+      // quitAndInstall wiring pass; the recorded instance makes it drivable.
+      click?: () => void;
+      wasShown = false;
+      constructor(public options: { title: string; body: string }) {
+        mockNotification(options);
+        recorded.push(this);
+      }
+      on(ev: string, cb: () => void) {
+        if (ev === 'click') this.click = cb;
+      }
+      show() { this.wasShown = true; }
     }
-  },
-  ipcMain: {
-    handle: vi.fn(),
-    on: vi.fn(),
-    send: vi.fn()
-  },
-  shell: { openExternal: vi.fn() },
-  nativeImage: { createFromPath: vi.fn().mockReturnValue({ isEmpty: () => false, resize: vi.fn() }) },
-  dialog: { showMessageBox: vi.fn() },
-  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
-  screen: { getAllDisplays: vi.fn().mockReturnValue([{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }]) },
-  powerSaveBlocker: { start: vi.fn(), stop: vi.fn(), isStarted: vi.fn().mockReturnValue(false) },
-  Notification: class {
-    static isSupported = vi.fn().mockReturnValue(true);
-    // M-WINDOWS-12: capture the constructor options so payload copy can be
-    // asserted byte-for-byte (previously only "a Notification was built").
-    // S-windows-28 (phlix-windows-063): also capture the registered click
-    // callback and show() — the vacuous "was constructed" pin let a broken
-    // quitAndInstall wiring pass; the recorded instance makes it drivable.
-    click?: () => void;
-    wasShown = false;
-    constructor(public options: { title: string; body: string }) {
-      mockNotification(options);
-      recorded.push(this);
-    }
-    on(ev: string, cb: () => void) {
-      if (ev === 'click') this.click = cb;
-    }
-    show() { this.wasShown = true; }
-  }
-}));
+  });
+});
 
 // Import main AFTER all mocks are configured — this triggers app.whenReady()
 // which synchronously calls setupAutoUpdater() and registers autoUpdater handlers.
