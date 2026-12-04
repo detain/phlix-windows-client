@@ -18,7 +18,11 @@
  *  3. docs/ci-baseline.md carries the same floor in its present-tense
  *     statements and its History table, and no `lines: NN` quote in that doc
  *     records a floor HIGHER than this guard knows — the document cannot
- *     claim a ratchet that the guard has not recorded.
+ *     claim a ratchet that the guard has not recorded. (ci-baseline keeps
+ *     historical floor values on purpose, so it gets the <= rule; the
+ *     CONTRIBUTING.md fork-caveats quote is present-tense only, so it gets
+ *     strict equality below — a stale copy there is exactly the escape the
+ *     r1 review caught.)
  *  4. RECORDED_FLOOR stays honest to its provenance: it is below the
  *     measured value it was derived from (a floor at or above the measurement
  *     would be red on day one, which is the definition of not-measured).
@@ -28,8 +32,9 @@
  *  b. read the measured `% Lines` for All files from the saved log;
  *  c. set the new floor below that measurement, and update — in the SAME
  *     commit — RECORDED_FLOOR, MEASURED_LINES, the PROVENANCE line here, the
- *     `thresholds.lines` value in vitest.config.mts, and the floor
- *     statements + History row in docs/ci-baseline.md. The sibling copy-truth
+ *     `thresholds.lines` value in vitest.config.mts, the floor
+ *     statements + History row in docs/ci-baseline.md, and the floor quote
+ *     in CONTRIBUTING.md. The sibling copy-truth
  *     pins (docsCopyTruth / reviewDocsTruth) redden until all sites agree.
  */
 import { describe, it, expect } from 'vitest';
@@ -38,7 +43,7 @@ import { resolve } from 'path';
 
 const read = (p) => readFileSync(resolve(__dirname, '../../', p), 'utf-8');
 
-// ---- the record (rotate together with config + ci-baseline.md) -------------
+// ---- the record (rotate together with config + ci-baseline.md + CONTRIBUTING.md)
 const RECORDED_FLOOR = 85;
 const MEASURED_LINES = 87.27;
 const PROVENANCE =
@@ -88,6 +93,15 @@ describe('coverage floor ratchet (phlix-windows-064)', () => {
       expect(n, `docs quote lines: ${n}, above the recorded ratchet ${RECORDED_FLOOR}`).toBeLessThanOrEqual(
         RECORDED_FLOOR,
       );
+    }
+  });
+
+  it('CONTRIBUTING.md quotes the recorded floor exactly (present-tense copy — r1 escape)', () => {
+    const contributing = read('CONTRIBUTING.md');
+    const quoted = [...contributing.matchAll(/lines:\s*(\d+)/g)].map((m) => Number(m[1]));
+    expect(quoted.length, 'CONTRIBUTING.md must carry the authoritative-gate floor quote').toBeGreaterThan(0);
+    for (const n of quoted) {
+      expect(n, `CONTRIBUTING.md quotes lines: ${n} but the recorded floor is ${RECORDED_FLOOR} — rotate it with the ratchet`).toBe(RECORDED_FLOOR);
     }
   });
 

@@ -41,7 +41,7 @@ CI runs on fork PRs, with these honest caveats:
 - **Coverage uploads will fail.** `CODECOV_TOKEN` and `CODACY_API_TOKEN` are repo
   secrets unavailable to forks; both steps are configured best-effort
   (`fail_ci_if_error: false` / `continue-on-error: true`) and cannot redden your
-  run. The authoritative coverage gate is the vitest `lines: 54` threshold, which
+  run. The authoritative coverage gate is the vitest `lines: 85` threshold, which
   runs for everyone.
 - **Release paths never run.** `release-latest`, `release` and `version-check`
   are gated to upstream pushes (`master` and `v*` tags); a PR from a fork cannot
