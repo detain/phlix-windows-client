@@ -443,7 +443,7 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 // transition (still change-gated, never per tick).
 // ---------------------------------------------------------------------------
 describe('windows-005 — Playback-menu transport rows mirror session liveness', () => {
-  type Row = { label?: unknown; enabled?: unknown; type?: unknown; accelerator?: unknown };
+  type Row = { label?: unknown; enabled?: unknown; type?: unknown; accelerator?: unknown; click?: unknown };
   const TRANSPORT_LABELS = ['Play/Pause', 'Stop', 'Rewind 10s', 'Forward 10s'];
 
   function fireProgress(payload: unknown): void {

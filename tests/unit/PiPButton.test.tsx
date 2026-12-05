@@ -5,7 +5,7 @@
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { reactive, nextTick } from 'vue';
 import log from 'electron-log';
@@ -386,7 +386,7 @@ describe('PiPButton listener capture + cache release (WIN-11)', () => {
 describe('PiPButton auto-PiP rejection classes (phlix-windows-051)', () => {
   const STORAGE_KEY = 'phlix-pip-enabled';
   let video: HTMLVideoElement;
-  let requestMock: ReturnType<typeof vi.fn>;
+  let requestMock: Mock<() => Promise<never>>;
   let querySpy: ReturnType<typeof vi.spyOn>;
 
   function supportPiP(): void {
@@ -404,7 +404,7 @@ describe('PiPButton auto-PiP rejection classes (phlix-windows-051)', () => {
   function makeRejectingVideo(error: Error): void {
     video = document.createElement('video');
     Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
-    requestMock = vi.fn().mockRejectedValue(error);
+    requestMock = vi.fn<() => Promise<never>>().mockRejectedValue(error);
     (video as HTMLVideoElement & { requestPictureInPicture: () => Promise<never> }).requestPictureInPicture =
       requestMock;
     querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);

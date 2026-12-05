@@ -158,8 +158,8 @@ describe('power:resume re-arm is renderer-truth-driven (phlix-windows-006 / S-wi
     // is the #006 defect. The arm is now pure signal delivery.
     const resumeArm = mainSource.match(/powerMonitor\.on\s*\(\s*['"]resume['"]\s*,[\s\S]*?\n\s*\}\s*\)/);
     expect(resumeArm, 'resume arm still registered').not.toBeNull();
-    expect(resumeArm[0]).toMatch(/webContents\.send\(\s*'power:resume'/);
-    expect(resumeArm[0]).not.toMatch(/ensurePowerBlocker/);
+    expect(resumeArm![0]).toMatch(/webContents\.send\(\s*'power:resume'/);
+    expect(resumeArm![0]).not.toMatch(/ensurePowerBlocker/);
   });
 
   it('the bridge derives resume truth from hasPlayableMedia, not the bare playing flag', () => {

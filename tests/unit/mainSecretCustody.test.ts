@@ -487,7 +487,7 @@ const asDocument = (fake: ReturnType<typeof makeFakeDocument>): Document =>
 describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosure)', () => {
   it('mounts a status-role banner whose fixed copy admits the unencrypted state', () => {
     const doc = makeFakeDocument();
-    const notice = mountPlaintextCustodyNotice(asDocument(doc));
+    const notice = mountPlaintextCustodyNotice(asDocument(doc)) as unknown as FakeElement | null;
 
     expect(notice).not.toBeNull();
     expect(notice?.attrs.role).toBe('status');
@@ -510,7 +510,7 @@ describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosur
 
   it('Dismiss removes the bar — the disclosure was made, nagging is not the goal', () => {
     const doc = makeFakeDocument();
-    const notice = mountPlaintextCustodyNotice(asDocument(doc));
+    const notice = mountPlaintextCustodyNotice(asDocument(doc)) as unknown as FakeElement | null;
     const dismiss = (notice?.children ?? []).find((c) => c.tagName === 'button');
     expect(dismiss).toBeDefined();
     expect(dismiss?.classes).toContain('phlix-recovery-btn');
