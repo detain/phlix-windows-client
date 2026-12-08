@@ -27,6 +27,15 @@
  * mirror fixtures exercising the PRODUCTION list, and the
  * subset/case-insensitivity laws stay exercised through decide()'s injected
  * allowList parameter so strictness never rots back into silent tolerance.
+ * The 2026-12-08 time-drift wave (owner directive "pass all CI"): 30 ids
+ * reported at tip 12ac6729 — five cured with in-parent-range bumps (cross-spawn
+ * ghv9/m6qr/w3gc, minimatch 3924, tar ph3c), the 2026-11-06 glob entry 3g3m
+ * retired as DORMANT (upstream re-scoped the advisory ranges to exempt our
+ * 13.0.7 line; npm stopped naming it), and 25 ids admitted as reviewed
+ * decisions (22 node-tar + glob qxr8/c6wh + minimatch c859 — all dev-chain,
+ * all surviving `npm update` AND `npm audit fix --dry-run` unchanged). The
+ * mirror fixtures below now mirror that 26-id production set; 3g3m joined the
+ * founding ids on the must-stay-gone roster.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -42,8 +51,40 @@ import {
 
 const HP3W = 'GHSA-hp3w-g68c-fv3c';
 const SYNTH = 'GHSA-synth-etst-0001';
-const G3GM = 'GHSA-3g3m-2fjr-6pw4'; // glob — live reviewed entry since 2026-11-06
+const G3GM = 'GHSA-3g3m-2fjr-6pw4'; // glob — RETIRED dormant 2026-12-08 (advisory re-scoped upstream); must stay unallowed
 const G3HV = 'GHSA-g3hv-75wg-m249'; // minimatch — live reviewed entry since 2026-11-06
+
+// The 2026-12-08 reviewed set, hand-mirrored from the live `npm audit` at the
+// pinned lock (26 ids: 2 minimatch + 2 glob + 22 node-tar). Written out here,
+// not derived from the production map — a rotation in either direction reddens
+// the exact-set pin below.
+const GLOB_LIVE = ['GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'];
+const MINIMATCH_LIVE = [G3HV, 'GHSA-c859-jr93-m5j4'];
+const TAR_LIVE = [
+  'GHSA-25mm-r35j-6hgm',
+  'GHSA-343g-5v7x-x325',
+  'GHSA-3wwj-8j6r-q339',
+  'GHSA-4pf9-5fpx-xmr6',
+  'GHSA-5qxq-cgm8-6j7r',
+  'GHSA-6wwr-g865-f46r',
+  'GHSA-72fp-85cc-g945',
+  'GHSA-7c32-79xj-j3jp',
+  'GHSA-9239-v992-p74f',
+  'GHSA-98v3-7xjr-fg83',
+  'GHSA-9hmx-4f52-v64x',
+  'GHSA-ffhw-4r4q-5cwv',
+  'GHSA-gvrf-jx37-rjv5',
+  'GHSA-hqgx-p3r3-2cfg',
+  'GHSA-jmj2-9c5q-vw73',
+  'GHSA-mhqm-9wj8-w7r4',
+  'GHSA-mpg7-vg3p-wc3m',
+  'GHSA-p96f-8xj2-g85p',
+  'GHSA-qv2w-fc3h-pm27',
+  'GHSA-rgjp-p5j7-w36x',
+  'GHSA-wpwg-r92p-fjjh',
+  'GHSA-xm6h-2993-3ch9',
+];
+const LIVE_26 = [...GLOB_LIVE, ...MINIMATCH_LIVE, ...TAR_LIVE].sort();
 
 /** v3 npm-audit advisory object for an arbitrary GHSA (url carries the id). */
 function advisory(ghsa, name = 'some-package', severity = 'high') {
@@ -233,8 +274,8 @@ describe('decide — fail-loud verdicts', () => {
 });
 
 describe('allow-list integrity', () => {
-  it('pins the EXACT reviewed set — the 2026-11-06 glob/minimatch pair; any addition, removal or rename is a reviewed-decision violation', () => {
-    expect([...ALLOWED_ADVISORIES.keys()].sort()).toEqual([G3GM, G3HV]);
+  it('pins the EXACT reviewed set — the 2026-12-08 26-id production set (minimatch pair + glob pair + 22-id node-tar wave); any addition, removal or rename is a reviewed-decision violation', () => {
+    expect([...ALLOWED_ADVISORIES.keys()].sort()).toEqual(LIVE_26);
   });
 
   it('keys every entry in the canonical npm-reported GHSA form', () => {
@@ -251,7 +292,11 @@ describe('allow-list integrity', () => {
   });
 
   it('carries removal-plan evidence on every entry (advisory URL + removal ritual + Re-verify-by date, per the header law)', () => {
-    const reviewedPackages = { [G3GM]: 'glob', [G3HV]: 'minimatch' };
+    const reviewedPackages = {
+      ...Object.fromEntries(GLOB_LIVE.map((id) => [id, 'glob'])),
+      ...Object.fromEntries(MINIMATCH_LIVE.map((id) => [id, 'minimatch'])),
+      ...Object.fromEntries(TAR_LIVE.map((id) => [id, 'tar'])),
+    };
     for (const [key, entry] of ALLOWED_ADVISORIES) {
       expect(reviewedPackages, key).toHaveProperty(key); // a new key must be declared here too — fails loud
       expect(entry.package, key).toBe(reviewedPackages[key]);
@@ -262,65 +307,102 @@ describe('allow-list integrity', () => {
   });
 });
 
-describe('2026-11-06 reviewed pair — mirror fixtures against the PRODUCTION list (no injection)', () => {
-  // Report shapes mirror the live `npm audit` at the pinned lock: moderate
-  // severities, npm itself exiting 0 below --audit-level=high. decide() called
+describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION list (no injection)', () => {
+  // Report shapes mirror the live `npm audit` at the pinned lock: npm exits 1
+  // (high-severity tar wave at/above --audit-level=high). decide() called
   // WITHOUT an allowList argument — the exact production path main() takes.
-  it('passes the live glob report (GHSA-3g3m-2fjr-6pw4)', () => {
-    const verdict = decide({ exitCode: 0, stdout: json(v3Report({ glob: [advisory(G3GM, 'glob', 'moderate')] })) });
-    expect(verdict.code).toBe(EXIT_OK);
-    expect(verdict.allowed).toEqual([G3GM]);
-    expect(verdict.unknown).toEqual([]);
-    expect(verdict.clean).toBe(false);
-  });
+  const liveReport = () =>
+    json(v3Report({
+      glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
+      minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
+      tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
+    }));
 
-  it('passes the live minimatch report (GHSA-g3hv-75wg-m249)', () => {
-    const verdict = decide({ exitCode: 0, stdout: json(v3Report({ minimatch: [advisory(G3HV, 'minimatch', 'moderate')] })) });
-    expect(verdict.code).toBe(EXIT_OK);
-    expect(verdict.allowed).toEqual([G3HV]);
-    expect(verdict.unknown).toEqual([]);
-    expect(verdict.clean).toBe(false);
-  });
-
-  it('passes the EXACT current-lock report — both ids together (the standing CI shape)', () => {
+  it('passes the live glob pair report (GHSA-qxr8-q827-836c + GHSA-c6wh-w8c3-cv3g)', () => {
     const verdict = decide({
       exitCode: 0,
-      stdout: json(v3Report({
-        glob: [advisory(G3GM, 'glob', 'moderate')],
-        minimatch: [advisory(G3HV, 'minimatch', 'moderate')],
-      })),
+      stdout: json(v3Report({ glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')) })),
     });
     expect(verdict.code).toBe(EXIT_OK);
-    expect(verdict.allowed).toEqual([G3GM, G3HV]);
+    expect(verdict.allowed).toEqual([...GLOB_LIVE].sort());
     expect(verdict.unknown).toEqual([]);
+    expect(verdict.clean).toBe(false);
   });
 
-  it('reddens the moment ANY third id joins the reviewed pair (subset law survives entry admission)', () => {
+  it('passes the live minimatch pair report (GHSA-g3hv-75wg-m249 + GHSA-c859-jr93-m5j4)', () => {
+    const verdict = decide({
+      exitCode: 0,
+      stdout: json(v3Report({ minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')) })),
+    });
+    expect(verdict.code).toBe(EXIT_OK);
+    expect(verdict.allowed).toEqual([...MINIMATCH_LIVE].sort());
+    expect(verdict.unknown).toEqual([]);
+    expect(verdict.clean).toBe(false);
+  });
+
+  it('passes a single live node-tar id (GHSA-xm6h-2993-3ch9, the quadratic getDirs amplification)', () => {
+    const verdict = decide({
+      exitCode: 1,
+      stdout: json(v3Report({ tar: [advisory('GHSA-xm6h-2993-3ch9', 'tar', 'high')] })),
+    });
+    expect(verdict.code).toBe(EXIT_OK);
+    expect(verdict.allowed).toEqual(['GHSA-xm6h-2993-3ch9']);
+  });
+
+  it('passes the EXACT current-lock report — all 26 ids together (the standing CI shape)', () => {
+    const verdict = decide({ exitCode: 1, stdout: liveReport() });
+    expect(verdict.code).toBe(EXIT_OK);
+    expect(verdict.allowed).toEqual(LIVE_26);
+    expect(verdict.unknown).toEqual([]);
+    expect(verdict.clean).toBe(false);
+  });
+
+  it('reddens the moment ANY third id joins the reviewed set (subset law survives entry admission)', () => {
     const verdict = decide({
       exitCode: 1,
       stdout: json(v3Report({
-        glob: [advisory(G3GM, 'glob', 'moderate')],
-        minimatch: [advisory(G3HV, 'minimatch', 'moderate')],
+        glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
+        minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
+        tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
         evil: [advisory('GHSA-eeee-eeee-eeee', 'evil', 'high')],
       })),
     });
     expect(verdict.code).toBe(EXIT_VIOLATION);
-    expect(verdict.allowed).toEqual([G3GM, G3HV]);
+    expect(verdict.allowed).toEqual(LIVE_26);
     expect(verdict.unknown).toEqual(['GHSA-eeee-eeee-eeee']);
     expect(verdict.problems.join(' ')).toMatch(/NOT on the allow-list: GHSA-eeee-eeee-eeee/);
   });
 
-  it('refuses the retired founding ids even now that the list is non-empty', () => {
-    // Explicit cross-check of the 2026-11-06 state: admitting glob/minimatch
-    // must NEVER read as blanket tolerance — ch52/hp3w are still unknowns.
-    for (const [ghsa, pkg] of [['GHSA-ch52-4w7c-c8xp', 'http-cache-semantics'], [HP3W, 'sprintf-js']]) {
+  it('refuses the retired ids — founding ch52/hp3w AND the dormant-retired 3g3m — even riding the full live report', () => {
+    // Admitting 25 more entries 2026-12-08 must NEVER read as blanket
+    // tolerance: ch52/hp3w are cleared/withdrawn, and 3g3m left the list as
+    // DORMANT (GitHub re-scoped its ranges to exempt our glob@13.0.7) — if npm
+    // ever names any of them again (lock regression, advisory re-extension),
+    // the production list does not cover it and the gate reddens.
+    for (const [ghsa, pkg] of [
+      ['GHSA-ch52-4w7c-c8xp', 'http-cache-semantics'],
+      [HP3W, 'sprintf-js'],
+      [G3GM, 'glob'],
+    ]) {
+      const vulnerabilities = v3Report({
+        glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
+        minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
+        tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
+      }).vulnerabilities;
+      vulnerabilities[pkg] = {
+        name: pkg,
+        severity: 'high',
+        isDirect: false,
+        via: [...(vulnerabilities[pkg]?.via ?? []), advisory(ghsa, pkg)],
+        effects: [],
+      };
       const verdict = decide({
         exitCode: 1,
-        stdout: json(v3Report({ [pkg]: [advisory(ghsa, pkg)], glob: [advisory(G3GM, 'glob', 'moderate')] })),
+        stdout: json({ auditReportVersion: 3, vulnerabilities, metadata: {} }),
       });
       expect(verdict.code, ghsa).toBe(EXIT_VIOLATION);
       expect(verdict.unknown, ghsa).toEqual([ghsa]);
-      expect(verdict.allowed, ghsa).toEqual([G3GM]);
+      expect(verdict.allowed, ghsa).toEqual(LIVE_26);
     }
   });
 });

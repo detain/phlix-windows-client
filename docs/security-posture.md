@@ -15,6 +15,6 @@ finding id, the posture, and where the real fix (if any) lives.
 | WIN-54 | Auto-updater trust is **feed integrity** (TLS + `latest.yml` sha512), not authenticity. Flipping certificate enforcement is owner-gated via `package.json` `flipGate`; see `docs/signing.md` 'Auto-Update Verification'. | Owner (WIN-08 cert provisioning) |
 | WIN-55 | Plain `http://` / `ws://` to LAN servers is supported by design (home-lab servers without TLS). | Accepted |
 | WIN-57 | When DPAPI is unavailable, credential storage falls back to plaintext. Disclosed as an availability choice; a confirm-gate before falling back is a deferred idea. | Deferred |
-| WIN-58 | The `scripts/audit-gate.mjs` advisory allowlist entries (GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249) carry a re-verify date of **2027-02-04**; this date is on the owner calendar. | Owner calendar |
+| WIN-58 | The `scripts/audit-gate.mjs` advisory allowlist carries 26 reviewed dev-chain entries (minimatch g3hv/c859, glob qxr8/c6wh, 22-id node-tar wave) after the 2026-12-08 time-drift wave, each carrying a re-verify date of **2027-03-08**; the 2026-11-06 3g3m entry was retired as dormant that day. These dates are on the owner calendar. | Owner calendar |
 
 Existing `signingPosturePolicy` and `audit-gate` tests must stay green.
