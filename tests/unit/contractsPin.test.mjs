@@ -63,16 +63,17 @@ const LANE_TOKEN = 'S442WINDOWSPINX5V2';
 // 90b79e35 / mcp-scopes 8c92c070 — measured at both peels AND off the installed node), and windows
 // imports none of the rewritten DTO families (this repo's contracts surface is buildPhlixHeaders +
 // the error-code census, grep-measured), so the compile surface is unmoved.
-// The `version` constant MOVES to 0.5.7 with the tag: the honest-field era opened at
+// The `version` constant MOVES to 0.5.9 with the tag: the honest-field era opened at
 // v0.5.2 — commit ac669ca re-normalized the manifest `version` at the tag (measured via
 // git show), firing the lockwalk `manifestVersion: '0.4.7'` override's written retirement
-// condition — and v0.5.3 through v0.5.7 CARRY the honest field (reads 0.5.7 at bedfe69b, measured via
-// git show), so npm writes version 0.5.7 in the lock with no override.
+// condition — and v0.5.3 through v0.5.9 CARRY the honest field (reads 0.5.9 at a7ec45cc, measured
+// off BOTH the official codeload tarball and the installed node), so npm writes version 0.5.9 in
+// the lock with no override.
 // The identity proof remains the `resolved` peel sha.
-const EXPECTED_CONTRACTS_RANGE = 'github:detain/phlix-contracts#v0.5.8';
+const EXPECTED_CONTRACTS_RANGE = 'github:detain/phlix-contracts#v0.5.9';
 const EXPECTED_CONTRACTS_RESOLVED =
-  'git+ssh://git@github.com/detain/phlix-contracts.git#e5a33809e9659ab40325aae4e92411b464ddbcd7';
-const EXPECTED_CONTRACTS_VERSION = '0.5.8';
+  'git+ssh://git@github.com/detain/phlix-contracts.git#a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a';
+const EXPECTED_CONTRACTS_VERSION = '0.5.9';
 
 const root = new URL('../../', import.meta.url);
 const readJson = (rel) => JSON.parse(readFileSync(fileURLToPath(new URL(rel, root)), 'utf8'));
@@ -85,7 +86,7 @@ describe('S442 — @phlix/contracts direct pin is current', () => {
     expect(LANE_TOKEN).toMatch(/^S442/);
   });
 
-  it('declares the v0.5.8 tag in package.json', () => {
+  it('declares the v0.5.9 tag in package.json', () => {
     expect(pkg.devDependencies['@phlix/contracts']).toBe(EXPECTED_CONTRACTS_RANGE);
   });
 
@@ -93,24 +94,24 @@ describe('S442 — @phlix/contracts direct pin is current', () => {
     expect(lock.packages[''].devDependencies['@phlix/contracts']).toBe(EXPECTED_CONTRACTS_RANGE);
   });
 
-  it('resolves the hoisted @phlix/contracts to the v0.5.8 target, not a drifted commit', () => {
+  it('resolves the hoisted @phlix/contracts to the v0.5.9 target, not a drifted commit', () => {
     const entry = lock.packages['node_modules/@phlix/contracts'];
     expect(entry.version).toBe(EXPECTED_CONTRACTS_VERSION);
     expect(entry.resolved).toBe(EXPECTED_CONTRACTS_RESOLVED);
     // The three sources of truth must agree, not just the two on disk: lockwalk's
     // EXPECTED row carries the same tag/peel — and the manifestVersion skew override
     // stays GONE: v0.5.2's release commit re-normalized the manifest `version` field
-    // (measured via git show) and v0.5.3 through v0.5.7 carry the honest field (reads 0.5.7 at
-    // bedfe69b). Rule 1 checks this row against the plain tag-derived version; a
+    // (measured via git show) and v0.5.3 through v0.5.9 carry the honest field (reads 0.5.9 at
+    // a7ec45cc). Rule 1 checks this row against the plain tag-derived version; a
     // hand-revived override goes red here.
     const contracts = EXPECTED['@phlix/contracts'];
-    expect(contracts.tag).toBe('v0.5.8');
-    expect(contracts.sha).toBe('e5a33809e9659ab40325aae4e92411b464ddbcd7');
+    expect(contracts.tag).toBe('v0.5.9');
+    expect(contracts.sha).toBe('a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a');
     expect(contracts.manifestVersion).toBeUndefined();
   });
 });
 
-describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui v0.99.12 re-pin, the ui v0.99.13 carry, the contracts v0.5.5 + ui v0.99.14 cascade, the ui v0.99.15 gate-3 wave, the contracts v0.5.6 + ui v0.99.16 wave-5 cascade, the v0.99.17-v0.99.21 re-pins, the owner v0.99.22 re-pin, the contracts v0.5.7 + ui v0.99.25 together-move, the ui v0.99.26 carry, and the ui v0.99.27 carry — equality era: ui line byte-pinned to the same #v0.5.7 words as root, zero waivers, zero nested copies', () => {
+describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui v0.99.12 re-pin, the ui v0.99.13 carry, the contracts v0.5.5 + ui v0.99.14 cascade, the ui v0.99.15 gate-3 wave, the contracts v0.5.6 + ui v0.99.16 wave-5 cascade, the v0.99.17-v0.99.21 re-pins, the owner v0.99.22 re-pin, the contracts v0.5.7 + ui v0.99.25 together-move, the ui v0.99.26 carry, the ui v0.99.27 carry, and the contracts v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows) — the divergence era returns: ui line byte-pinned to its own #v0.5.8 words, one exact-match waiver, zero nested copies', () => {
   // History of this guard: ui's manifest once requested contracts #v0.4.5 while
   // this repo's direct pin rode higher — the divergence S442 documented and the
   // lockwalk ratified until W82 retired that exception; the W85 dual-repin restored
@@ -145,35 +146,41 @@ describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui 
   // root and ui lock lines hand-edited apart while the installed manifest agrees;
   // STALE-DRIFT — ui's words changing from `#v0.5.7` without a live waiver (the
   // installed tree is the independent witness).
-  it("keeps ui's lock-declared contracts request byte-pinned to its manifest's #v0.5.8 words — EQUAL to root (equality restored at ui v1.0.0)", () => {
+  it("keeps ui's lock-declared contracts request byte-pinned to its manifest's #v0.5.8 words — NOT equal to root (the v0.5.9 divergence era returns)", () => {
     const ui = lock.packages['node_modules/@phlix/ui'];
     expect(ui.dependencies['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.8');
-    // Equality era (carried since v0.99.9, re-confirmed at this move): ui declares the identical
-    // words to the root pin — the divergence-era .not.toBe law stays flipped back to .toBe, and
-    // a hand-split of the two lines (or a ui downgrade to a pre-#v0.5.7-era tag without
-    // re-ratifying a waiver) goes red on both lines until this file is re-measured.
-    // The brief divergence era (contracts v0.5.8 re-pin, ui v0.99.28 still on #v0.5.7) ended at the
-    // ui v1.0.0 re-pin (2026-11-13): ui requests #v0.5.8 outright, the lines are byte-equal again.
-    expect(ui.dependencies['@phlix/contracts']).toBe(pkg.devDependencies['@phlix/contracts']);
+    // Divergence era (returns at the contracts v0.5.9 re-pin, 2026-12-08): root advanced to
+    // `#v0.5.9` while ui v1.0.3's own manifest still requests `#v0.5.8`. The ui line stays
+    // byte-pinned to the manifest's verbatim words — the .toBe-equality law flips back to the
+    // divergence-era .not.toBe, and a hand-split of the two lines (or a ui downgrade to a
+    // pre-#v0.5.8-era tag without re-ratifying a waiver) goes red on both lines until this
+    // file is re-measured. The equality era it replaces: restored at the ui v1.0.0 re-pin
+    // (2026-11-13, ui requesting #v0.5.8 outright, byte-equal to root) and carried through the
+    // v1.0.3 re-pin until THIS wave moved root alone (the estate UI Pin Skew clear).
+    expect(ui.dependencies['@phlix/contracts']).not.toBe(pkg.devDependencies['@phlix/contracts']);
     // The installed tree independently proves the lock line is the manifest's verbatim
     // words, not a hand-edit: falsifying either tag here trips this witness.
     const installed = readJson('node_modules/@phlix/ui/package.json');
     expect(installed.dependencies['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.8');
     // The syncplay request leg tracks the ui manifest era: it rode `#v0.1.6` through
     // v0.99.12–v0.99.14, ADVANCED to `#v0.1.7` with v0.99.15, and RIDES `#v0.1.7` unchanged through
-    // v0.99.25, the v0.99.26 re-pin and this v0.99.27 (measured via git show at 1f906979 AND off
+    // v0.99.25, the v0.99.26 re-pin, the v0.99.27 re-pin and the v1.0.0–v1.0.3 re-pins (measured
+    // via git show at 1381cab3 AND off
     // this installed manifest —
     // the two witnesses must agree by construction).
     expect(installed.dependencies['@phlix/syncplay']).toBe('github:detain/phlix-syncplay#v0.1.7');
-    // The equality era's steady state: zero ratified hoists — the waiver's written
-    // retirement condition (#v0.5.3-or-newer requested outright) fired at ui v0.99.9
-    // and holds through v0.99.12/#v0.5.4, v0.99.13, the v0.99.14/#v0.5.5 move, the
-    // v0.99.15/#v0.5.5 carry, the v0.99.16/#v0.5.6 together-move, the v0.99.17-v0.99.21 and the
-    // owner's v0.99.22 carries at #v0.5.6, the v0.99.25/#v0.5.7 together-move, the v0.99.26 carry, and this
-    // v0.99.27 carry at #v0.5.7 — zero ratified
-    // hoists on either contracts edge throughout. The one exception (the contracts v0.5.8 re-pin's
-    // ui #v0.5.7 waiver, while ui v0.99.28 lagged) retired at the ui v1.0.0 re-pin, 2026-11-13.
-    expect(RATIFIED_HOISTS).toEqual({});
+    // The divergence era's steady state: exactly ONE live waiver — ui's `#v0.5.8` edge over the
+    // hoisted 0.5.9@a7ec45cc copy (this wave, re-added under the same law the v0.5.8-era #v0.5.7
+    // waiver followed; it dies when a ui tag requests `#v0.5.9`-or-newer outright). The written
+    // retirement history stands behind it: the @v0.5.2 waiver fired at ui v0.99.9; the
+    // equality era ran v0.99.9–v1.0.3 with zero ratified hoists; the v0.5.8 re-pin's #v0.5.7
+    // waiver retired at the ui v1.0.0 re-pin (2026-11-13).
+    expect(RATIFIED_HOISTS).toEqual({
+      'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': {
+        version: EXPECTED_CONTRACTS_VERSION,
+        sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
+      },
+    });
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.7']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.2']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.4.7']).toBeUndefined();
@@ -193,7 +200,7 @@ describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui 
     ).toBe(false);
   });
 
-  it('hoists a single @phlix/contracts resolution at the pinned version, v0.5.8 content on disk', () => {
+  it('hoists a single @phlix/contracts resolution at the pinned version, v0.5.9 content on disk', () => {
     const entry = lock.packages['node_modules/@phlix/contracts'];
     expect(entry.version).toBe(EXPECTED_CONTRACTS_VERSION);
     const installed = readJson('node_modules/@phlix/contracts/package.json');
@@ -219,7 +226,10 @@ describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui 
     // back to any older peel, a newer expansion silently mis-labelled, or this line left
     // at an inherited count goes RED here, field or no field. This wave's measurement:
     // 205 codes HELD at the new node (md5 5d1783a7...) — the literal below stays BY MEASUREMENT,
-    // not inheritance.
+    // not inheritance. Re-measured again at the v0.5.9 node (peel a7ec45cc, 2026-12-08 re-pin):
+    // the trio rode byte-identically over v0.5.8→v0.5.9 (error-codes md5 5d1783a71a3c4e12...,
+    // 205 codes, off BOTH the official codeload tarball and the installed node) — held by
+    // measurement, never by inheritance.
     const errorCodes = readJson('node_modules/@phlix/contracts/dist/error-codes.json');
     expect(errorCodes.codes).toHaveLength(205);
   });

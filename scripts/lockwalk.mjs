@@ -241,8 +241,18 @@ const NESTED_NODE_RE = /\/node_modules\/@phlix\/[\w-]+$/;
 //                                         ui->syncplay request rides `#v0.1.7` unchanged from v0.99.15.)
 export const EXPECTED = {
   '@phlix/contracts': {
-    tag: 'v0.5.8',
-    sha: 'e5a33809e9659ab40325aae4e92411b464ddbcd7',
+    tag: 'v0.5.9',
+    sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
+    // v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows, UI Pin Skew clear, ui HELD at v1.0.3):
+    // the honest-field era carries (reads 0.5.9 at a7ec45cc; the manifestVersion override stays RETIRED
+    // — the field measured honest at a7ec45cc off BOTH the official codeload tarball and the installed
+    // node). The trio is HELD byte-identically across v0.5.8→v0.5.9 (error-codes 5d1783a71a3c4e12...
+    // 205 codes RE-MEASURED off this wave's installed node — the census pin holds BY MEASUREMENT, not
+    // assumption; mcp-scopes 8c92c070... held; this repo pins no route-manifest md5). ui v1.0.3's own
+    // manifest STILL requests `#v0.5.8` (measured via git show 1381cab3:package.json AND off the
+    // installed node_modules/@phlix/ui/package.json), so the ui->contracts edge diverges from root
+    // again and is ratified in RATIFIED_HOISTS below.
+    // PRIOR ROW — v0.5.8 (peel e5a33809):
     // v0.5.8 re-pin (2026-11-13, CTR-S14 cascade, ui HELD at v0.99.28): the honest-field era carries
     // (reads 0.5.8 at e5a33809; the manifestVersion override stays RETIRED), so this row walks the
     // plain tag-derived version. ui v0.99.28's own manifest STILL requests `#v0.5.7`, so the
@@ -602,7 +612,19 @@ export const EXPECTED = {
 // outright (measured off the installed node_modules/@phlix/ui/package.json), satisfying the waiver's
 // own retirement condition — equality is restored, both contracts edges ride plain rule 1 onto the one
 // hoisted 0.5.8@e5a33809 copy, and the map is empty again.
-export const RATIFIED_HOISTS = {};
+// The DIVERGENCE ERA RETURNS at the contracts v0.5.9 re-pin (2026-12-08, CI-sweep-1208
+// L-pins-windows): the direct pin advanced to `#v0.5.9` while INSTALLED ui v1.0.3 still requests
+// `#v0.5.8` (measured via git show 1381cab3:package.json AND off the installed
+// node_modules/@phlix/ui/package.json). Fresh exact-match entry under the same law — version AND
+// sha of the hoisted 0.5.9@a7ec45cc copy; npm 11.19.1 observed DEDUPE, not nesting (no nested node
+// in the lock, no nested dir on disk — proven this wave). It dies when a ui tag requests
+// `#v0.5.9`-or-newer outright.
+export const RATIFIED_HOISTS = {
+  'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': {
+    version: '0.5.9',
+    sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
+  },
+};
 
 export function readRepoJson(name) {
   return JSON.parse(readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8'));
