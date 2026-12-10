@@ -83,7 +83,7 @@ Pick the asset that fits:
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
 | **`Phlix-Setup-1.0.0.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
-| **`Phlix.1.0.0.appx`** | APPX package for Store/sideload distribution — built every run, but the Store channel itself is **prepared, not publishable** (unsigned — WIN-08; placeholder Store tiles; no `phlix://` declaration in the package manifest; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
+| **`Phlix.1.0.0.appx`** | APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
 | **`SHA256SUMS.txt`** | SHA-256 hashes of the two installers you download | you want to verify the download (optional) |
 
 Filenames carry the `package.json` version (currently `1.0.0`) and are re-uploaded on each
@@ -419,12 +419,14 @@ For the NSIS installer alone, run the CI nsis leg's exact invocation:
 
 The packaged output will be in the `release/` directory.
 
-**Store-channel posture:** the APPX package is built, but the Windows Store channel is
-**prepared, not publishable** — no signing certificate is provisioned (WIN-08), the
-package carries electron-builder's placeholder Store tiles (the repo ships no tile
-assets), and there is no `phlix://` declaration in the package manifest, so the APPX has
-no manifest-based protocol activation (`phlix://` reaches NSIS installs through the
-runtime registry self-registration in `src/main/index.ts`). See
+**Store-channel posture:** the APPX package is built, and its packaging halves are real —
+the repo ships the Store tile set under `build/appx/` (exact-set gated by
+`scripts/check-assets.mjs`) and `build.protocols` makes the package manifest declare
+`phlix://`, so the APPX has manifest-based protocol activation (NSIS installs keep the
+runtime registry self-registration in `src/main/index.ts`; both arrival paths are
+documented in [`docs/deep-links.md`](docs/deep-links.md)). The Windows Store channel is
+still **prepared, not publishable** — for exactly one remaining reason: no signing
+certificate is provisioned (WIN-08). See
 [`docs/security-posture.md`](docs/security-posture.md) (WIN-08).
 
 ## Testing
@@ -636,9 +638,10 @@ click-through. Both need an owner interactive Windows box to verify end-to-end.
 
 The build workflow produces:
 - **NSIS Installer** - Traditional `.exe` installer (the recommended user-facing install)
-- **APPX Package** - Sideload/Store-format package; built every run, but the Windows
-  Store channel is **prepared, not publishable** (unsigned — WIN-08; placeholder tiles;
-  no `phlix://` declaration in the package manifest) — see
+- **APPX Package** - Sideload/Store-format package; built every run with the repo's real
+  Store tiles and a `phlix://` declaration in the package manifest, but the Windows
+  Store channel is **prepared, not publishable** — the signing certificate is the sole
+  remaining blocker (unsigned — WIN-08) — see
   [`docs/security-posture.md`](docs/security-posture.md)
 
 ## Hub Mode (not yet enterable)
