@@ -315,7 +315,7 @@ export const EXPECTED = {
     // transform 3 widened to the loader's `Promise<PhlixMessages>` types. ui's own runtime ranges
     // (apexcharts/hls.js/vue3-apexcharts) rode unchanged; hoisted resolutions unmoved. Lock delta:
     // exactly pin echo + ui version/resolved + ui's two edge words + syncplay version/resolved
-    // (+ syncplay's honest engines→peerDependencies manifest swap), 10+/10−.
+    // (+ syncplay's honest engines→peerDependencies manifest swap), 9+/9−.
     // PRIOR ROW — v1.0.3 (peel 1381cab3):
     // v1.0.3 re-pin (2026-11-20): the annotated tag (object 2149a26f) peels to 1381cab3 and its
     // manifest reads 1.0.3; plain tag-derived version, no manifestVersion override. THE CONTRACTS
