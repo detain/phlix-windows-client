@@ -18,5 +18,5 @@ A `master` change in `@phlix/ui` does nothing until someone cuts a new tag AND b
 
 **Note (2026-12-04, S-windows-49):** the parenthetical "v1.0.0 at 2026-11-13" in the
 Decision text is a frozen point-in-time observation — decision prose is never
-rewritten here. The live pin is whatever `package.json` carries today (v1.0.3-era
+rewritten here. The live pin is whatever `package.json` carries today (v1.1.0-era
 at this writing); read the manifest, not this ADR, for current values.

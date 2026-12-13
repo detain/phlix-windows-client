@@ -280,13 +280,43 @@ export const EXPECTED = {
     repo: 'git+ssh://git@github.com/detain/phlix-contracts.git',
   },
   '@phlix/syncplay': {
-    tag: 'v0.1.7',
-    sha: '1a80b1d1cbb6d63aa4d3dce0001ff21ac5e85b4d',
+    tag: 'v0.1.10',
+    sha: 'c2fbc3e8aef504be9371e6ae77a28e7ac4579f0b',
+    // ROTATED at the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS): ui v1.1.0's manifest requests
+    // `#v0.1.10` outright (measured via git show ad76a8b5:package.json AND off the installed
+    // node_modules/@phlix/ui/package.json), so the hoisted node followed under plain rule 1 — no
+    // direct pin exists here; this node exists solely as ui's edge resolution. The advance needed
+    // the S450-class targeted `npm update @phlix/syncplay` because a plain install left the hoisted
+    // resolution stale. v0.1.10's annotated tag (object 10f8b621) peels to c2fbc3e8; its manifest
+    // reads 0.1.10 (honest field). Manifest shape moved 0.1.7→0.1.10: the engines block is
+    // replaced by peerDependencies `@phlix/contracts: "*"` — the lock node mirrors that honestly,
+    // disclosed. PRIOR ROW — v0.1.7 (peel 1a80b1d1, rotated in at the ui v0.99.15 gate-3 wave
+    // 2026-11-04): rode every ui edge unchanged from v0.99.15 through v1.0.3.
     repo: 'git+ssh://git@github.com/detain/phlix-syncplay.git',
   },
   '@phlix/ui': {
-    tag: 'v1.0.3',
-    sha: '1381cab3314fd7099991866d1fc0636d140b024d',
+    tag: 'v1.1.0',
+    sha: 'ad76a8b5184fd8d41e77660cc1291e839b8970e1',
+    // v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS): the annotated tag (object a1aee1a2) peels to
+    // ad76a8b5 and its manifest reads 1.1.0; plain tag-derived version, no manifestVersion
+    // override. THE CONTRACTS EDGE CONVERGES — ui v1.1.0's manifest requests `#v0.5.9` OUTRIGHT
+    // (measured via `git show ad76a8b5:package.json` AND off the installed
+    // node_modules/@phlix/ui/package.json; the lock's ui node records the same words), exactly the
+    // waiver's written retirement condition: the `…@v0.5.8` key MISSES, the entry is DELETED, and
+    // the map is present-but-empty again — the FIFTH retirement under this law. Both contracts
+    // edges walk plain rule 1 onto the one hoisted 0.5.9@a7ec45cc copy (npm 11 observed DEDUPE, not
+    // nesting: zero nested nodes in the lock, zero nested dirs on disk, re-proven this wave). THE
+    // SYNCPLAY EDGE ADVANCES — ui requests `#v0.1.10` outright; hoisted node followed under plain
+    // rule 1 (see the syncplay row's rotated comment). Locale posture: GENUINE RE-VENDOR (the ELEVENTH
+    // since v0.99.5 — catalog 650→989 flattened keys, six bundles +~390 lines each) AND a vendored
+    // SHAPE RESHAPE: upstream's static LOCALE_MESSAGES registry became a lazy loader graph
+    // (phlix-ui S-ui-shell-25), so the static registry now lives windows-side in
+    // src/renderer/i18n/ui-locale-static.ts via upstream-sanctioned deep imports, and sync
+    // transform 3 widened to the loader's `Promise<PhlixMessages>` types. ui's own runtime ranges
+    // (apexcharts/hls.js/vue3-apexcharts) rode unchanged; hoisted resolutions unmoved. Lock delta:
+    // exactly pin echo + ui version/resolved + ui's two edge words + syncplay version/resolved
+    // (+ syncplay's honest engines→peerDependencies manifest swap), 10+/10−.
+    // PRIOR ROW — v1.0.3 (peel 1381cab3):
     // v1.0.3 re-pin (2026-11-20): the annotated tag (object 2149a26f) peels to 1381cab3 and its
     // manifest reads 1.0.3; plain tag-derived version, no manifestVersion override. THE CONTRACTS
     // EDGE RIDES UNCHANGED — v1.0.3's manifest requests `#v0.5.8` outright (measured via
@@ -619,12 +649,13 @@ export const EXPECTED = {
 // sha of the hoisted 0.5.9@a7ec45cc copy; npm 11.19.1 observed DEDUPE, not nesting (no nested node
 // in the lock, no nested dir on disk — proven this wave). It dies when a ui tag requests
 // `#v0.5.9`-or-newer outright.
-export const RATIFIED_HOISTS = {
-  'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': {
-    version: '0.5.9',
-    sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
-  },
-};
+// FIRED at the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS): ui v1.1.0 requests `#v0.5.9` outright
+// (measured via git show ad76a8b5:package.json AND off the installed node_modules/@phlix/ui/
+// package.json) — the retirement condition printed above held exactly. The `…@v0.5.8` key now
+// MISSES every edge, the entry is DELETED, and the map is present-but-empty: the FIFTH retirement
+// under this law. Both contracts edges (root + ui's) walk plain rule 1 onto the one hoisted
+// 0.5.9@a7ec45cc copy; the walker measures green on byte-equality.
+export const RATIFIED_HOISTS = {};
 
 export function readRepoJson(name) {
   return JSON.parse(readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8'));

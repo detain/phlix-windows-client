@@ -117,13 +117,13 @@ describe('createPhlixApp messages wiring', () => {
   it('passes the vendored es bundle through as config.messages (registry-driven)', async () => {
     // No test-side registration: the REAL six-bundle registry installed at
     // module load must be what boot hands the seam.
-    const { LOCALE_MESSAGES } = await import('@/i18n/ui-locale-bundles');
+    const { UI_LOCALE_MESSAGES } = await import('@/i18n/ui-locale-static');
     vi.stubEnv('VITE_PHLIX_LOCALE', 'es');
 
     const mod = await import('@/main');
     await mod.boot();
 
-    expect(lastCreatePhlixAppConfig().messages as unknown).toBe(LOCALE_MESSAGES.es);
+    expect(lastCreatePhlixAppConfig().messages as unknown).toBe(UI_LOCALE_MESSAGES.es);
   });
 });
 
@@ -139,8 +139,8 @@ describe('createPhlixApp messages wiring', () => {
  * every entry.
  *
  * phlix-windows-027: buildMenu's server mode no longer carries
- * books/audiobooks/photos/search (dead nav — the v1.0.3 router registers none
- * of their targets), so the live label count is 13 unique ids. The table keeps
+ * books/audiobooks/photos/search (dead nav — the v1.1.0 router registers none
+ * of their targets, re-verified at the 2026-12-12 re-vendor), so the live label count is 13 unique ids. The table keeps
  * those four rows verbatim: it anchors the pre-catalog literals era, and the
  * loop below only consults ids that actually appear in the menu (a dead entry
  * renamed back would find its label here and be caught by the nav-liveness

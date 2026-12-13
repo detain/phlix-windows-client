@@ -547,13 +547,15 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
       resolve(__dirname, '../../node_modules/@phlix/ui/dist/phlix-ui.js'),
       'utf8'
     );
-    expect(uiBundle).toContain('`${t}/player/:id`');
+    expect(uiBundle).toContain('"/player/:id"');
     // v0.99.27 re-vendor (literal byte-ident across the .26→.27 bump): the minified
     // statement at this site reads
     // `let t = e.routerBase ?? "/app", n = [` (the || → ?? nullish sweep in the
     // ui review-cure waves moved the DEFAULT operator; variable letters rotate
     // every build and are deliberately NOT asserted). Re-measured via grep -o over
-    // the installed .27 phlix-ui.js, 2026-11-11; rename-plant law: this literal
+    // the installed .27 phlix-ui.js, 2026-11-11, and CARRIED BYTE-IDENT at the
+    // v1.1.0 re-vendor (re-measured 2026-12-12, PLATE2-WINDOWS); rename-plant law:
+    // this literal
     // is what the bundle actually carries.
     expect(uiBundle).toContain('let t = e.routerBase ?? "/app"');
   });
@@ -562,7 +564,7 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
     // Faithful replica of the vendored engine's installed arms for the keys
     // the relay mirrors (the @phlix/ui shortcuts module's dispatch arms —
     // Space → playPause, ArrowLeft/Right → seekBy(∓5) — cited by symbol:
-    // re-measured at the installed v1.0.3 chunk 2026-12-01; the arms are
+    // re-measured at the installed v1.1.0 chunk 2026-12-12; the arms are
     // byte-equivalent from the first anchors through the current install,
     // and the chunk file names rotate per release, so they are never
     // citable coordinates).
@@ -715,7 +717,7 @@ describe('installFocusGuard defers to the vendored ui player engine (M-WINDOWS-1
  * Ctrl/Cmd+Space all became transport actions because `e.code` is modifier-
  * agnostic. The vendored installer refuses exactly the ctrl/meta/alt
  * set (the @phlix/ui shortcuts module's installer gate — cited by symbol:
- * re-measured at the installed v1.0.3 chunk 2026-12-01 as `e.ctrlKey ||
+ * re-measured at the installed v1.1.0 chunk 2026-12-12 as `e.ctrlKey ||
  * e.metaKey || e.altKey || <text-target guard>`; the same refusal the law
  * was first pinned against at the v0.99.10 and v0.99.27 era chunks, both
  * since re-hashed); off-route the

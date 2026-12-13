@@ -311,7 +311,8 @@ export function buildMenu(appMode: 'server' | 'hub'): MenuItem[] {
   // type exists — fail-closed while the library list is still loading.
   //
   // phlix-windows-027 [review XPARITY R-001]: the `books`, `audiobooks`,
-  // `photos` and `search` entries are GONE. The vendored v1.0.3 router
+  // `photos` and `search` entries are GONE. The vendored v1.1.0 router
+  // (re-verified at the 2026-12-12 re-vendor; class first convicted at v1.0.3)
   // registers no `/app/books`, `/app/audiobooks`, `/app/photo/albums` or
   // `/app/search` route (shell route table dump + the live
   // `router.getRoutes()` census in tests/unit/routeReachability.test.ts —

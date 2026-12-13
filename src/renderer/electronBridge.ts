@@ -254,7 +254,7 @@ function isButtonActivation(el: Element | null): boolean {
  * listener while PlayerPage is mounted — the @phlix/ui shortcuts module's
  * installer attaches it there (armed from the PlayerPage mount path;
  * dispatch: Space → playPause, ArrowLeft/Right → seekBy(∓5) — cited by
- * symbol; re-measured at the installed v1.0.3 chunks 2026-12-01). Both
+ * symbol; re-measured at the installed v1.1.0 chunks 2026-12-12). Both
  * listeners fire on the same event (document-level bubble
  * listeners cannot see each other), so inside the player route one physical
  * keypress would actuate both: Space toggles play→pause→play (stuttered
@@ -287,7 +287,7 @@ export function installFocusGuard(player: BridgePlayer): () => void {
     // Engine parity (R-WINDOWS-11): the vendored installer refuses chords
     // carrying a ctrl/meta/alt modifier — cited by symbol: its keydown gate
     // checks `e.ctrlKey || e.metaKey || e.altKey || <text-target guard>`;
-    // re-measured at the installed v1.0.3 chunk 2026-12-01 — so inside the
+    // re-measured at the installed v1.1.0 chunk 2026-12-12 — so inside the
     // player those chords are already free.
     // Off-route the relay was the sole interceptor and hijacked them:
     // Ctrl/Cmd+Arrow (word navigation), Alt+Arrow (history back/forward) and

@@ -84,7 +84,7 @@ const DEEP_LINK_ALLOW_LIST: Array<{ pattern: RegExp; reason: string }> = [
   // Server-mode pages that appear in hub router but are not in hub menu.
   // These are registered by createPhlixApp but are not hub pages - they're
   // either irrelevant in hub context or would redirect to a selected server.
-  // phlix-windows-027 currency note (v1.0.3): the books/audiobooks/photo-albums
+  // phlix-windows-027 currency note (v1.0.3; census RE-CONFIRMED at v1.1.0, 2026-12-12): the books/audiobooks/photo-albums
   // rows below are INERT at this pin — the shell registers none of those routes
   // in either mode, and buildMenu no longer advertises them (dead nav removed;
   // the nav-liveness guard at the bottom of this file enforces the class).
@@ -226,6 +226,7 @@ describe('route reachability guard', () => {
 // `/app/search` stayed advertised in the server menu after the vendored
 // router stopped carrying them (docs/ui-surface.md flagged DEAD NAV at the
 // v0.98.39 era; at v1.0.3 the live router census convicts a fourth —
+// re-convicted at v1.1.0 (2026-12-12 census: still no route record) —
 // `/app/photo/albums`: the finding's 'photos IS present' note matched only
 // component-internal router.push literals inside dist chunks, never a route
 // record). Extract every nav `to` route and cross-check it against

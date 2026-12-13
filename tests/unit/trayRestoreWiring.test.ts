@@ -419,7 +419,7 @@ describe('tray/second-instance restore wiring (M-WINDOWS-03)', () => {
     // it), so the shared queue+drain delivers on the same tick.
     tracks.ipcOnHandlers.get('deeplink:ready')!({ sender: win.webContents });
     // M-WINDOWS-15: '/app/history' — a real route (registered by the vendored
-    // shell at v1.0.3), and DISTINCT from the notification test's
+    // shell at v1.0.3, re-confirmed at the v1.1.0 2026-12-12 re-vendor), and DISTINCT from the notification test's
     // '/app/settings' (identical URLs inside the 2s dedupe window would be
     // suppressed, not delivered). The former bare '/settings' arm is the dead
     // grammar (zero router records outside the /app base). The former

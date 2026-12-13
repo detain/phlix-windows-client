@@ -128,11 +128,11 @@ describe('S450 — lockwalk: resolutions match requested github-tag pins', () =>
     expect(edges.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('resolves @phlix/syncplay at the requested #v0.1.7 (the ui v0.99.15 edge, advanced from #v0.1.6 via the S450-class targeted advance)', () => {
+  it('resolves @phlix/syncplay at the requested #v0.1.10 (the ui v1.1.0 edge, advanced from #v0.1.7 via the S450-class targeted advance)', () => {
     const entry = lock.packages['node_modules/@phlix/syncplay'];
-    expect(entry.version).toBe('0.1.7');
+    expect(entry.version).toBe('0.1.10');
     expect(entry.resolved).toBe(
-      'git+ssh://git@github.com/detain/phlix-syncplay.git#1a80b1d1cbb6d63aa4d3dce0001ff21ac5e85b4d',
+      'git+ssh://git@github.com/detain/phlix-syncplay.git#c2fbc3e8aef504be9371e6ae77a28e7ac4579f0b',
     );
   });
 
@@ -160,7 +160,7 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
       resolved: 'git+ssh://git@github.com/detain/phlix-syncplay.git#2fdf70bfc90b4b736e7781b6685921d190a2f467',
     };
     const { findings } = walk(broken);
-    expect(findings.some((f) => f.startsWith('request-vs-resolved:') && f.includes('@phlix/syncplay#v0.1.7'))).toBe(true);
+    expect(findings.some((f) => f.startsWith('request-vs-resolved:') && f.includes('@phlix/syncplay#v0.1.10'))).toBe(true);
   });
 
   it('REGRESSION: flags contracts resolution drift on BOTH edges via plain rule 1, in every direction', () => {
@@ -238,24 +238,27 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
       // node_modules/@phlix/ui/package.json) — the identical
       // rule-1 edge must light on the ui edge too (mutating the single hoisted node
       // provably reds both requesters).
-      // Since the contracts v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows) the ui edge
-      // STILL requests `#v0.5.8` (ui v1.0.3's manifest, measured via git show at 1381cab3 AND off
-      // the installed node) and is ratified by the exact-match RATIFIED_HOISTS waiver, so drift on
-      // that edge surfaces as ratified-hoist-drift rather than rule 1 — the waiver names the hoisted
-      // copy, and mutating the node breaks the match on BOTH its fields' worth of proof.
-      const uiRule1 = rv.find((f) => f.includes('node_modules/@phlix/ui requests @phlix/contracts#v0.5.8'));
-      expect(uiRule1).toBeUndefined();
+      // Since the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS) BOTH contracts edges speak the
+      // SAME `#v0.5.9` words: root pins it directly and ui v1.1.0's manifest requests that tag
+      // OUTRIGHT (measured via git show at ad76a8b5 AND off the installed
+      // node_modules/@phlix/ui/package.json; the lock's ui node records the same words). The
+      // RATIFIED_HOISTS waiver FIRED per its own written retirement condition (fifth retirement),
+      // plain rule 1 is restored on the ui edge, and mutating the single hoisted node provably
+      // reds BOTH requesters through rule 1 — the ratified-hoist-drift branch must stay dark.
+      const uiRule1 = rv.find((f) => f.includes('node_modules/@phlix/ui requests @phlix/contracts#v0.5.9'));
+      expect(uiRule1).toBeDefined();
       const uiWaiverEdge = findings.find(
         (f) =>
           f.startsWith('ratified-hoist-drift:') &&
-          f.includes('node_modules/@phlix/ui requests @phlix/contracts#v0.5.8'),
+          f.includes('node_modules/@phlix/ui requests @phlix/contracts#v0.5.9'),
       );
-      expect(uiWaiverEdge).toBeDefined();
+      expect(uiWaiverEdge).toBeUndefined();
     }
   });
 
   it('REGRESSION: flags the ui lock version line moving off the honest tag-derived truth', () => {
-    // v0.99.27 re-pin truth (equality era carried from v0.99.9): the tag manifest's
+    // v1.1.0 re-pin truth (equality era restored at this wave; honest-field era carried
+    // from v0.99.7): the tag manifest's
     // `version` field is HONEST — it reads
     // 0.99.27 at 1f906979 (measured via git show), carrying the honest-field era that
     // OPENED at v0.99.7, when the exact-match `manifestVersion: '0.99.4'` override's
@@ -264,7 +267,7 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
     // Rule 1 checks the lock against the plain TAG-derived version, mirroring the
     // contracts-row retirement at v0.5.2. Three hand-edits must go RED:
     // a) the stale-manifest word 0.99.4 reviving the dead skew;
-    // b) the now-behind word 0.99.26 (this repo's immediately-preceding pin — freshest rollback
+    // b) the now-behind word 1.0.3 (this repo's immediately-preceding pin — freshest rollback
     // material); c) sha-only drift under the
     // honest version. Mutation-proof, exact-match — a hand-revived override cannot
     // make any of these pass, because EXPECTED['@phlix/ui'].manifestVersion is gone
@@ -279,25 +282,25 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
       staleWord.some(
         (f) =>
           f.startsWith('request-vs-resolved:') &&
-          f.includes('@phlix/ui#v1.0.3') &&
+          f.includes('@phlix/ui#v1.1.0') &&
           f.includes('version 0.99.4') &&
-          f.includes('pinned version line reads 1.0.3'),
+          f.includes('pinned version line reads 1.1.0'),
       ),
     ).toBe(true);
 
     const furtherBehind = structuredClone(lock);
     furtherBehind.packages['node_modules/@phlix/ui'] = {
       ...furtherBehind.packages['node_modules/@phlix/ui'],
-      version: '0.99.28',
+      version: '1.0.3',
     };
     const ahead = walk(furtherBehind).findings;
     expect(
       ahead.some(
         (f) =>
           f.startsWith('request-vs-resolved:') &&
-          f.includes('@phlix/ui#v1.0.3') &&
-          f.includes('version 0.99.28') &&
-          f.includes('pinned version line reads 1.0.3'),
+          f.includes('@phlix/ui#v1.1.0') &&
+          f.includes('version 1.0.3') &&
+          f.includes('pinned version line reads 1.1.0'),
       ),
     ).toBe(true);
 
@@ -311,8 +314,8 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
       shaFindings.some(
         (f) =>
           f.startsWith('request-vs-resolved:') &&
-          f.includes('@phlix/ui#v1.0.3') &&
-          f.includes('not the pinned v1.0.3 peel 1381cab3314fd7099991866d1fc0636d140b024d'),
+          f.includes('@phlix/ui#v1.1.0') &&
+          f.includes('not the pinned v1.1.0 peel ad76a8b5184fd8d41e77660cc1291e839b8970e1'),
       ),
     ).toBe(true);
   });
@@ -336,8 +339,8 @@ describe('S450 — the walker discriminates (mutation proofs)', () => {
   });
 });
 
-describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui v0.99.12 re-pin, the ui v0.99.13 re-pin, the contracts v0.5.5 + ui v0.99.14 cascade, the ui v0.99.15 gate-3 wave, the contracts v0.5.6 + ui v0.99.16 wave-5 cascade, the ui v0.99.17 re-pin, the ui v0.99.19 re-pin, the ui v0.99.20 re-pin, the ui v0.99.21 re-pin, the ui v0.99.22 re-pin, the contracts v0.5.7 + ui v0.99.25 wave, the ui v0.99.26 re-pin, and the ui v0.99.27 re-pin, and the ui v0.99.28 re-pin (WIN-S31, 2026-11-12; contracts HELD at #v0.5.7) — the waiver era stays over: zero ratified hoists, byte-equality holds; and the contracts v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows, ui HELD at v1.0.3) — the divergence era returns: one exact-match waiver, ui line byte-pinned to its own words', () => {
-  it('RATIFIED_HOISTS carries exactly one exact-match waiver: ui #v0.5.8 over the hoisted 0.5.9 copy (contracts v0.5.9 re-pin, 2026-12-08 — the divergence era returns; the earlier retirements are history)', () => {
+describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui v0.99.12 re-pin, the ui v0.99.13 re-pin, the contracts v0.5.5 + ui v0.99.14 cascade, the ui v0.99.15 gate-3 wave, the contracts v0.5.6 + ui v0.99.16 wave-5 cascade, the ui v0.99.17 re-pin, the ui v0.99.19 re-pin, the ui v0.99.20 re-pin, the ui v0.99.21 re-pin, the ui v0.99.22 re-pin, the contracts v0.5.7 + ui v0.99.25 wave, the ui v0.99.26 re-pin, and the ui v0.99.27 re-pin, and the ui v0.99.28 re-pin (WIN-S31, 2026-11-12; contracts HELD at #v0.5.7) — the waiver era stays over: zero ratified hoists, byte-equality holds; the contracts v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows, ui HELD at v1.0.3) — the divergence era returns: one exact-match waiver, ui line byte-pinned to its own words; and the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS) — the divergence era CLOSES: the v0.5.8-edge waiver fires per its own written law, zero ratified hoists, byte-equality holds on both contracts edges', () => {
+  it('RATIFIED_HOISTS is present-but-empty: the fifth retirement fired at the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS — the divergence era closes; the earlier eras are history)', () => {
     // The divergence era that opened at the contracts v0.5.3 re-pin (2026-10-01) ENDED
     // at the ui v0.99.9 re-pin (2026-10-03): ui v0.99.9 requests the direct pin
     // `#v0.5.3` outright (measured via git show at cc931723), satisfying the waiver's
@@ -389,53 +392,51 @@ describe('ui v0.99.9 re-pin carried through v0.99.10, the contracts v0.5.4 + ui 
     // installed node — the SEVENTEENTH straight equality-era move;
     // the syncplay edge sits untouched at #v0.1.7 — no waiver in play on any of the four edges). The map stayed
     // present-but-empty —
-    // the steady-state monument of the equality eras (this retirement has now fired four
+    // the steady-state monument of the equality eras (this retirement has now fired FIVE
     // times: v0.4.5-era → v0.99.2, v0.4.7-era → v0.99.6…v0.99.7, v0.5.2-edge era → the
-    // @v0.5.2 waiver's retirement here at v0.99.9) — until the contracts v0.5.9 re-pin
+    // @v0.5.2 waiver's retirement here at v0.99.9, the v0.5.7-edge era → the @v0.5.7 waiver's
+    // retirement at the ui v1.0.0 re-pin, and the v0.5.8-edge era → the @v0.5.8 waiver's
+    // retirement at the ui v1.1.0 re-pin) — the contracts v0.5.9 re-pin
     // (2026-12-08, CI-sweep-1208 L-pins-windows) re-opened the divergence era: the direct pin
     // advanced to `#v0.5.9` while INSTALLED ui v1.0.3 still requests `#v0.5.8` outright (measured
     // via git show 1381cab3:package.json AND off the installed node_modules/@phlix/ui/package.json),
-    // so one exact-match waiver over the hoisted 0.5.9@a7ec45cc copy returns.
-    expect(RATIFIED_HOISTS).toEqual({
-      'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': {
-        version: '0.5.9',
-        sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
-      },
-    });
-    expect(Object.keys(RATIFIED_HOISTS)).toHaveLength(1);
+    // so one exact-match waiver over the hoisted 0.5.9@a7ec45cc copy returned — and the ui v1.1.0
+    // re-pin (2026-12-12, PLATE2-WINDOWS) closed it per the printed condition: ui v1.1.0 requests
+    // `#v0.5.9` outright (measured via git show ad76a8b5:package.json AND off the installed node),
+    // the key misses every edge, and the map is empty again.
+    expect(RATIFIED_HOISTS).toEqual({});
+    expect(Object.keys(RATIFIED_HOISTS)).toHaveLength(0);
   });
 
-  it('dead exception keys stay dead, the live ui waiver key is defined, the ui contracts line is byte-pinned to its own manifest words (#v0.5.8, NOT equal to root #v0.5.9), the ui override stays retired, and the walk is clean', () => {
+  it('dead exception keys stay dead (including the just-retired @v0.5.8 waiver key), the ui contracts line is byte-pinned to the root pin words (#v0.5.9 — the equality era returns at the ui v1.1.0 re-pin), the ui override stays retired, and the walk is clean', () => {
     // Mutation-proof in BOTH directions on the ui→contracts edge: the older divergence
-    // words (#v0.4.5, #v0.4.7, #v0.5.1), the last-retired waiver key (@v0.5.7) and the
-    // equality-era ghost (@v0.5.2) must never silently return as live map keys. The
-    // divergence era returned at the contracts v0.5.9 re-pin (2026-12-08): ui's request is
-    // byte-pinned to its OWN manifest words `#v0.5.8` (ui v1.0.3, measured via git show at
-    // 1381cab3 AND off the installed node), NOT equal to root's `#v0.5.9` — the earlier
-    // together-eras (v0.99.9/v0.99.10/#v0.5.3, v0.5.4/#v0.99.12–v0.99.15, v0.5.6/#v0.99.16,
-    // the v0.99.17/v0.99.19/v0.99.20/v0.99.21/v0.99.22 re-pins, the v0.5.7 + v0.99.25
-    // together-move, the v0.99.26/v0.99.27/v0.99.28 re-pins, and the v1.0.0/v1.0.3
-    // equality era) are history, not the current law. The single hoisted 0.5.9@a7ec45cc
-    // copy satisfies the root edge under plain rule 1 and the ui edge under the exact-match
-    // waiver, with zero walk findings. On the ui row itself: the `manifestVersion: '0.99.4'`
+    // words (#v0.4.5, #v0.4.7, #v0.5.1), the equality-era ghost (@v0.5.2) and BOTH retired
+    // waiver keys (@v0.5.7 retired at the ui v1.0.0 re-pin, @v0.5.8 retired at this ui v1.1.0
+    // re-pin) must never silently return as live map keys. The ui v1.1.0 re-pin (2026-12-12,
+    // PLATE2-WINDOWS) restores the together-era: ui's request is byte-pinned to `#v0.5.9`,
+    // EQUAL to root's words (measured via git show at ad76a8b5 AND off the installed node), and
+    // the single hoisted 0.5.9@a7ec45cc copy satisfies BOTH edges under plain rule 1 with zero
+    // walk findings (npm 11 dedupes — zero nested nodes in the lock, zero nested dirs on disk).
+    // The divergence era (v0.5.3/v0.5.8-era waivers, the v0.99.28–v1.0.3 #v0.5.8 words) is
+    // history, not the current law. On the ui row itself: the `manifestVersion: '0.99.4'`
     // override stays retired — its written condition fired when the v0.99.7 tag
     // normalized the field (measured via git show), carried through v0.99.8 through
-    // v1.0.3 — so a hand-revived override goes red here and the lock's honest 1.0.3 version
+    // v1.1.0 — so a hand-revived override goes red here and the lock's honest 1.1.0 version
     // line is checked against the tag-derived truth.
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.4.5']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.4.7']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.1']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.2']).toBeUndefined();
     expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.7']).toBeUndefined();
-    expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.8']).toBeDefined();
+    expect(RATIFIED_HOISTS['node_modules/@phlix/ui>@phlix/contracts@v0.5.8']).toBeUndefined();
     const ui = lock.packages['node_modules/@phlix/ui'];
-    expect(ui.dependencies['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.8');
-    expect(ui.dependencies['@phlix/contracts']).not.toBe(pkg.devDependencies['@phlix/contracts']);
+    expect(ui.dependencies['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.9');
+    expect(ui.dependencies['@phlix/contracts']).toBe(pkg.devDependencies['@phlix/contracts']);
     const uiRow = EXPECTED['@phlix/ui'];
-    expect(uiRow.tag).toBe('v1.0.3');
-    expect(uiRow.sha).toBe('1381cab3314fd7099991866d1fc0636d140b024d');
+    expect(uiRow.tag).toBe('v1.1.0');
+    expect(uiRow.sha).toBe('ad76a8b5184fd8d41e77660cc1291e839b8970e1');
     expect(uiRow.manifestVersion).toBeUndefined();
-    expect(ui.version).toBe('1.0.3');
+    expect(ui.version).toBe('1.1.0');
     const { findings } = walk(lock);
     expect(findings).toEqual([]);
   });

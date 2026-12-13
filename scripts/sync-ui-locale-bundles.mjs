@@ -43,9 +43,19 @@
  *     future pin moves never require re-deriving the type seam. Value-shape
  *     stays compile-checked; the key-set law lives in the runtime suite
  *     (6-way identity + installed ⊆ bundle + exact bundle-vs-installed set).
- *  3. index.ts registry: `Record<PhlixLocaleCode, PhlixMessages>` becomes
- *     `Record<PhlixLocaleCode, Record<string, Record<string, string>>>` for
- *     the same reason (its values are the relaxed bundles).
+ *  3. index.ts loader types (v1.1.0 era): the upstream barrel reshaped from a
+ *     static `LOCALE_MESSAGES` registry into a lazy loader graph (per-bundle
+ *     dynamic `import()` chunks — phlix-ui S-ui-shell-25). Every occurrence of
+ *     `Promise<PhlixMessages>` becomes
+ *     `Promise<Record<string, Record<string, string>>>` for the same reason as
+ *     transform 2 (its resolutions are the relaxed bundles). The vendored
+ *     barrel therefore exports LOCALE_LOADERS / LOCALE_CODES /
+ *     isPhlixLocaleCode / loadLocaleMessages and NO static registry; the
+ *     windows-side static registry (the app registers all six estate locales
+ *     synchronously at boot) lives in the hand-written sibling adapter
+ *     src/renderer/i18n/ui-locale-static.ts, which deep-imports the six
+ *     vendored bundle files directly — the shape upstream's own v1.1.0
+ *     docblock sanctions for bundled consumers.
  *
  * Usage: node scripts/sync-ui-locale-bundles.mjs [--repo ../phlix-ui] [--ref <sha>]
  * Requires the sibling checkout to contain the pinned ref (git cat-file -e).
@@ -60,7 +70,7 @@ import { join } from 'node:path';
 
 /** Pin the vendor came from — the re-pin cascade updates these two lines only. */
 const SOURCE_BRANCH = 'master';
-const SOURCE_REF = '1381cab3314fd7099991866d1fc0636d140b024d'; // v1.0.3 peel (annotated tag -> commit)
+const SOURCE_REF = 'ad76a8b5184fd8d41e77660cc1291e839b8970e1'; // v1.1.0 peel (annotated tag -> commit)
 const SOURCE_DIR = 'src/i18n/locales';
 const TARGET_DIR = 'src/renderer/i18n/ui-locale-bundles';
 const FILES = ['es.ts', 'fr.ts', 'de.ts', 'it.ts', 'pt_BR.ts', 'ja.ts', 'index.ts'];
@@ -85,8 +95,8 @@ function vendored(file, source) {
   }
   if (file === 'index.ts') {
     out = out
-      .split('Record<PhlixLocaleCode, PhlixMessages>')
-      .join('Record<PhlixLocaleCode, Record<string, Record<string, string>>>');
+      .split('Promise<PhlixMessages>')
+      .join('Promise<Record<string, Record<string, string>>>');
   } else {
     out = out
       .split('satisfies PhlixMessages;')
@@ -133,7 +143,7 @@ const pin = {
   transforms: [
     "drop `import type { PhlixMessages } from '../messages';`",
     "bundles: `satisfies PhlixMessages` -> `satisfies Record<string, Record<string, string>>`",
-    "index: `Record<PhlixLocaleCode, PhlixMessages>` -> `Record<PhlixLocaleCode, Record<string, Record<string, string>>>`",
+    "index: `Promise<PhlixMessages>` -> `Promise<Record<string, Record<string, string>>>` (v1.1.0 loader barrel; static registry moved to src/renderer/i18n/ui-locale-static.ts)",
   ],
   files: Object.fromEntries(
     FILES.map((file) => {

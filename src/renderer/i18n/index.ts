@@ -30,7 +30,7 @@
  */
 import type { PhlixMessagesConfig } from '@phlix/ui';
 import { enOverrides } from './overrides/en';
-import { LOCALE_MESSAGES, type PhlixLocaleCode } from './ui-locale-bundles';
+import { UI_LOCALE_MESSAGES, type PhlixLocaleCode } from './ui-locale-static';
 
 /** Registry keys this client can resolve (English baseline + the six bundles). */
 export const SUPPORTED_LOCALES = ['en', 'es', 'fr', 'de', 'it', 'pt_BR', 'ja'] as const;
@@ -76,11 +76,15 @@ export function registerLocaleOverrides(locale: string, overrides: PhlixMessages
 }
 
 // The six SSOT bundles enter the registry through the same seam tests use.
+// Since the v1.1.0 re-vendor they arrive through the windows-side static
+// adapter (./ui-locale-static.ts): the vendored barrel upstream is a lazy
+// loader graph and exports no static registry for a bundled app to consume.
 // The cast is the documented vendor boundary: the bundles are complete
 // `PhlixMessages`-shaped maps typed loosely by the `satisfies` relaxation in
-// scripts/sync-ui-locale-bundles.mjs (key-set equal to the installed v0.99.5).
-for (const code of Object.keys(LOCALE_MESSAGES) as PhlixLocaleCode[]) {
-  registerLocaleOverrides(code, LOCALE_MESSAGES[code] as unknown as PhlixMessagesConfig);
+// scripts/sync-ui-locale-bundles.mjs (key-set equality against the installed
+// catalog is enforced by tests/unit/i18nLocales.test.ts, re-pinned per wave).
+for (const code of Object.keys(UI_LOCALE_MESSAGES) as PhlixLocaleCode[]) {
+  registerLocaleOverrides(code, UI_LOCALE_MESSAGES[code] as unknown as PhlixMessagesConfig);
 }
 
 /**

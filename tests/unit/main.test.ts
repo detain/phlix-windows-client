@@ -873,7 +873,8 @@ describe('buildMenu', () => {
     }
 
     // phlix-windows-027 [review XPARITY R-001]: books/audiobooks/photos/search were
-    // DEAD NAV — the vendored v1.0.3 router registers none of their targets
+    // DEAD NAV — the vendored v1.1.0 router registers none of their targets
+    // (re-verified at the 2026-12-12 re-vendor; convicted at v1.0.3)
     // (/app/books, /app/audiobooks, /app/photo/albums, /app/search), so each click
     // landed on the catch-all NotFoundPage. They must not return without the route
     // returning upstream; routeReachability.test.ts' nav-liveness guard enforces

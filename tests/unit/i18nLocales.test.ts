@@ -54,6 +54,21 @@
  *     emptyTitle/emptyDescription), six locale files shifted (+26 lines each), the index.ts
  *     pair held (blob b921cc0c both sides), locales tree d5e169d0→72f38393, messages.ts
  *     431bf59c→8ba3d1c4; PIN + SOURCE_REF advanced to the 1f906979 peel); the
+ *     v0.99.28 wave (dfe8fc65 peel) was the TENTH genuine move (566→650 — era
+ *     note in the set-equality test below); the
+ *     v1.0.0/v1.0.2/v1.0.3 npm-pin bumps CARRIED deliberate holds (locale tree
+ *     and messages.ts byte-identical across those peels; PIN stayed at 1f906979).
+ *     RE-VENDORED AGAIN at v1.1.0 (2026-12-12, PLATE2-WINDOWS — the ELEVENTH genuine
+ *     move: the ui catalog widened hard, 650→989 flattened keys, six locale files
+ *     shifted (+~390 lines each), locales tree 72f38393→7e43dc2b — AND the upstream
+ *     barrel itself RESHAPED: the static LOCALE_MESSAGES registry became a lazy
+ *     loader graph (phlix-ui S-ui-shell-25 / decision 009, per-bundle dynamic
+ *     chunks). The vendored set therefore no longer carries a static registry;
+ *     windows owns it now in the hand-written adapter src/renderer/i18n/
+ *     ui-locale-static.ts (deep-imports of the six vendored bundles, key order
+ *     pinned against LOCALE_CODES), and sync transform 3 widened to
+ *     `Promise<PhlixMessages>` → relaxed-promise for the loader types. PIN +
+ *     SOURCE_REF advanced to the ad76a8b5 peel); the
  *     formerly-ahead keys keep focused cross-bundle laws),
  *     placeholder parity, CLDR segment law (incl. the documented
  *     additive exception), diacritics/CJK sanity, and PIN/hash drift guards
@@ -93,7 +108,8 @@ import {
   normalizeLocaleTag,
   type SupportedLocale,
 } from '@/i18n';
-import { LOCALE_MESSAGES } from '@/i18n/ui-locale-bundles';
+import { UI_LOCALE_MESSAGES } from '@/i18n/ui-locale-static';
+import { LOCALE_CODES } from '@/i18n/ui-locale-bundles';
 import {
   WINDOW_OWN_CATALOG_TAGS,
   getWindowLocale,
@@ -123,7 +139,7 @@ const LOCALES = ['es', 'fr', 'de', 'it', 'pt_BR', 'ja'] as const;
 type Locale = (typeof LOCALES)[number];
 const LATIN: readonly Locale[] = ['es', 'fr', 'de', 'it', 'pt_BR'];
 
-const UI_TABLES = LOCALE_MESSAGES as unknown as Record<Locale, Table>;
+const UI_TABLES = UI_LOCALE_MESSAGES as unknown as Record<Locale, Table>;
 const WIN_TABLES: Record<Locale, Table> = {
   es: WIN_ES as unknown as Table,
   fr: WIN_FR as unknown as Table,
@@ -469,7 +485,11 @@ describe('vendored bundles — PIN integrity (runs in CI: needs no sibling)', ()
   });
 
   it('the registry exposes precisely the six estate locales', () => {
-    expect(Object.keys(LOCALE_MESSAGES).sort()).toEqual([...LOCALES].sort());
+    expect(Object.keys(UI_LOCALE_MESSAGES).sort()).toEqual([...LOCALES].sort());
+    // v1.1.0 reshape law: the windows-side static registry keys mirror the
+    // upstream loader barrel's LOCALE_CODES in order (the loader graph and the
+    // static adapter must never drift apart in which tags they expose).
+    expect(Object.keys(UI_LOCALE_MESSAGES)).toEqual([...LOCALE_CODES]);
   });
 });
 
@@ -483,7 +503,7 @@ describe.skipIf(!SIBLING_PRESENT)(
       const applyTransforms = (file: string, source: string): string => {
         let out = source.split("import type { PhlixMessages } from '../messages';\n").join('');
         out = file === 'index.ts'
-          ? out.split('Record<PhlixLocaleCode, PhlixMessages>').join('Record<PhlixLocaleCode, Record<string, Record<string, string>>>')
+          ? out.split('Promise<PhlixMessages>').join('Promise<Record<string, Record<string, string>>>')
           : out.split('satisfies PhlixMessages;').join('satisfies Record<string, Record<string, string>>;');
         return out;
       };

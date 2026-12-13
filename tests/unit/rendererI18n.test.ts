@@ -16,7 +16,7 @@ import {
   registerLocaleOverrides,
   resolveLocale
 } from '@/i18n';
-import { LOCALE_MESSAGES } from '@/i18n/ui-locale-bundles';
+import { UI_LOCALE_MESSAGES } from '@/i18n/ui-locale-static';
 // S-windows-21: brand-posture + register census over the windows-own catalogs
 // (direct module imports per the overlayI18n.test.ts precedent — index.ts
 // does not re-export the individual catalogs).
@@ -101,7 +101,7 @@ describe('messagesForLocale registry', () => {
 });
 
 describe('vendored locale bundles are registered (feat/i18n-locales)', () => {
-  const BUNDLE_TABLE = LOCALE_MESSAGES as unknown as Record<string, Record<string, Record<string, string>>>;
+  const BUNDLE_TABLE = UI_LOCALE_MESSAGES as unknown as Record<string, Record<string, Record<string, string>>>;
 
   it('es/fr/de/it/ja resolve to their registered bundle object (identity, not a copy)', () => {
     for (const code of ['es', 'fr', 'de', 'it', 'ja'] as const) {
