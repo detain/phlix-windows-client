@@ -27,7 +27,11 @@
  *  - codecov/…              303a32d7… = v7.1.1 — the peel the estate recorded
  *                           for its codecov→v6 bump (phlix-mobile 3bec415).
  *  - setup-node             949feb24… = v7.1.0 — no estate pin existed; live
- *                           v6 HEAD at resolution time.
+ *                           v6 HEAD at resolution time. Bumped 2026-12-16 to
+ *                           8fccf151… = v7.2.0 (dep-wave-1216: upstream
+ *                           refs/tags/v7.2.0 ls-remote-resolved straight to
+ *                           that commit — lightweight tag; all six build.yml
+ *                           seats and this ledger moved in the same commit).
  *  - upload-artifact        cf430e03… = v7.0.2 — live v7 HEAD; the earlier
  *                           estate freeze (phlix-console 043fb46d, v7.0.1) is
  *                           one patch BEHIND the float's current target — the
@@ -66,7 +70,7 @@ const workflowsDir = path.join(repoRoot, '.github', 'workflows');
 const PIN_LEDGER = {
   'actions/checkout': { commit: '3d3c42e5aac5ba805825da76410c181273ba90b1', version: 'v7.0.1' },
   'actions/cache': { commit: '55cc8345863c7cc4c66a329aec7e433d2d1c52a9', version: 'v6.1.0' },
-  'actions/setup-node': { commit: '949feb2413d6458794dcd2491c4babbbce0c15c1', version: 'v7.1.0' },
+  'actions/setup-node': { commit: '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', version: 'v7.2.0' },
   'actions/upload-artifact': { commit: 'cf430e030ddbb5b0abf93d22962f4752f3646cd9', version: 'v7.0.2' },
   'actions/download-artifact': { commit: '9000827ccba6bdab643e8b6fd33ac0654aef8333', version: 'v8.0.2' },
   'codecov/codecov-action': { commit: '303a32d7a59b442fa8d48b6a1cc6825c09c847a5', version: 'v7.1.1' },
