@@ -243,6 +243,9 @@ export const EXPECTED = {
   '@phlix/contracts': {
     tag: 'v0.5.9',
     sha: 'a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
+    // HELD at the ui v1.1.1 re-pin (2026-12-16, uiwin wave): direct pin UNMOVED; ui v1.1.1's
+    // manifest still requests `#v0.5.9` outright (measured via git show 6f96158cf:package.json
+    // AND off the installed node), so the equality era carries and the waiver map stays empty.
     // v0.5.9 re-pin (2026-12-08, CI-sweep-1208 L-pins-windows, UI Pin Skew clear, ui HELD at v1.0.3):
     // the honest-field era carries (reads 0.5.9 at a7ec45cc; the manifestVersion override stays RETIRED
     // — the field measured honest at a7ec45cc off BOTH the official codeload tarball and the installed
@@ -282,6 +285,9 @@ export const EXPECTED = {
   '@phlix/syncplay': {
     tag: 'v0.1.10',
     sha: 'c2fbc3e8aef504be9371e6ae77a28e7ac4579f0b',
+    // HELD CARRIED at the ui v1.1.1 re-pin (2026-12-16, uiwin wave): v1.1.1's manifest requests
+    // `#v0.1.10` with words byte-ident to v1.1.0's (measured via git show 6f96158cf:package.json
+    // AND off the installed node) — the hoisted resolution and this row are UNMOVED.
     // ROTATED at the ui v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS): ui v1.1.0's manifest requests
     // `#v0.1.10` outright (measured via git show ad76a8b5:package.json AND off the installed
     // node_modules/@phlix/ui/package.json), so the hoisted node followed under plain rule 1 — no
@@ -295,8 +301,28 @@ export const EXPECTED = {
     repo: 'git+ssh://git@github.com/detain/phlix-syncplay.git',
   },
   '@phlix/ui': {
-    tag: 'v1.1.0',
-    sha: 'ad76a8b5184fd8d41e77660cc1291e839b8970e1',
+    tag: 'v1.1.1',
+    sha: '6f96158cf28d2079d617dda2c2f321f551648204',
+    // v1.1.1 re-pin (2026-12-16, uiwin wave): the annotated tag (object 0ba17a5f) peels to
+    // 6f96158c and its manifest reads 1.1.1; plain tag-derived version, no manifestVersion
+    // override. The payload is ui's themeTokens/usePreferencesStore cure + dist rebuild — it
+    // touches NEITHER src/i18n NOR the dependency manifest: v1.1.1 still requests `#v0.5.9` and
+    // `#v0.1.10` outright (measured via `git show 6f96158cf:package.json` AND off the installed
+    // node_modules/@phlix/ui/package.json), so the equality era HOLDS CARRIED: the RATIFIED_HOISTS
+    // map stays present-but-empty (a SIXTH firing would need ui's words to fall behind root's —
+    // they did not), both contracts edges walk plain rule 1 onto the one hoisted 0.5.9@a7ec45cc
+    // copy (re-proven this wave: zero nested nodes in the lock, zero nested dirs on disk), and the
+    // syncplay hoist rides v0.1.10@c2fbc3e8 UNCHANGED — the era-pin legs for that edge
+    // (lockwalk.test 'resolves @phlix/syncplay at the requested #v0.1.10' and the contractsPin
+    // syncplay leg) measured GREEN before AND after the re-pin, so no rotation was due. Locale
+    // posture: DELIBERATE HOLD (the ELEVENTH since v0.99.5): `git diff ad76a8b5..6f96158cf --
+    // src/i18n` is EMPTY and all seven source hashes are byte-ident; the re-vendor re-run at the
+    // advanced 6f96158cf SOURCE_REF rewrote PIN's ref line only, the seven bundles stayed
+    // byte-identical (measured). Vendored-dist identity of THIS tag: phlix-ui.js md5
+    // 28f5316ebf99e5e2..., player.js md5 68b068c5be163246... — both proven off the installed tree.
+    // Lock delta: exactly pin echo + ui version/resolved, 3+/3−; ui's two edge words rode
+    // unchanged, as did every hoisted resolution.
+    // PRIOR ROW — v1.1.0 (peel ad76a8b5):
     // v1.1.0 re-pin (2026-12-12, PLATE2-WINDOWS): the annotated tag (object a1aee1a2) peels to
     // ad76a8b5 and its manifest reads 1.1.0; plain tag-derived version, no manifestVersion
     // override. THE CONTRACTS EDGE CONVERGES — ui v1.1.0's manifest requests `#v0.5.9` OUTRIGHT
@@ -655,6 +681,9 @@ export const EXPECTED = {
 // MISSES every edge, the entry is DELETED, and the map is present-but-empty: the FIFTH retirement
 // under this law. Both contracts edges (root + ui's) walk plain rule 1 onto the one hoisted
 // 0.5.9@a7ec45cc copy; the walker measures green on byte-equality.
+// CARRIED at the ui v1.1.1 re-pin (2026-12-16, uiwin wave): v1.1.1's contracts words are byte-ident
+// to v1.1.0's `#v0.5.9` (git show at 6f96158cf + installed-node witness), so the equality era
+// continues — no sixth firing — and the map stays present-but-empty.
 export const RATIFIED_HOISTS = {};
 
 export function readRepoJson(name) {

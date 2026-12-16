@@ -68,7 +68,11 @@
  *     ui-locale-static.ts (deep-imports of the six vendored bundles, key order
  *     pinned against LOCALE_CODES), and sync transform 3 widened to
  *     `Promise<PhlixMessages>` → relaxed-promise for the loader types. PIN +
- *     SOURCE_REF advanced to the ad76a8b5 peel); the
+ *     SOURCE_REF advanced to the ad76a8b5 peel); the v1.1.1 re-pin
+ *     (2026-12-16, uiwin) CARRIED as a deliberate HOLD — src/i18n diff empty
+ *     across ad76a8b5..6f96158cf, all seven source hashes byte-identical,
+ *     catalog 989, ref advance only (PIN + SOURCE_REF moved to the 6f96158cf
+ *     peel); the
  *     formerly-ahead keys keep focused cross-bundle laws),
  *     placeholder parity, CLDR segment law (incl. the documented
  *     additive exception), diacritics/CJK sanity, and PIN/hash drift guards
