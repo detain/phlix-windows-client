@@ -44,6 +44,17 @@
  * `npm audit fix --dry-run` on the updated lock reproduces all 26 ids
  * unchanged, so in-range remedy is npm-provably exhausted (cross-major moves
  * refused per S430). Each entry below carries its own measured evidence.
+ * The 2026-12-16 dep-wave addition (owner's 1706867e 'updated libs' lock):
+ * GHSA-rfgr-cjwv-66j6 (semver — ReDoS in range parsing, moderate, no CVE)
+ * entered the reported set via TWO nested semver@7.7.4 copies held by parents
+ * AT THEIR PUBLISHED LATEST (app-builder-lib 26.18.0 and electron-updater
+ * 6.8.11 both declare ~7.7.3; the 7.7.x line tops out at the flagged 7.7.4;
+ * patched 7.8.6 is out of every declared range; npm's own fixAvailable is an
+ * electron-updater MAJOR DOWNGRADE to 6.6.8 — rejected per the ch52-era
+ * precedent). Admitted as the list's FIRST non-dev-chain reviewed decision,
+ * because one carrier copy ships inside the packaged auto-updater: the
+ * justification below names that copy honestly and rests on the update-feed
+ * trust boundary. The list now carries 27 reviewed decisions.
  *
  * ADDING AN ENTRY (the reviewed-decision law): only for an advisory that is
  * LIVE in the reported set, has no fix inside any declared parent range, and
@@ -73,10 +84,11 @@ export const EXIT_STRUCTURE_ERROR = 2;
 // 2026-10-29 → 2026-11-06 the list was EMPTY (both founding entries retired
 // for good: ch52 took 4.3.0 in-range 2026-10-08; hp3w WITHDRAWN upstream
 // 2026-10-22, never reported again). Since the 2026-12-08 wave the list carries
-// 26 reviewed decisions: the minimatch pair g3hv/c859, the glob pair qxr8/c6wh
-// and the 22-id node-tar December disclosure wave — every one dev-chain-only
-// with measured no-in-range-fix evidence, a removal plan, and mirror fixtures
-// in tests/unit/audit-gate.test.mjs. The 2026-11-06 glob entry 3g3m was
+// 27 reviewed decisions: the minimatch pair g3hv/c859, the glob pair qxr8/c6wh,
+// the 22-id node-tar December disclosure wave and the single 2026-12-16 semver
+// entry rfgr (NON-dev-chain — see its own justification), every one with
+// measured no-in-range-fix evidence, a removal plan, and mirror fixtures in
+// tests/unit/audit-gate.test.mjs. The 2026-11-06 glob entry 3g3m was
 // RETIRED there as dormant (upstream re-scoped the advisory; npm no longer
 // names it against our lock) and keeps a must-stay-gone test.
 // Family evidence below is composed from shared fragments — pure string data,
@@ -435,6 +447,14 @@ export const ALLOWED_ADVISORIES = new Map([
         'High / CWE-400: PathReservations.getDirs() quadratic memory amplification via unbounded symlink linkpaths — advisory range <8.0.0 flags the installed 7.5.24.',
         'GHSA-xm6h-2993-3ch9',
       ),
+    },
+  ],
+  [
+    'GHSA-rfgr-cjwv-66j6',
+    {
+      package: 'semver',
+      justification:
+        'Moderate / CWE-400+770: ReDoS in range parsing — advisory range >=7.0.0 <7.8.6 (no CVE assigned) flags TWO nested semver@7.7.4 copies, each held by a parent declaring ~7.7.3: app-builder-lib/node_modules/semver (dev packaging chain — the hoisted root semver is the 6.3.2 major line, NOT flagged) and electron-updater/node_modules/semver. THIS IS THE LIST\'S FIRST NON-DEV-CHAIN ENTRY, named honestly: the electron-updater copy ships inside the packaged app\'s auto-updater. NO FIX INSIDE ANY DECLARED PARENT RANGE: patched 7.8.6 sits above the ~7.7.3 ceiling (>=7.7.3 <7.8.0), and MEASURED 2026-12-16 the 7.7.x line itself TOPS OUT at the flagged 7.7.4 (npm view semver@7.7.x — 7.7.1–7.7.4), so no in-line move clears it; BOTH parents are at their published LATEST (electron-updater@latest = installed 6.8.11, app-builder-lib@latest = installed 26.18.0 via electron-builder@latest 26.18.0) and each STILL declares ~7.7.3 — whole-tree npm update provably cannot move this id. npm\'s own fixAvailable is electron-updater 6.6.8 — a semver-MAJOR DOWNGRADE of the shipped auto-updater — REJECTED per the ch52-era precedent (downgrading this toolchain regresses real security fixes); cross-line forcing via overrides is the S430 dodge-class, refused. RUNTIME SURFACE ANALYSIS (why tolerable despite shipping): electron-updater feeds semver ONLY version strings from this app\'s own update manifest — a GitHub Releases feed over HTTPS under owner control; an attacker able to inject a pathological range string there already controls the release channel and could publish a malicious installer instead (a strictly more-capable position), so the ReDoS adds no new capability — worst case is an updater-check stall; no peer- or network-supplied input reaches a semver parse at runtime. UPSTREAM WATCH (the removal plan): the moment electron-updater OR app-builder-lib declares a semver range admitting >=7.8.6 — run npm update && node scripts/audit-gate.mjs, then REMOVE this entry and its mirror fixtures in tests/unit/audit-gate.test.mjs. Re-verify advisory status and parent declarations by 2027-03-08: https://github.com/advisories/GHSA-rfgr-cjwv-66j6',
     },
   ],
 ]);

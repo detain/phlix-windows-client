@@ -34,8 +34,10 @@
  * 13.0.7 line; npm stopped naming it), and 25 ids admitted as reviewed
  * decisions (22 node-tar + glob qxr8/c6wh + minimatch c859 — all dev-chain,
  * all surviving `npm update` AND `npm audit fix --dry-run` unchanged). The
- * mirror fixtures below now mirror that 26-id production set; 3g3m joined the
- * founding ids on the must-stay-gone roster.
+ * mirror fixtures below now mirror that production set (26 ids from 2026-12-08,
+ * plus the single 2026-12-16 semver entry rfgr admitted by the dep-wave as the
+ * list's FIRST non-dev-chain reviewed decision — see its justification); 3g3m
+ * joined the founding ids on the must-stay-gone roster.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -54,10 +56,10 @@ const SYNTH = 'GHSA-synth-etst-0001';
 const G3GM = 'GHSA-3g3m-2fjr-6pw4'; // glob — RETIRED dormant 2026-12-08 (advisory re-scoped upstream); must stay unallowed
 const G3HV = 'GHSA-g3hv-75wg-m249'; // minimatch — live reviewed entry since 2026-11-06
 
-// The 2026-12-08 reviewed set, hand-mirrored from the live `npm audit` at the
-// pinned lock (26 ids: 2 minimatch + 2 glob + 22 node-tar). Written out here,
-// not derived from the production map — a rotation in either direction reddens
-// the exact-set pin below.
+// The reviewed set, hand-mirrored from the live `npm audit` at the pinned lock
+// (27 ids: 2 minimatch + 2 glob + 22 node-tar from 2026-12-08 + 1 semver from
+// 2026-12-16). Written out here, not derived from the production map — a
+// rotation in either direction reddens the exact-set pin below.
 const GLOB_LIVE = ['GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'];
 const MINIMATCH_LIVE = [G3HV, 'GHSA-c859-jr93-m5j4'];
 const TAR_LIVE = [
@@ -84,7 +86,8 @@ const TAR_LIVE = [
   'GHSA-wpwg-r92p-fjjh',
   'GHSA-xm6h-2993-3ch9',
 ];
-const LIVE_26 = [...GLOB_LIVE, ...MINIMATCH_LIVE, ...TAR_LIVE].sort();
+const SEMVER_LIVE = ['GHSA-rfgr-cjwv-66j6']; // semver — live reviewed entry since 2026-12-16 (non-dev-chain: electron-updater ships a copy)
+const LIVE_27 = [...GLOB_LIVE, ...MINIMATCH_LIVE, ...TAR_LIVE, ...SEMVER_LIVE].sort();
 
 /** v3 npm-audit advisory object for an arbitrary GHSA (url carries the id). */
 function advisory(ghsa, name = 'some-package', severity = 'high') {
@@ -274,8 +277,8 @@ describe('decide — fail-loud verdicts', () => {
 });
 
 describe('allow-list integrity', () => {
-  it('pins the EXACT reviewed set — the 2026-12-08 26-id production set (minimatch pair + glob pair + 22-id node-tar wave); any addition, removal or rename is a reviewed-decision violation', () => {
-    expect([...ALLOWED_ADVISORIES.keys()].sort()).toEqual(LIVE_26);
+  it('pins the EXACT reviewed set — the 2026-12-08 26-id production set plus the 2026-12-16 semver entry (minimatch pair + glob pair + 22-id node-tar wave + semver rfgr); any addition, removal or rename is a reviewed-decision violation', () => {
+    expect([...ALLOWED_ADVISORIES.keys()].sort()).toEqual(LIVE_27);
   });
 
   it('keys every entry in the canonical npm-reported GHSA form', () => {
@@ -296,6 +299,7 @@ describe('allow-list integrity', () => {
       ...Object.fromEntries(GLOB_LIVE.map((id) => [id, 'glob'])),
       ...Object.fromEntries(MINIMATCH_LIVE.map((id) => [id, 'minimatch'])),
       ...Object.fromEntries(TAR_LIVE.map((id) => [id, 'tar'])),
+      ...Object.fromEntries(SEMVER_LIVE.map((id) => [id, 'semver'])),
     };
     for (const [key, entry] of ALLOWED_ADVISORIES) {
       expect(reviewedPackages, key).toHaveProperty(key); // a new key must be declared here too — fails loud
@@ -316,6 +320,7 @@ describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION lis
       glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
       minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
       tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
+      semver: SEMVER_LIVE.map((id) => advisory(id, 'semver', 'moderate')),
     }));
 
   it('passes the live glob pair report (GHSA-qxr8-q827-836c + GHSA-c6wh-w8c3-cv3g)', () => {
@@ -349,10 +354,20 @@ describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION lis
     expect(verdict.allowed).toEqual(['GHSA-xm6h-2993-3ch9']);
   });
 
-  it('passes the EXACT current-lock report — all 26 ids together (the standing CI shape)', () => {
+  it('passes the live semver id (GHSA-rfgr-cjwv-66j6, the non-dev-chain entry admitted 2026-12-16)', () => {
+    const verdict = decide({
+      exitCode: 1,
+      stdout: json(v3Report({ semver: [advisory('GHSA-rfgr-cjwv-66j6', 'semver', 'moderate')] })),
+    });
+    expect(verdict.code).toBe(EXIT_OK);
+    expect(verdict.allowed).toEqual(['GHSA-rfgr-cjwv-66j6']);
+    expect(verdict.unknown).toEqual([]);
+  });
+
+  it('passes the EXACT current-lock report — all 27 ids together (the standing CI shape)', () => {
     const verdict = decide({ exitCode: 1, stdout: liveReport() });
     expect(verdict.code).toBe(EXIT_OK);
-    expect(verdict.allowed).toEqual(LIVE_26);
+    expect(verdict.allowed).toEqual(LIVE_27);
     expect(verdict.unknown).toEqual([]);
     expect(verdict.clean).toBe(false);
   });
@@ -364,11 +379,12 @@ describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION lis
         glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
         minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
         tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
+        semver: SEMVER_LIVE.map((id) => advisory(id, 'semver', 'moderate')),
         evil: [advisory('GHSA-eeee-eeee-eeee', 'evil', 'high')],
       })),
     });
     expect(verdict.code).toBe(EXIT_VIOLATION);
-    expect(verdict.allowed).toEqual(LIVE_26);
+    expect(verdict.allowed).toEqual(LIVE_27);
     expect(verdict.unknown).toEqual(['GHSA-eeee-eeee-eeee']);
     expect(verdict.problems.join(' ')).toMatch(/NOT on the allow-list: GHSA-eeee-eeee-eeee/);
   });
@@ -388,6 +404,7 @@ describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION lis
         glob: GLOB_LIVE.map((id) => advisory(id, 'glob', 'moderate')),
         minimatch: MINIMATCH_LIVE.map((id) => advisory(id, 'minimatch', 'moderate')),
         tar: TAR_LIVE.map((id) => advisory(id, 'tar', 'high')),
+        semver: SEMVER_LIVE.map((id) => advisory(id, 'semver', 'moderate')),
       }).vulnerabilities;
       vulnerabilities[pkg] = {
         name: pkg,
@@ -402,7 +419,7 @@ describe('2026-12-08 reviewed set — mirror fixtures against the PRODUCTION lis
       });
       expect(verdict.code, ghsa).toBe(EXIT_VIOLATION);
       expect(verdict.unknown, ghsa).toEqual([ghsa]);
-      expect(verdict.allowed, ghsa).toEqual(LIVE_26);
+      expect(verdict.allowed, ghsa).toEqual(LIVE_27);
     }
   });
 });
