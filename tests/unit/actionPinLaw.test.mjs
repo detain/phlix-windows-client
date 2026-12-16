@@ -40,7 +40,17 @@
  *                           = v8.0.1 predates the v8.0.2 patch).
  *  - softprops/…            8a0cd651… = v3.0.4 — live v3 HEAD; console/mobile
  *                           froze v3.0.2 (3d0d9888) before v3.0.3 shipped.
+ *                           Bumped 2026-12-16 to ceb6a26d… = v3.0.6
+ *                           (dep-wave-1216 rider: upstream refs/tags/v3.0.6
+ *                           ls-remote-resolved straight to that commit —
+ *                           lightweight tag; the one build.yml seat and this
+ *                           ledger moved in the same commit).
  *  - github/codeql-action   33d7b85d… = v4.39.3 — live v4 HEAD (v4.39.3 tag).
+ *                           Bumped 2026-12-16 to faf3e3d1… = v4.39.7
+ *                           (dep-wave-1216 rider: upstream refs/tags/v4.39.7
+ *                           ls-remote-resolved straight to that commit —
+ *                           lightweight tag; init + analyze seats and this
+ *                           ledger moved in the same commit).
  *
  * Bump procedure: re-resolve refs/tags/{major} upstream, move BOTH the commit
  * and the comment together, and re-pin this ledger in the same commit — a
@@ -75,8 +85,8 @@ const PIN_LEDGER = {
   'actions/download-artifact': { commit: '9000827ccba6bdab643e8b6fd33ac0654aef8333', version: 'v8.0.2' },
   'codecov/codecov-action': { commit: '303a32d7a59b442fa8d48b6a1cc6825c09c847a5', version: 'v7.1.1' },
   'codacy/codacy-coverage-reporter-action': { commit: '89d6c85cfafaec52c72b6c5e8b2878d33104c699', version: 'v1.3.0' },
-  'softprops/action-gh-release': { commit: '8a0cd651e5b2365bd640854a3fa5dfc70e4875f3', version: 'v3.0.4' },
-  'github/codeql-action': { commit: '33d7b85da1a04171e211befe2c739303b9a4c066', version: 'v4.39.3' },
+  'softprops/action-gh-release': { commit: 'ceb6a26d4ab1ac6773a072d0c1d6130913baae18', version: 'v3.0.6' },
+  'github/codeql-action': { commit: 'faf3e3d1797bc5b1e86869552ce4a683cbc8d678', version: 'v4.39.7' },
 };
 
 const workflowFiles = readdirSync(workflowsDir).filter((f) => /\.ya?ml$/.test(f)).sort();

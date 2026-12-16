@@ -762,7 +762,7 @@ jobs:
           cat artifacts/nsis/latest.yml
 
       - name: Create Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@ceb6a26d4ab1ac6773a072d0c1d6130913baae18 # v3.0.6
         with:
           draft: false
           # m30: -rc counts too — a 1.1.0-rc.1 tag must NOT publish as a
