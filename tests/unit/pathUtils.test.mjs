@@ -7,7 +7,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isPathSafe } from '../../dist/main/pathUtils.js';
+// S-windows-037 (windows-019): import the SOURCE through vitest's TS
+// transform, sibling-test pattern (see tests/unit/protocolHandler.test.ts)
+// — importing dist/main/pathUtils.js pinned the test to a stale build.
+import { isPathSafe } from '../../src/main/pathUtils';
 import * as path from 'path';
 
 // Use a temp directory as the "renderer dist" base for testing
