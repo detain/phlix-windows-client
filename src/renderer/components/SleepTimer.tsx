@@ -187,14 +187,24 @@ const SleepTimer = defineComponent({
     };
 
     /**
-     * m1 cure: ramp the video element's volume down in FADE_STEP_MS ticks over
-     * FADE_DURATION_MS, pause at zero, then restore the pre-fade volume so the
-     * next playback starts as loud as the user left it. (Volume is not a CSS
-     * property — the old `style.transition = 'volume …'` was a fiction that cut
-     * audio to zero instantly.)
+     * m1 cure + windows-045 cure: ramp the volume down in FADE_STEP_MS ticks
+     * over FADE_DURATION_MS, pause at zero, then restore the pre-fade level so
+     * the next playback starts as loud as the user left it. (Volume is not a
+     * CSS property — the old `style.transition = 'volume …'` was a fiction that
+     * cut audio to zero instantly.)
+     *
+     * The ramp is STORE-driven (windows-045): every step goes through the
+     * player store's volume API and the previous level is read from the store,
+     * never from the DOM element. The vendored player owns the store→element
+     * binding, so the <video> follows each step for free. Writing
+     * `videoEl.volume` here bypassed the store: the slider and every other
+     * consumer of `player.volume` kept reporting the pre-fade level while the
+     * audio sank, and the store's own re-apply could snap the element back
+     * mid-fade. The single write path also means the restore leaves store and
+     * element in agreement.
      */
-    const fadeVolumeAndPause = (videoEl: HTMLVideoElement) => {
-      const startVol = videoEl.volume;
+    const fadeVolumeAndPause = () => {
+      const startVol = player.volume;
       const steps = Math.max(1, Math.round(FADE_DURATION_MS / FADE_STEP_MS));
       const stepSize = startVol / steps;
       let step = 0;
@@ -205,11 +215,11 @@ const SleepTimer = defineComponent({
             clearInterval(fadeRef.value);
             fadeRef.value = null;
           }
-          videoEl.volume = 0;
+          player.setVolume(0);
           player.pause();
-          videoEl.volume = startVol; // restore for next play
+          player.setVolume(startVol); // restore for next play
         } else {
-          videoEl.volume = Math.max(0, startVol - stepSize * step);
+          player.setVolume(Math.max(0, startVol - stepSize * step));
         }
       }, FADE_STEP_MS);
     };
@@ -218,9 +228,11 @@ const SleepTimer = defineComponent({
       isExpired.value = true;
       state.value = { endTime: null, totalMinutes: 0 };
       clearTimer();
-      const videoEl = document.querySelector('video') as HTMLVideoElement | null;
-      if (videoEl) {
-        fadeVolumeAndPause(videoEl);
+      // The element is only a presence check here (is there live media whose
+      // audio needs ramping?) — the fade itself never touches it. With nothing
+      // on screen there is no audio to fade, so the pause lands directly.
+      if (document.querySelector('video')) {
+        fadeVolumeAndPause();
       } else {
         player.pause();
       }

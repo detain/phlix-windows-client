@@ -6,18 +6,38 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { mount } from '@vue/test-utils';
 import SleepTimer from '@/components/SleepTimer';
 import { usePlayerStore } from '@phlix/ui';
 
 // Mock usePlayerStore
 const pauseMock = vi.fn();
+const setVolumeMock = vi.fn();
 vi.mock('@phlix/ui', () => ({
   usePlayerStore: vi.fn(() => ({
     playing: false,
-    pause: pauseMock
+    pause: pauseMock,
+    volume: 0.8,
+    setVolume: setVolumeMock
   }))
 }));
+
+// The store shape the fade tests need: setVolume mirrors the vendored
+// store→element binding (player.js watches store.volume and re-applies it to
+// the <video>), so a test can watch the element follow the store.
+const storeWithVolume = (playing: boolean, element: { volume: number }) => ({
+  playing,
+  pause: pauseMock,
+  get volume() {
+    return element.volume;
+  },
+  setVolume: (v: number) => {
+    setVolumeMock(v);
+    element.volume = v;
+  }
+});
 
 describe('SleepTimer', () => {
   beforeEach(() => {
@@ -168,9 +188,13 @@ describe('SleepTimer', () => {
 
   // Law (m1 cure, windows__casualgamer #2): the fade is JS-stepped — volume is
   // NOT a CSS property, so pinning `style.transition = 'volume …'` pinned a
-  // fiction (audio slammed to mute). This replaces the pre-fix "fade uses CSS
-  // transition" test, which asserted the broken assignment.
-  it('fade steps volume down in JS, pauses at zero, restores volume after', () => {
+  // fiction (audio slammed to mute).
+  // Law (windows-045 cure, S-win-012): the steps go through the STORE's volume
+  // API (setVolume), never a direct `videoEl.volume` write — the vendored
+  // player owns the store→element binding, so the element follows for free
+  // while UI consumers of player.volume stay in sync. Red on the parent: the
+  // fade mutated the element and the spy on setVolume never fired.
+  it('fade steps the STORE volume down, pauses at zero, restores the previous level', () => {
     const mockVideoEl = {
       volume: 0.8,
       style: {} as Record<string, string>
@@ -179,6 +203,9 @@ describe('SleepTimer', () => {
     pauseMock.mockImplementation(() => {
       volumeAtPause = mockVideoEl.volume;
     });
+    vi.mocked(usePlayerStore).mockReturnValue(
+      storeWithVolume(true, mockVideoEl) as any
+    );
 
     // Spy on querySelector to return our mock video element
     const querySelectorSpy = vi.spyOn(document, 'querySelector').mockReturnValue(mockVideoEl as unknown as Element);
@@ -197,27 +224,47 @@ describe('SleepTimer', () => {
     // No CSS transition fiction is ever assigned to the video element
     expect(mockVideoEl.style.transition).toBeUndefined();
 
-    // Walk the fade: volume decreases every step until the pause lands
+    // Walk the fade: the store API is stepped down every tick until pause lands
     const samples: number[] = [];
     for (let i = 0; i < 40 && pauseMock.mock.calls.length === 0; i++) {
       vi.advanceTimersByTime(100);
       samples.push(mockVideoEl.volume);
     }
 
-    expect(pauseMock).toHaveBeenCalledTimes(1);
-    expect(volumeAtPause).toBe(0); // pause lands only once the ramp hits silence
-    // Strictly descending before the final step restored the volume:
-    const ramp = samples.slice(0, -1); // last sample is post-restore 0.8
-    expect(ramp.length).toBeGreaterThanOrEqual(25); // 3000ms / 100ms steps
+    // The ramp was store-driven: 29 descending steps, then the zero, then the
+    // restore — and the element followed the store the whole way.
+    expect(setVolumeMock).toHaveBeenCalled();
+    const levels = setVolumeMock.mock.calls.map(([v]) => v as number);
+    expect(levels.length).toBeGreaterThanOrEqual(25); // 3000ms / 100ms steps
+    const ramp = levels.slice(0, -2); // drop the final 0 + restore
     for (let i = 0; i < ramp.length; i++) {
       expect(ramp[i]).toBeLessThan(0.8);
       if (i > 0) expect(ramp[i]).toBeLessThan(ramp[i - 1]);
     }
-    // Volume restored for next playback after the pause:
+    expect(pauseMock).toHaveBeenCalledTimes(1);
+    expect(volumeAtPause).toBe(0); // pause lands only once the ramp hits silence
+    expect(levels[levels.length - 2]).toBe(0); // muted step precedes the pause
+    // Previous level restored through the store, and the element followed:
+    expect(levels[levels.length - 1]).toBe(0.8);
     expect(mockVideoEl.volume).toBe(0.8);
 
     wrapper.unmount();
     querySelectorSpy.mockRestore();
+    vi.mocked(usePlayerStore).mockReturnValue({
+      playing: false,
+      pause: pauseMock
+    } as any);
+  });
+
+  // Law (windows-045 grep pin, S-win-012): no direct video.volume write may
+  // come back into the fade path — the store is the single write surface.
+  it('SleepTimer.tsx contains no direct video.volume write', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../src/renderer/components/SleepTimer.tsx'),
+      'utf-8'
+    );
+    expect(src).not.toMatch(/\.volume\s*=/);
+    expect(src).toMatch(/player\.setVolume\(/);
   });
 
   // Law (M2 cure, windows__casualgamer #2): the expiry timeout is owned SOLELY
