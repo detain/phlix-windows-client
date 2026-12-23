@@ -59,7 +59,8 @@ const { prefs, tracks, WIN } = vi.hoisted(() => {
       send: (channel: string, payload?: unknown) => { tracks.wcSend.push([channel, payload]); },
       setWindowOpenHandler: () => undefined,
       on: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => { tracks.wcOn.set(channel, fn); },
-      openDevTools: () => undefined
+      openDevTools: () => undefined,
+      setBackgroundThrottling: () => undefined
     },
     on: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => { tracks.winOn.set(channel, fn); },
     once: () => undefined

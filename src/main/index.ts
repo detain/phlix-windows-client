@@ -488,6 +488,12 @@ let tray: Tray | null = null;
 // thumbar trio) mirror it — dead-but-clickable controls were the "row that
 // lies" class m10 fixed for menu accelerators.
 let transportSessionLive = false;
+// windows-006 (S-win-007): the background-throttling posture last handed to
+// this window's renderer, or null when nothing has been applied yet.
+// Change-gated like M-WINDOWS-37's tray tooltip — a setBackgroundThrottling
+// call per progress tick would churn the renderer for no visible benefit.
+// See applyRendererThrottling().
+let rendererThrottled: boolean | null = null;
 // M-WINDOWS-37: live tray-tooltip state — fed by power:update (renderer
 // playing flag) and cleared by a stopped playback session. lastTrayTooltip
 // makes the sync change-gated (setToolTip fires only on real transitions).
@@ -685,6 +691,9 @@ function createWindow(): void {
       // websocket, playback position reporting and the SyncPlay clock.
       // Chromium's background throttle would starve those timers the moment
       // the window is hidden — the exact moments they matter.
+      // windows-006 (S-win-007): narrowed to what it always meant — active
+      // sessions run full-rate. false is the boot posture; the throttle
+      // re-arms while hidden with no live session (applyRendererThrottling).
       backgroundThrottling: false,
       // phlix-windows-050: pin the permissive autoplay policy EXPLICITLY.
       // The player calls play() without a fresh user gesture on the resume
@@ -705,6 +714,13 @@ function createWindow(): void {
   };
 
   mainWindow = new BrowserWindow(windowOptions);
+
+  // windows-006 (S-win-007): the throttle mirror is per-webContents, so a
+  // replacement window starts un-recorded (the same zero-the-mirrors contract
+  // m13/MW-114 fold apply on the death side). The new renderer ships the
+  // boot posture — false — and the first transition re-derives it honestly
+  // instead of being skipped as a no-op against the previous window's value.
+  rendererThrottled = null;
 
   // Restore maximized state if it was maximized
   if (savedBounds?.isMaximized) {
@@ -787,6 +803,14 @@ function createWindow(): void {
       ensurePowerBlocker(false);
     }
   });
+
+  // windows-006 (S-win-007): the visibility half of the throttle law. Every
+  // path that puts this shell out of sight — the close-to-tray arm above, the
+  // minimize-to-tray IPC below, a tray double-click's show() — lands here
+  // through Electron's own 'hide'/'show' events, so the posture is re-derived
+  // once per real transition instead of being duplicated at each call site.
+  mainWindow.on('hide', () => applyRendererThrottling());
+  mainWindow.on('show', () => applyRendererThrottling());
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -1467,16 +1491,57 @@ function refreshShellMenus(): void {
 }
 
 /**
+ * windows-006 (S-win-007): the conditional half of the M-WINDOWS-16 law —
+ * active sessions run full-rate, an idle hidden renderer does not.
+ *
+ * `backgroundThrottling: false` is right for a window with work to do: a live
+ * transport session keeps ticking playback:progress, holding the websocket
+ * and driving the SyncPlay clock, and behind the tray those timers ARE the
+ * app. It is wrong for a hidden window holding nothing — that renderer runs
+ * its polling timers and Vue re-renders at full rate behind a surface nobody
+ * can see, for a tray residency that has no promised end.
+ *
+ * The law is the conjunction: throttle only with NO live transport session
+ * AND the window NOT visible. Either half alone is wrong — visible+idle is
+ * someone browsing the library (throttling it stutters the UI), hidden+live
+ * is exactly the tray-playback case M-WINDOWS-16 was written for. The
+ * liveness half is also what keeps PiP and a tray/SMTC resume full-rate:
+ * both imply media loaded, so a tick with total > 0 has already set
+ * transportSessionLive and the throttle is off before the first frame is
+ * asked for.
+ *
+ * Change-gated like the tray tooltip (M-WINDOWS-37) and the surfaces below
+ * (MW-114): the call rides transitions, never ticks. rendererThrottled starts
+ * null so the first evaluation always lands, whichever way it reads.
+ */
+function applyRendererThrottling(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  const throttle = !transportSessionLive && !mainWindow.isVisible();
+  if (throttle === rendererThrottled) {
+    return;
+  }
+  rendererThrottled = throttle;
+  mainWindow.webContents.setBackgroundThrottling(throttle);
+}
+
+/**
  * MW-114 + windows-005: transport surfaces follow the session-liveness
  * transition — tray menu, the app-menu Playback transport rows, the thumbar
  * trio. Called ONLY from the change-gated progress arm, never per tick; the
  * boot templates already render the initial false state (no session yet).
+ *
+ * windows-006 (S-win-007): the renderer throttle joins this contract as the
+ * fourth surface — this is the one transport-liveness transition point, so
+ * the liveness half of the law needs no separate arm.
  */
 function refreshTransportSurfaces(): void {
   // refreshShellMenus(): guarded tray rebuild + app-menu rebuild, whose
   // Playback transport rows now mirror transportSessionLive (windows-005).
   refreshShellMenus();
   setupThumbarButtons();
+  applyRendererThrottling();
 }
 
 /**

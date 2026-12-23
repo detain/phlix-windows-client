@@ -237,7 +237,8 @@ function makeChromeWindow(): (typeof chrome.windows)[number] {
         const list = wcHandlers.get(event) ?? [];
         list.push(handler);
         wcHandlers.set(event, list);
-      })
+      }),
+      setBackgroundThrottling: vi.fn()
     }
   };
 }

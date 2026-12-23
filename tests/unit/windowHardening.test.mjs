@@ -6,8 +6,13 @@
  * boot path and cannot be exercised per-process in unit scope. Each pin is
  * anchored on INVOCATION shapes, not prose (law: comments naming these
  * literals must not poison the regexes — keep pin forms line-anchored).
+ *
+ * The file's one exception is the windows-006 (S-win-007) block at the
+ * bottom: the throttle posture is observable through a mocked webContents,
+ * so it gets BEHAVIORAL legs on top of its shape pins (harness pattern:
+ * tests/unit/powerSaveBlocker.test.ts).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -15,6 +20,10 @@ const read = (p) => readFileSync(resolve(__dirname, '../../', p), 'utf-8');
 const main = read('src/main/index.ts');
 
 describe('M-WINDOWS-16: background throttling off for the session window', () => {
+  // windows-006 (S-win-007) narrowed this law to its real intent: false is
+  // the BOOT posture, and the throttle re-arms while the window is hidden
+  // with no live session. The conditional half is pinned in the
+  // windows-006 block at the bottom of this file.
   it('webPreferences carries backgroundThrottling false', () => {
     const wp = main.slice(main.indexOf('webPreferences: {'));
     expect(wp.slice(0, 1200)).toMatch(/^\s*backgroundThrottling:\s*false,/m);
@@ -200,5 +209,284 @@ describe('phlix-windows-054 (S-windows-09): the AUMID claim equals what the inst
     expect(readyAt).toBeGreaterThan(-1);
     expect(callAt).toBeGreaterThan(readyAt);
     expect(main.slice(callAt - 200, callAt)).toMatch(/if \(process\.platform === 'win32' && app\.isPackaged\) \{/);
+  });
+});
+
+describe('windows-006 (S-win-007): the renderer throttles when hidden AND idle', () => {
+  // Shape legs. The behavior legs at the bottom of this file boot the real
+  // main module; these guard the two halves of the conjunction and the
+  // transition points from being silently narrowed back to one.
+  const fn = main.match(/^function applyRendererThrottling\(\): void \{[\s\S]*?\n\}/m)?.[0];
+
+  it('the law is the conjunction: no live session AND not visible', () => {
+    expect(fn, 'applyRendererThrottling definition').toBeDefined();
+    expect(fn).toMatch(/!transportSessionLive && !mainWindow\.isVisible\(\)/);
+  });
+  it('the call carries the derived boolean (never a hardcoded arm)', () => {
+    expect(fn).toMatch(/\.setBackgroundThrottling\(throttle\)/);
+  });
+  it('it is change-gated: the derived value is compared before the call', () => {
+    expect(fn).toMatch(/if \(throttle === rendererThrottled\) \{\s*return;\s*\}/);
+  });
+  it('the mirror is per-window state, declared nullable', () => {
+    expect(main).toMatch(/^let rendererThrottled: boolean \| null = null;$/m);
+  });
+  it('a fresh window re-arms the mirror (per-webContents posture)', () => {
+    expect(main).toMatch(/^ {2}rendererThrottled = null;$/m);
+    const createIdx = main.indexOf('mainWindow = new BrowserWindow(windowOptions)');
+    const resetIdx = main.indexOf('rendererThrottled = null;');
+    expect(createIdx).toBeGreaterThan(-1);
+    expect(resetIdx).toBeGreaterThan(createIdx);
+  });
+  it('both visibility transitions re-derive the posture', () => {
+    expect(main).toMatch(/mainWindow\.on\('hide', \(\) => applyRendererThrottling\(\)\)/);
+    expect(main).toMatch(/mainWindow\.on\('show', \(\) => applyRendererThrottling\(\)\)/);
+  });
+  it('the transport-liveness transition re-derives it too (single hook)', () => {
+    const refresh = main.match(/^function refreshTransportSurfaces\(\): void \{[\s\S]*?\n\}/m)?.[0];
+    expect(refresh, 'refreshTransportSurfaces definition').toBeDefined();
+    expect(refresh).toMatch(/applyRendererThrottling\(\);/);
+  });
+  it('the M-WINDOWS-16 comment tells the narrowed truth', () => {
+    // Acceptance wording: the boot posture is now stated as what it means.
+    expect(main).toMatch(/active sessions run full-rate/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-006 (S-win-007): BEHAVIORAL legs. Everything above is source-text
+// pinning; this block boots the real main module over recording mocks
+// (harness shape: tests/unit/powerSaveBlocker.test.ts) so the hide/show arms
+// and the transport-liveness hook actually RUN against a mocked webContents.
+// Red-first against the pre-change shell: with no arms wired, the throttle
+// call array stays empty and the hidden+idle leg below fails.
+// ---------------------------------------------------------------------------
+
+const { tracks, WIN } = vi.hoisted(() => {
+  const t = {
+    /** Every setBackgroundThrottling argument, in order. */
+    throttleCalls: [],
+    prefs: {},
+    visible: true,
+    /** Window-scoped handlers (Electron BrowserWindow events). */
+    winOn: new Map(),
+    /** App-scoped handlers (kept apart: no name is shared, but the shapes differ). */
+    appOn: new Map(),
+    ipcOn: new Map()
+  };
+  const WIN = {
+    loadURL: () => undefined,
+    loadFile: () => undefined,
+    show: () => {
+      t.visible = true;
+    },
+    hide: () => {
+      t.visible = false;
+    },
+    close: () => undefined,
+    isDestroyed: () => false,
+    setAlwaysOnTop: () => undefined,
+    setFullScreen: () => undefined,
+    isFullScreen: () => false,
+    isMinimized: () => false,
+    isVisible: () => t.visible,
+    focus: () => undefined,
+    restore: () => undefined,
+    isFocused: () => true,
+    maximize: () => undefined,
+    isMaximized: () => false,
+    getBounds: () => ({ x: 0, y: 0, width: 1280, height: 870 }),
+    setBounds: () => undefined,
+    setProgressBar: () => undefined,
+    setThumbarButtons: () => undefined,
+    webContents: {
+      send: () => undefined,
+      setWindowOpenHandler: () => undefined,
+      on: () => undefined,
+      openDevTools: () => undefined,
+      setBackgroundThrottling: (value) => {
+        t.throttleCalls.push(value);
+      }
+    },
+    on: (channel, fn) => {
+      t.winOn.set(channel, fn);
+    },
+    once: () => undefined
+  };
+  return { tracks: t, WIN };
+});
+
+vi.mock('electron-log', () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), initialize: vi.fn() }
+}));
+vi.mock('electron-updater', () => ({
+  autoUpdater: {
+    logger: null, autoDownload: false, allowPrerelease: false,
+    checkForUpdates: vi.fn().mockResolvedValue(undefined),
+    downloadUpdate: vi.fn(), quitAndInstall: vi.fn(),
+    on: vi.fn().mockReturnThis(), once: vi.fn()
+  }
+}));
+vi.mock('electron-store', () => ({
+  default: class {
+    get(key, fallback) {
+      return key in tracks.prefs ? tracks.prefs[key] : fallback;
+    }
+    set(key, value) {
+      tracks.prefs[key] = value;
+    }
+  }
+}));
+vi.mock('electron', () => ({
+  powerMonitor: { on: vi.fn(), once: vi.fn(), off: vi.fn() },
+  app: {
+    isPackaged: false,
+    getVersion: () => '1.0.0',
+    getPath: () => '/tmp',
+    getAppPath: () => '/tmp',
+    getLocale: () => 'en',
+    disableHardwareAcceleration: vi.fn(),
+    requestSingleInstanceLock: vi.fn().mockReturnValue(true),
+    setAsDefaultProtocolClient: vi.fn(),
+    setAppUserModelId: vi.fn(),
+    whenReady: vi.fn(() => ({ then: (cb) => { cb(); } })),
+    quit: vi.fn(),
+    getGPUFeatureStatus: vi.fn().mockReturnValue({}),
+    on: vi.fn((event, fn) => {
+      const list = tracks.appOn.get(event) ?? [];
+      list.push(fn);
+      tracks.appOn.set(event, list);
+    })
+  },
+  // vitest@5: constructor mocks must be function impls to be newable.
+  BrowserWindow: vi.fn(function () {
+    return WIN;
+  }),
+  Menu: { buildFromTemplate: vi.fn().mockReturnValue({ popup: vi.fn() }), setApplicationMenu: vi.fn() },
+  Tray: vi.fn(function () {
+    return { setToolTip: vi.fn(), setContextMenu: vi.fn(), isDestroyed: () => false, on: vi.fn() };
+  }),
+  session: { defaultSession: { on: vi.fn(), setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: () => {
+      throw new Error('mock safeStorage');
+    },
+    decryptString: () => {
+      throw new Error('mock safeStorage');
+    }
+  },
+  ipcMain: {
+    handle: vi.fn(),
+    on: vi.fn((channel, fn) => {
+      tracks.ipcOn.set(channel, fn);
+    })
+  },
+  shell: { openExternal: vi.fn() },
+  nativeImage: {
+    createFromPath: vi.fn().mockReturnValue({ isEmpty: () => false, resize: vi.fn() }),
+    createEmpty: vi.fn().mockReturnValue({ isEmpty: () => true, resize: vi.fn() })
+  },
+  dialog: {
+    showMessageBox: vi.fn().mockResolvedValue({ response: 1 }),
+    showMessageBoxSync: vi.fn().mockReturnValue(1)
+  },
+  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
+  screen: {
+    getPrimaryDisplay: vi.fn().mockReturnValue({ scaleFactor: 1 }),
+    getAllDisplays: vi.fn().mockReturnValue([{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }])
+  },
+  powerSaveBlocker: { start: vi.fn().mockReturnValue(1), stop: vi.fn(), isStarted: vi.fn().mockReturnValue(false) },
+  Notification: class {
+    static isSupported = vi.fn().mockReturnValue(true);
+    on = vi.fn();
+    show = vi.fn();
+    close = vi.fn();
+  }
+}));
+
+// Boot runs synchronously through the whenReady().then trick when this import
+// evaluates, registering the real hide/show arms and the progress handler.
+import '../../src/main/index';
+
+const TRUSTED = { sender: WIN.webContents };
+
+function fire(channel, event, payload) {
+  const fn = tracks.ipcOn.get(channel);
+  if (!fn) throw new Error(`no ipcMain.on handler registered for ${channel}`);
+  return fn(event, payload);
+}
+
+/** Fire a window event the real Electron would emit on a state change. */
+function fireWin(channel) {
+  const fn = tracks.winOn.get(channel);
+  if (!fn) throw new Error(`no window handler registered for '${channel}'`);
+  fn({ preventDefault: () => undefined });
+}
+
+/** A validated progress tick: total > 0 is the MW-114 liveness witness. */
+function tick(total) {
+  fire('playback:progress', TRUSTED, { current: total > 0 ? 10 : 0, total });
+}
+
+describe('windows-006 (S-win-007): throttle posture over the mocked webContents', () => {
+  it('boot applies no throttling change (the static boot posture stands)', () => {
+    expect(tracks.throttleCalls, 'no setBackgroundThrottling call before a transition').toEqual([]);
+  });
+
+  it('hidden with no live session throttles the renderer', () => {
+    tracks.visible = true;
+    tracks.throttleCalls.length = 0;
+
+    tracks.visible = false;
+    fireWin('hide');
+
+    expect(tracks.throttleCalls).toEqual([true]);
+  });
+
+  it('a session going live while hidden drops the throttle (play / PiP / SMTC resume)', () => {
+    // Same witness every resume path rides: media loaded makes the renderer
+    // tick playback:progress with total > 0, which flips transportSessionLive.
+    tick(100);
+
+    expect(tracks.throttleCalls).toEqual([true, false]);
+  });
+
+  it('repeat ticks do not churn the renderer (change-gated)', () => {
+    const before = tracks.throttleCalls.length;
+    tick(120);
+    tick(140);
+    expect(tracks.throttleCalls.length, 'no per-tick setBackgroundThrottling').toBe(before);
+  });
+
+  it('the session ending while hidden re-arms the throttle', () => {
+    tick(0);
+
+    expect(tracks.throttleCalls.at(-1)).toBe(true);
+  });
+
+  it('shown with no live session runs full-rate again', () => {
+    tracks.visible = false;
+    fireWin('hide');
+    const before = tracks.throttleCalls.length; // already throttled: no re-call
+
+    expect(tracks.throttleCalls.length).toBe(before);
+
+    tracks.visible = true;
+    fireWin('show');
+
+    expect(tracks.throttleCalls.at(-1)).toBe(false);
+  });
+
+  it('a live session keeps the throttle off across a hide/show round-trip', () => {
+    tick(200); // live
+    tracks.throttleCalls.length = 0;
+
+    tracks.visible = false;
+    fireWin('hide');
+    tracks.visible = true;
+    fireWin('show');
+
+    expect(tracks.throttleCalls, 'hidden but live is exactly the M-WINDOWS-16 case').toEqual([]);
   });
 });

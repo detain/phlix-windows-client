@@ -73,7 +73,8 @@ function makeFakeWindow() {
         const list = tracks.webContentsHandlers.get(event) ?? [];
         list.push(handler);
         tracks.webContentsHandlers.set(event, list);
-      })
+      }),
+      setBackgroundThrottling: vi.fn()
     },
     [POPUP]: true
   };
