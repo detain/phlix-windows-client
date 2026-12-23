@@ -15,6 +15,7 @@ phlix://<host>/<value>
 | `media` | `/app/media/{id}` | `phlix://media/abc123` | Navigate to a media item |
 | `play` | `/app/player/{id}` | `phlix://play/abc123` | Start playback of an item |
 | `accept-invite` | `/app/accept-invite/{token}` | `phlix://accept-invite/abc_123` | Accept an invitation token |
+| `invite` | `/app/accept-invite/{token}` | `phlix://invite/abc_123` | Accept an invitation token — hub-web mint grammar (windows-077): the validator rewrites this foreign form to the local accept route, so a link minted in either grammar reaches the desktop accept page |
 | `server` | `/app/server/{id}` | `phlix://server/abc123` | Navigate to a server |
 
 > Every target above is a route record that actually exists: `media`/`play`
@@ -42,6 +43,16 @@ phlix://<host>/<value>
 
 > **Note:** The `'internal'` host is also accepted by the parser (for notification click-action routing) but is omitted from this table as it is an implementation detail, not a user-facing link type. It is not a bypass: an internal path is emitted only when it is exactly `/app` or rooted at a `/app/` path-segment boundary (`/appevil` is refused), and it runs through the same traversal, null-byte and length gates (≤1024 chars) as every other host — so every path the parser accepts resolves to at least the `/app/:pathMatch(.*)*` 404 view in every app mode, and the renderer is never handed a dead off-base path [M-WINDOWS-15].
 
+> **Grammar alignment (phlix-windows-077):** the hub web-ui registers its
+> accept route as `/app/invite/:token`, the desktop one as
+> `/app/accept-invite/:token`. Rather than duplicate the record, the desktop
+> validator rewrites the foreign `invite` mint shape to the local route, so
+> both grammars land on the same accept page and the local record stays the
+> single registered grammar. The consent gate and log redaction cover the
+> alias: the rewrite happens before classification, and the redactor's fold
+> marker is the shorter `invite` (contained in every `accept-invite` fold),
+> so a token riding either spelling never reaches a log line or dialog raw.
+
 > **No producer today (finding phlix-windows-070):** Nothing in the estate mints
 > `phlix://` URLs today — a `grep` for `phlix://` over `phlix-server/src`,
 > `phlix-hub/src` and `phlix-ui/src` returns zero hits. Hub invites in
@@ -64,6 +75,7 @@ phlix://<host>/<value>
 | `media` | ID | Alphanumeric + dash (`[a-zA-Z0-9-]`) |
 | `play` | ID | Alphanumeric + dash (`[a-zA-Z0-9-]`) |
 | `accept-invite` | Token | Base64url-compatible (`[a-zA-Z0-9_-]`) |
+| `invite` | Token | Base64url-compatible (`[a-zA-Z0-9_-]`) — same charset and ≤256-char cap as `accept-invite`; the alias never loosens the token law |
 | `server` | ID | Alphanumeric + dash (`[a-zA-Z0-9-]`) |
 
 ## Validation Rules

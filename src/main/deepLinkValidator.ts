@@ -22,7 +22,7 @@ import log from 'electron-log';
  * function in this module may ever log a raw URL or a raw token segment.
  */
 
-const KNOWN_HOSTS = new Set(['media', 'play', 'accept-invite', 'server', 'internal']);
+const KNOWN_HOSTS = new Set(['media', 'play', 'accept-invite', 'invite', 'server', 'internal']);
 
 const ID_PATTERN = /^[a-zA-Z0-9-]+$/;
 const TOKEN_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -42,11 +42,19 @@ const MAX_INTERNAL_PATH_LENGTH = 1024;
  * unprefixed `/${host}` construction matched nothing but the 404 catch-all
  * (review windows__casualgamer C1 / windows__crossfe C1). Pinned against a
  * real router by tests/unit/deepLinkRouteContract.test.ts.
+ *
+ * windows-077 grammar alignment: the hub web-ui registers its accept route as
+ * `/app/invite/:token`, so a link minted in the web grammar used to match no
+ * desktop record. The `invite` host is the foreign form's alias and REWRITES
+ * to the local `/app/accept-invite/:token` record — both mint shapes now land
+ * on the same desktop accept page, and the local route stays the single
+ * registered grammar (no duplicate record is added to the router).
  */
 const ROUTE_BY_HOST: Record<string, string> = {
   media: '/app/media',
   play: '/app/player',
   'accept-invite': '/app/accept-invite',
+  invite: '/app/accept-invite', // windows-077: hub-web mint grammar → local route
   server: '/app/server'
 };
 
@@ -70,8 +78,13 @@ const ROUTE_BY_HOST: Record<string, string> = {
  *      the base letter — breaking the fold instead of canonicalizing it;
  *   3. letter-case fold + a documented single-codepoint LOOKALIKE_FOLD map;
  *   4. separator scrub (everything outside [a-z0-9] disappears), so the
- *      marker test is a plain substring check for 'acceptinvite' — immune
- *      to '-', '%2F'-decoded '/', trailing dots, and padding spaces.
+ *      marker test is a plain substring check for 'invite' — immune
+ *      to '-', '%2F'-decoded '/', trailing dots, and padding spaces. Since
+ *      windows-077 the marker is the SHORTER 'invite' (not 'acceptinvite'):
+ *      it still covers every accept-invite fold ('acceptinvite' contains
+ *      'invite') and additionally redacts the hub-web mint grammar
+ *      (`phlix://invite/<token>` and the `/app/invite/…` internal form),
+ *      whose tail is the same one-time secret.
  *
  * Disclosed boundaries (register REVIEW-w09L2windows-ff2): encoding nested
  * deeper than MAX_DECODE_ROUNDS survives as a literal '%41…' form that folds
@@ -84,8 +97,14 @@ const ROUTE_BY_HOST: Record<string, string> = {
  */
 const MAX_DECODE_ROUNDS = 2;
 
-/** Separator-free form of the invite route name; the marker under fold. */
-const INVITE_ROUTE_MARKER = 'acceptinvite';
+/**
+ * Separator-free invite-grammar marker under fold (windows-077): covers both
+ * mint spellings — desktop 'accept-invite' (folds to 'acceptinvite', which
+ * contains the marker) and hub-web 'invite' — because both grammars carry the
+ * same one-time token in their tail. Over-redacting a browse path that merely
+ * contains 'invite' remains the documented safe direction.
+ */
+const INVITE_ROUTE_MARKER = 'invite';
 
 /**
  * Single-codepoint look-alikes for letters used by the marker (plus adjacent
@@ -178,6 +197,7 @@ export function redactDeepLinkUrl(url: string): string {
  *   phlix://media/{id}             → /app/media/{id}            (ui route /app/media/:id)
  *   phlix://play/{id}              → /app/player/{id}           (ui route /app/player/:id)
  *   phlix://accept-invite/{token}  → /app/accept-invite/{token} (base64url, ≤256 chars; hub-mode route, token fed as prop)
+ *   phlix://invite/{token}         → /app/accept-invite/{token} (windows-077: hub-web mint grammar rewritten to the local accept route; same base64url, ≤256-char law)
  *   phlix://server/{id}            → /app/server/{id}           (hub-mode route)
  *   phlix://internal/{route...}    → /{route...}  (gated: MUST be '/app' or under '/app/' — every router
  *                                                  record lives under that base (M-WINDOWS-15) — plus no
@@ -273,8 +293,10 @@ export function parseDeepLinkUrl(url: string): string | null {
       return null;
     }
 
-    // Validate based on host type
-    if (host === 'accept-invite') {
+    // Validate based on host type. windows-077: the `invite` alias shares the
+    // token law byte-for-byte — same charset, same ≤256-char cap — so the
+    // rewrite never loosens a constraint the accept-invite arm already pins.
+    if (host === 'accept-invite' || host === 'invite') {
       if (!TOKEN_PATTERN.test(value)) {
         // Never echo the candidate token — an "invalid" token can still be a
         // real secret that merely got mangled in transit.

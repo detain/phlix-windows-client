@@ -20,7 +20,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createPhlixApp } from '@phlix/ui';
 import { buildExtraRoutes } from '@/main';
-import { parseDeepLinkUrl, requiresDeepLinkConfirmation } from '../../src/main/deepLinkValidator';
+import { parseDeepLinkUrl, requiresDeepLinkConfirmation, redactDeepLinkUrl } from '../../src/main/deepLinkValidator';
 
 // The parser logs rejections via electron-log (main-process module).
 vi.mock('electron-log', () => ({
@@ -93,6 +93,16 @@ const CASES: DeepLinkCase[] = [
     paramValue: 'tok_en-1'
   },
   {
+    // windows-077: the hub-web mint grammar (/app/invite/:token in the hub
+    // web-ui) is REWRITTEN by the validator to the local accept record — a
+    // link minted in either grammar reaches the same desktop accept page.
+    url: 'phlix://invite/tok_en-1',
+    routePath: '/app/accept-invite/tok_en-1',
+    recordPath: '/app/accept-invite/:token',
+    paramName: 'token',
+    paramValue: 'tok_en-1'
+  },
+  {
     url: 'phlix://server/srv-9',
     routePath: '/app/server/srv-9',
     recordPath: '/app/server/:id',
@@ -147,6 +157,69 @@ describe('deep-link ↔ router contract (C1 guard)', () => {
     expect(record).toBeDefined();
     expect(record?.path).toBe('/app/accept-invite/:token');
     expect(record?.props).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-077: accept-invite path grammar aligned with hub-web.
+// The hub web-ui registers `/app/invite/:token`; the desktop registers
+// `/app/accept-invite/:token`. The cure is a VALIDATOR REWRITE, not a second
+// route record: both mint shapes emit the local route, so (a) the desktop
+// accept page is reached from either grammar, (b) the local record stays the
+// single registered grammar (no duplicate view to keep in sync), and (c) the
+// consent gate and the renderer's hub-only refusal see their canonical
+// '/app/accept-invite/…' form whatever the mint shape. The token law (charset
+// + ≤256 cap) is SHARED by both arms — the alias loosens nothing.
+// ---------------------------------------------------------------------------
+
+describe('windows-077 mint-shape equivalence (invite alias → local accept route)', () => {
+  it('both mint grammars parse to the SAME local route with the token intact', () => {
+    expect(parseDeepLinkUrl('phlix://invite/abc_123')).toBe('/app/accept-invite/abc_123');
+    expect(parseDeepLinkUrl('phlix://accept-invite/abc_123')).toBe('/app/accept-invite/abc_123');
+  });
+
+  it('the alias resolves to the concrete accept record in hub mode (never the catch-all)', () => {
+    const path = parseDeepLinkUrl('phlix://invite/tok_en-1')!;
+    const resolved = hubRouter().resolve(path);
+    const deepest = resolved.matched[resolved.matched.length - 1];
+    expect(deepest.path).toBe('/app/accept-invite/:token');
+    expect(resolved.params.token).toBe('tok_en-1');
+  });
+
+  it('the alias shares the accept-invite token law byte-for-byte (charset + cap unchanged)', () => {
+    // Rejections return null for exactly the shapes the accept-invite arm
+    // already rejects — the rewrite never widens the grammar.
+    expect(parseDeepLinkUrl('phlix://invite/_tok.en!')).toBeNull(); // outside base64url
+    expect(parseDeepLinkUrl('phlix://invite/')).toBeNull(); // empty
+    expect(parseDeepLinkUrl(`phlix://invite/${'a'.repeat(256)}`)).toBe(`/app/accept-invite/${'a'.repeat(256)}`);
+    expect(parseDeepLinkUrl(`phlix://invite/${'a'.repeat(257)}`)).toBeNull();
+  });
+
+  it('the rewrite happens BEFORE classification: the alias is gate-confirmed', () => {
+    // requiresDeepLinkConfirmation sees the canonical local path, so a
+    // web-grammar link can never skip the consent gate.
+    const path = parseDeepLinkUrl('phlix://invite/ONETIME-1')!;
+    expect(requiresDeepLinkConfirmation(path)).toBe(true);
+  });
+
+  it('the redactor folds the alias host too (shorter INVITE marker covers both grammars)', () => {
+    // 'acceptinvite' contains 'invite', so widening the marker keeps every
+    // pre-existing accept-invite fold redacting AND covers the alias — the
+    // one-time token never rides a log line or dialog raw in either mint.
+    expect(redactDeepLinkUrl('phlix://invite/SEC-TOKEN-9')).toBe('phlix://invite/[redacted]');
+    expect(redactDeepLinkUrl('phlix://accept-invite/SEC-TOKEN-9')).toBe('phlix://accept-invite/[redacted]');
+    expect(redactDeepLinkUrl('phlix://internal/app/invite/SEC-TOKEN-9')).toContain('[redacted]');
+  });
+
+  it('no duplicate accept route was added — the alias is a rewrite, not a second record', () => {
+    const acceptRecords = buildExtraRoutes('hub').filter((r) => r.name === 'accept-invite');
+    expect(acceptRecords).toHaveLength(1);
+    // NB: compare against '/app/invite/' (or the exact param form), NOT the
+    // bare '/app/invite' prefix — the hub table legitimately carries the
+    // InviteLinksPage record at '/app/invites', which starts with it.
+    expect(
+      buildExtraRoutes('hub').some((r) => r.path === '/app/invite/:token' || r.path.startsWith('/app/invite/'))
+    ).toBe(false);
   });
 });
 
