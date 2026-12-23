@@ -20,7 +20,13 @@
  * The decision function is pure and the installer takes a structurally-typed
  * session — no `electron` import here — so the table is unit-testable without
  * an Electron runtime (repo pure-module extraction law, cf. notificationGuard).
+ * windows-038: the installer logs denials through `electron-log` (urlValidator's
+ * idiom: the module depends only on electron-log), which tests spy via
+ * `vi.mock('electron-log')`.
  */
+
+import log from 'electron-log';
+import { summarizeUrlForLog } from './urlValidator';
 
 /** Minimal structural view of the parts of Electron's `Session` we touch. */
 export interface PermissionGuardSession {
@@ -104,6 +110,36 @@ function requesterUrl(webContents: unknown): string {
 }
 
 /**
+ * windows-038 (review phlix-windows-client): denials were console-only, so a
+ * hostile page's permission probing left no forensic trail — deep-link
+ * rejections, by contrast, reach electron-log's file transport. Law now: every
+ * denial emits via `log.warn` (no console call survives in this guard), and the
+ * line folds a per-origin repeat counter so one page's burst reads as an
+ * escalating count instead of an anonymous flood. The origin rides the W3
+ * redaction law (`summarizeUrlForLog`: AT MOST scheme + host, never the path —
+ * a navigated server origin's path can carry a token). The counter map is
+ * capped with oldest-inserted eviction, cf. the renderer-error fingerprint law
+ * in index.ts: a hostile stream must not grow main's memory without bound.
+ */
+const DENIAL_COUNTER_MAX = 100;
+const denialCounts = new Map<string, number>();
+
+/** `origin` + running `×N` for this kind+permission+origin triple. */
+function denialSuffix(kind: string, permission: string, rawUrl: string): string {
+  const origin = summarizeUrlForLog(rawUrl);
+  const key = `${kind}|${permission}|${origin}`;
+  const count = (denialCounts.get(key) ?? 0) + 1;
+  denialCounts.set(key, count);
+  if (denialCounts.size > DENIAL_COUNTER_MAX) {
+    const oldest = denialCounts.keys().next();
+    if (!oldest.done) {
+      denialCounts.delete(oldest.value);
+    }
+  }
+  return `${origin} ×${count}`;
+}
+
+/**
  * Install the guard on a session. Both hooks are required: the request
  * handler covers async `navigator.permissions`-style prompts, the check
  * handler covers synchronous feature probes that never surface a prompt.
@@ -112,18 +148,21 @@ export function installPermissionGuard(targetSession: PermissionGuardSession): v
   targetSession.setPermissionRequestHandler((webContents, permission, callback) => {
     // m15: table verdict AND origin verdict — an attacker page that reached
     // the top-level window no longer inherits the clipboard carve-out.
-    const granted = allowPermission(permission) && isTrustedRequesterUrl(requesterUrl(webContents));
+    const url = requesterUrl(webContents);
+    const granted = allowPermission(permission) && isTrustedRequesterUrl(url);
     if (!granted) {
-      // console is deliberate: src/main runs pre-window and this fires from
-      // Electron callbacks; electron-log wiring is the caller's concern.
-      console.warn(`[permissions] denied request: ${String(permission)}`);
+      // windows-038: log.warn, not console — denials must reach the
+      // electron-log file transport for forensics, with a per-origin repeat
+      // count folded into the line.
+      log.warn(`[permissions] denied request: ${String(permission)} (${denialSuffix('request', permission, url)})`);
     }
     callback(granted);
   });
   targetSession.setPermissionCheckHandler((webContents, permission) => {
-    const granted = allowPermission(permission) && isTrustedRequesterUrl(requesterUrl(webContents));
+    const url = requesterUrl(webContents);
+    const granted = allowPermission(permission) && isTrustedRequesterUrl(url);
     if (!granted) {
-      console.warn(`[permissions] denied check: ${String(permission)}`);
+      log.warn(`[permissions] denied check: ${String(permission)} (${denialSuffix('check', permission, url)})`);
     }
     return granted;
   });

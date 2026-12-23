@@ -16,13 +16,27 @@
  * shipped functionality. The review's 'deny-all is cost-free' claim is
  * therefore slightly wrong and was corrected from the bundle, not the prose.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import log from 'electron-log';
 import { allowPermission, installPermissionGuard, isTrustedRequesterUrl } from '../../src/main/permissionGuard';
+
+vi.mock('electron-log', () => ({
+  default: {
+    initialize: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
+  }
+}));
+
+type Mock = ReturnType<typeof vi.fn>;
+const logMock = log as unknown as { warn: Mock };
 
 const PROJECT_ROOT = resolve(__dirname, '../..');
 const mainSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8').replace(/\r\n/g, '\n');
+const guardSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/permissionGuard.ts'), 'utf-8').replace(/\r\n/g, '\n');
 
 describe('allowPermission decision table (M-WINDOWS-29)', () => {
   it('denies every surveillance-class and device permission Electron lists', () => {
@@ -110,7 +124,6 @@ describe('m15/w10: the clipboard carve-out is origin- AND port-bound (review win
   });
 
   it('I-w1 law pins: one shared loopback helper; the bare-"::1" arm is extinct at both trust sites', () => {
-    const guardSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/permissionGuard.ts'), 'utf-8').replace(/\r\n/g, '\n');
     // Single source: the helper lives in permissionGuard.ts (electron-free pure
     // module) and index.ts imports it — no second copy of the loopback law.
     expect(guardSource).toMatch(/export function isLoopbackHostname\(hostname: string\): boolean/);
@@ -150,5 +163,68 @@ describe('m15/w10: the clipboard carve-out is origin- AND port-bound (review win
     expect(map.get('request-urlless')).toBe(false); // structural fallback fails closed
     expect(map.get('check-local')).toBe(true);
     expect(map.get('check-hostile')).toBe(false);
+  });
+});
+
+describe('windows-038: denials reach the log file with a per-origin repeat count', () => {
+  beforeEach(() => {
+    logMock.warn.mockClear();
+  });
+
+  const hostileSession = (url: () => string, permission = 'media') => ({
+    setPermissionRequestHandler: (h: (c: unknown, p: string, cb: (g: boolean) => void) => void) => {
+      h({ getURL: url }, permission, () => undefined);
+    },
+    setPermissionCheckHandler: (h: (c: unknown, p: string) => boolean) => {
+      h({ getURL: url }, permission);
+    }
+  });
+
+  it('console.warn is extinct in the guard: denials emit via log.warn (electron-log spy)', () => {
+    expect(guardSource).not.toMatch(/console\.warn/);
+    installPermissionGuard(hostileSession(() => 'https://evil.example/pwned'));
+    const lines = logMock.warn.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith('[permissions] denied request: media ('))).toBe(true);
+    expect(lines.some((l) => l.startsWith('[permissions] denied check: media ('))).toBe(true);
+  });
+
+  it('the line folds a per-origin repeat counter that escalates on a burst', () => {
+    installPermissionGuard(hostileSession(() => 'https://burst.example/'));
+    installPermissionGuard(hostileSession(() => 'https://burst.example/'));
+    installPermissionGuard(hostileSession(() => 'https://burst.example/'));
+    const requestLines = logMock.warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('denied request'));
+    expect(requestLines.map((l) => l.match(/×\d+\)$/)[0])).toEqual(['×1)', '×2)', '×3)']);
+  });
+
+  it('the counter is per origin AND per permission: a different attacker does not inherit the count', () => {
+    installPermissionGuard(hostileSession(() => 'https://aaa.example/'));
+    installPermissionGuard(hostileSession(() => 'https://bbb.example/', 'geolocation'));
+    const lines = logMock.warn.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes('media (https://aaa.example ×1'))).toBe(true);
+    expect(lines.some((l) => l.includes('geolocation (https://bbb.example ×1'))).toBe(true);
+  });
+
+  it('W3 redaction law: the origin in the line is AT MOST scheme + host, never the path', () => {
+    installPermissionGuard(hostileSession(() => 'https://redact.example/steal?token=s3cr3t'));
+    const line = String(logMock.warn.mock.calls[0][0]);
+    expect(line).toContain('https://redact.example ×1');
+    expect(line).not.toContain('steal');
+    expect(line).not.toContain('s3cr3t');
+  });
+
+  it('a url-less requester still lands in the log with the unparseable-URL origin', () => {
+    installPermissionGuard({
+      setPermissionRequestHandler: (h: (c: unknown, p: string, cb: (g: boolean) => void) => void) => {
+        h({}, 'media', () => undefined);
+      },
+      setPermissionCheckHandler: () => undefined
+    });
+    const line = String(logMock.warn.mock.calls[0][0]);
+    expect(line.startsWith('[permissions] denied request: media (unparseable URL ×')).toBe(true);
+  });
+
+  it('a granted request (the clipboard carve-out) logs nothing', () => {
+    installPermissionGuard(hostileSession(() => 'app://-/app', 'clipboard-sanitized-write'));
+    expect(logMock.warn).not.toHaveBeenCalled();
   });
 });
