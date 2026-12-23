@@ -56,6 +56,27 @@ describe('minimizeToTray persistence', () => {
       // The close handler must check !isQuitting to allow actual quit
       expect(mainSource).toMatch(/if\s*\(\s*!\s*isQuitting\s*&&\s*store\.get\s*\(\s*['"]minimizeToTray['"]/);
     });
+
+    it('close handler releases the power blocker only in the non-tray arm (windows-007)', () => {
+      // windows-007 (S-win-008): minimizing to tray hides the window while
+      // the transport may keep playing — the blocker release must sit in the
+      // ELSE arm of the tray decision, never before it. The behavioral
+      // retention legs live in tests/unit/powerSaveBlocker.test.ts; this pin
+      // guards the close-body shape from the tray side.
+      const closeHandler = mainSource.match(/mainWindow\.on\s*\(\s*['"]close['"][\s\S]*?\n\s\s\}\);/);
+      expect(closeHandler, 'close handler body').not.toBeNull();
+      const body = closeHandler![0];
+      const trayArm = body.indexOf('event.preventDefault()');
+      const release = body.indexOf('ensurePowerBlocker(false)');
+      expect(trayArm).toBeGreaterThan(-1);
+      expect(release).toBeGreaterThan(-1);
+      expect(trayArm).toBeLessThan(release);
+      // The release must be gated behind the tray decision, not unconditional:
+      // it lives after the `} else {` that closes the minimize-to-tray arm.
+      const elseArm = body.indexOf('} else {');
+      expect(elseArm).toBeGreaterThan(trayArm);
+      expect(elseArm).toBeLessThan(release);
+    });
   });
 
   describe('minimizeToTray preference round-trips through electron-store', () => {

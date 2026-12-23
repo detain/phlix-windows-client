@@ -772,12 +772,19 @@ function createWindow(): void {
       });
     }
 
-    // W4.6: release power blocker on window close
-    ensurePowerBlocker(false);
-
+    // windows-007 (S-win-008): the tray arm is evaluated BEFORE any blocker
+    // release. A close that becomes a minimize-to-tray hides the window but
+    // the transport keeps playing behind it — tearing the display-sleep
+    // blocker down there let the display sleep mid-movie in the tray. The
+    // release now runs only when the close genuinely proceeds (quitting, or
+    // minimize-to-tray off); transport-end releases via power:update and the
+    // exit path via before-quit, both already wired.
     if (!isQuitting && store.get('minimizeToTray', true)) {
       event.preventDefault();
       mainWindow?.hide();
+    } else {
+      // W4.6: release power blocker on window close
+      ensurePowerBlocker(false);
     }
   });
 
