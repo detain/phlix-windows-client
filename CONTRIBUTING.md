@@ -19,11 +19,19 @@ estate. Small, focused PRs that keep the repo's gates green land fastest.
    twin, not a second source.
 3. Run the gates your change touches — CI enforces all of them:
    ```bash
-   npm run typecheck    # vue-tsc (renderer) + tsc (main/preload)
+   npm run typecheck    # build:electron first, then vue-tsc (renderer) + tsc (main/preload)
    npm run lint         # eslint
    npx vitest run       # add --no-file-parallelism for a faithful serial count
    npm run build        # renderer + main compile; run for anything src/** touches
    ```
+   `npm run typecheck` compiles main/preload before the renderer pass on purpose:
+   the renderer check resolves the composite `tsconfig.main.json` project reference
+   through its emitted outputs, and on a fresh clone (no `dist/`) the bare renderer
+   pass dies with TS6305 ("Output file has not been built") — windows-017. CI
+   carries the same order in its typecheck job, as a dedicated "Build main process
+   (project-reference output)" step before "Type check renderer", so the block
+   above pastes green on a clean tree.
+
    The test suite carries *law pins* — tests that encode deliberate decisions
    (security posture, doc/code agreement, i18n catalog shapes). If one reddens,
    read its header comment before changing behavior; some pins also require

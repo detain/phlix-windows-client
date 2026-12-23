@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "typecheck": "npm run build:electron && vue-tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
     "smoke": "playwright test tests/smoke"
   },
   "build": {

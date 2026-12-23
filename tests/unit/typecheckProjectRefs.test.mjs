@@ -78,6 +78,35 @@ describe('Type Check jobs build the composite main project before the renderer p
   }
 });
 
+describe('windows-017 — the local typecheck script mirrors the CI build-before-check order', () => {
+  it('npm run typecheck compiles the main composite project before the renderer pass', () => {
+    // Rotated red-first: at the pre-cure package.json the script opened with
+    // `vue-tsc --noEmit`, so on a fresh clone (no dist/) the very first pass
+    // died TS6305 while CI stayed green behind build.yml's project-reference
+    // step. The cure moves that step into the script itself.
+    const script = pkg.scripts.typecheck;
+    expect(
+      script.startsWith('npm run build:electron && '),
+      'typecheck must emit the project-reference outputs first — a bare renderer ' +
+        'pass TS6305s on a clean tree (windows-017)',
+    ).toBe(true);
+    expect(script.indexOf('vue-tsc --noEmit'), 'renderer pass must follow the build').toBeGreaterThan(
+      script.indexOf('npm run build:electron'),
+    );
+    expect(
+      script.indexOf('tsc -p tsconfig.main.json --noEmit'),
+      'the --noEmit main pass must stay after the renderer pass (check, not rebuild)',
+    ).toBeGreaterThan(script.indexOf('vue-tsc --noEmit'));
+  });
+
+  it('build:electron is the emitting compile the refs resolve (no --noEmit)', () => {
+    // The script half of law 1 only works if the prefixed build actually
+    // writes dist/ — an --noEmit variant would starve the resolution the
+    // header documents, exactly the trap the S-windows-38 addendum names.
+    expect(pkg.scripts['build:electron']).toMatch(/tsc -p tsconfig\.main\.json(?! --noEmit)/);
+  });
+});
+
 describe('S-windows-38 — emitted .d.ts ship to disk for the refs but stay out of the asar', () => {
   it('main project still emits declarations into dist/ (ref-resolution face unchanged)', () => {
     // composite forces declaration:true; with no declarationDir the .d.ts land

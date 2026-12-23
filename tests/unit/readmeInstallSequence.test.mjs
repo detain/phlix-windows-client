@@ -31,9 +31,15 @@
  * | 3 | no markdown law file carries a `cd phlix-windows | the copy-paste-breaker (or a variant) revives  |
  * |   | …`-shaped command whose argument differs from    | in any doc; CHANGELOG.md is exempt as the      |
  * |   | any clone dir README yields                      | verbatim historical record of the defect       |
+ * | 4 | CONTRIBUTING's `npm run typecheck` gate line     | the doc stops telling the build-first truth,   |
+ * |   | names the build:electron-first order and the     | or the script stops delivering it (windows-017 |
+ * |   | script it documents actually delivers it         | fresh-clone TS6305 returns)                    |
  *
  * Red-on-parent, measured: all three pins fail against README.md at
  * 0fac869^ (the `cd phlix-windows` era) and pass at the cure and at HEAD.
+ * Pin 4 (windows-017, rotated red-first): fails against CONTRIBUTING.md +
+ * package.json at the pre-cure tree — the gate line documented a bare
+ * `npm run typecheck` that TS6305s on a fresh clone.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -220,5 +226,27 @@ describe('no doc revives a cd for a directory the clone does not create (M-WINDO
           : undefined
       ).toEqual([]);
     }
+  });
+});
+
+describe('CONTRIBUTING gate sequence is fresh-clone-safe (windows-017)', () => {
+  const CONTRIBUTING = readFileSync(path.join(repoRoot, 'CONTRIBUTING.md'), 'utf8');
+
+  it('the typecheck gate line documents the build:electron-first order', () => {
+    const gateLine = CONTRIBUTING.split(/\r?\n/).find((l) => /^\s*npm run typecheck\s+#/.test(l));
+    expect(gateLine, 'CONTRIBUTING lost its `npm run typecheck` gate line').toBeTruthy();
+    expect(
+      gateLine,
+      'the gate comment must name the build-first order — readers pasting the block on a ' +
+        'fresh clone otherwise expect a bare renderer pass that TS6305s (windows-017)',
+    ).toMatch(/build:electron first/i);
+  });
+
+  it('the script the line documents actually delivers that order', () => {
+    expect(
+      PKG.scripts.typecheck.startsWith('npm run build:electron && '),
+      'CONTRIBUTING now promises build-before-typecheck; `npm run typecheck` must deliver it, ' +
+        'or the doc is lying to fresh clones again (windows-017)',
+    ).toBe(true);
   });
 });
