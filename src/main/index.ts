@@ -33,7 +33,7 @@ import {
 import { validateNotificationText, createToastThrottle, createToastBudgets } from './notificationGuard';
 import { installPermissionGuard, isLoopbackHostname } from './permissionGuard';
 import { trayTooltipFor } from './trayTooltip';
-import { createSecretCustody } from './secretStore';
+import { createSecretCustody, isVaultKeyAllowed } from './secretStore';
 import type { SettingsSink } from './secretStore';
 import log from 'electron-log';
 import Store from 'electron-store';
@@ -1966,6 +1966,10 @@ ipcMain.handle('app:get-device-id', (event) => {
 //     depth behind the M-WINDOWS-10 preload trust gate).
 //   - keys/values are guarded by src/main/secretStore.ts; a rejected shape
 //     answers null/false and never echoes the offending input to the log.
+//   - windows-035 (APPSEC-003 / WEBAUTH-004): the KEY NAME is law in main,
+//     not convention in the renderer — get/set/delete answer only for the
+//     custody allowlist (VAULT_KEY_ALLOWLIST in secretStore.ts); any other
+//     name fails closed null/false without touching the store.
 //   - separate file from config.json: renderer-minted rows never interleave
 //     with main-owned settings, and a corrupt vault cannot take the shell's
 //     own preferences down with it.
@@ -2007,8 +2011,14 @@ ipcMain.on('vault:get', (event, payload: { key?: unknown }) => {
     event.returnValue = null;
     return;
   }
+  const key = payload?.key;
+  if (!isVaultKeyAllowed(key)) {
+    log.warn('[vault] get refused — key is not on the custody allowlist');
+    event.returnValue = null;
+    return;
+  }
   try {
-    event.returnValue = typeof payload?.key === 'string' ? vaultCustody.read(payload.key) : null;
+    event.returnValue = vaultCustody.read(key);
   } catch {
     log.warn('[vault] get rejected by the key guard');
     event.returnValue = null;
@@ -2021,12 +2031,18 @@ ipcMain.on('vault:set', (event, payload: { key?: unknown; value?: unknown }) => 
     event.returnValue = false;
     return;
   }
-  if (typeof payload?.key !== 'string' || typeof payload?.value !== 'string') {
+  const key = payload?.key;
+  if (!isVaultKeyAllowed(key)) {
+    log.warn('[vault] set refused — key is not on the custody allowlist');
+    event.returnValue = false; // foreign names fail closed — never persisted, never echoed
+    return;
+  }
+  if (typeof payload?.value !== 'string') {
     event.returnValue = false; // invalid shapes fail closed — never coerced, never persisted
     return;
   }
   try {
-    vaultCustody.write(payload.key, payload.value);
+    vaultCustody.write(key, payload.value);
     event.returnValue = true;
   } catch {
     log.warn('[vault] set rejected by the key/value guards');
@@ -2040,12 +2056,14 @@ ipcMain.on('vault:delete', (event, payload: { key?: unknown }) => {
     event.returnValue = false;
     return;
   }
+  const key = payload?.key;
+  if (!isVaultKeyAllowed(key)) {
+    log.warn('[vault] delete refused — key is not on the custody allowlist');
+    event.returnValue = false; // foreign names fail closed — no row is ever removed
+    return;
+  }
   try {
-    if (typeof payload?.key !== 'string') {
-      event.returnValue = false;
-      return;
-    }
-    vaultCustody.remove(payload.key);
+    vaultCustody.remove(key);
     event.returnValue = true;
   } catch {
     log.warn('[vault] delete rejected by the key guard');

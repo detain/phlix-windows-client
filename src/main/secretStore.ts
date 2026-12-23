@@ -63,6 +63,45 @@ export const ENVELOPE_PREFIX = 'dpapi:v1:';
 /** Keys are logged on degradation paths — only inert shapes may ever reach a log line. */
 const KEY_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
+/**
+ * windows-035 (finding: "vault accepts any key name") — the main-side NAME
+ * law for the renderer vault. `KEY_PATTERN` above is only a SHAPE guard: it
+ * keeps hostile strings out of log lines and the sink, but it happily admits
+ * any inert-looking name, which made the DPAPI vault a general key/value
+ * oracle for whatever document passed the sender gate. The four-name custody
+ * set was an honor-system convention in the renderer
+ * (src/renderer/safeStorageTokenStore.ts); this is the law that stops it
+ * being a convention: the `vault:get` / `vault:set` / `vault:delete`
+ * handlers in src/main/index.ts answer only for keys listed here.
+ *
+ *   - `ui.access_token` / `ui.refresh_token` / `ui.user` — the three sealed
+ *     session rows the vendored TokenStore bridge persists;
+ *   - `ui.server_base` — the S-windows-05 reseat-stamp row (phlix-windows-007);
+ *   - `hub.access_token` / `deviceId` — the custody names the estate audit
+ *     (APPSEC-003 / WEBAUTH-004) enumerated for the sealed store.
+ *
+ * Scope note: this allowlist governs the RENDERER VAULT (secrets.json) only.
+ * The config-custody sink (deviceId/serverUrl/hubUrl rows in config.json) is
+ * written exclusively by main-process handlers, never through the vault
+ * channels, so it stays on the shape guard alone — widening assertKey() to
+ * this list would be a different (wrong) law. A key added to the vault
+ * without landing here first is a law violation, not an omission — same
+ * deny-by-default posture as the w10/L1 sender-gate sweep.
+ */
+export const VAULT_KEY_ALLOWLIST: readonly string[] = [
+  'ui.access_token',
+  'ui.refresh_token',
+  'ui.user',
+  'ui.server_base',
+  'hub.access_token',
+  'deviceId'
+];
+
+/** True only for vault names on the allowlist; never echoes the rejected key. */
+export function isVaultKeyAllowed(key: unknown): key is string {
+  return typeof key === 'string' && VAULT_KEY_ALLOWLIST.includes(key);
+}
+
 /** 64 KiB ceiling: real secrets (JWTs, UUIDs, URLs) are far under; oversized blobs are a misuse signal. */
 export const MAX_SECRET_VALUE_LENGTH = 64 * 1024;
 

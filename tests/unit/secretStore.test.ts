@@ -21,7 +21,13 @@
  *      protection truth ("not protected at rest") because Electron on Linux
  *      can report available atop the unprotected 'basic text' store — the
  *      boolean is the whole truth the renderer's one-time boot notice acts
- *      on.
+ *      on;
+ *   7. S-win-026 (windows-035): VAULT_KEY_ALLOWLIST is the sealed custody
+ *      name set the main vault handlers answer for — the four audited keys
+ *      plus the reseat stamp and the ui.user session row; every other
+ *      shape-valid name is refused by isVaultKeyAllowed, and every listed
+ *      name still passes the KEY_PATTERN shape guard (the allowlist is a
+ *      NAME law layered on the shape law, never a replacement for it).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -32,6 +38,8 @@ import {
   createSecretCustody,
   ENVELOPE_PREFIX,
   MAX_SECRET_VALUE_LENGTH,
+  VAULT_KEY_ALLOWLIST,
+  isVaultKeyAllowed,
   type SafeStorageLike,
   type SettingsSink
 } from '../../src/main/secretStore';
@@ -354,6 +362,52 @@ describe('guards (fail fast, log hygiene)', () => {
     expect(custody.read('deviceId')).toBeNull();
     expect(logMock.warn).toHaveBeenCalledWith(expect.stringContaining('deviceId'));
     expect(logMock.warn).not.toHaveBeenCalledWith(expect.stringContaining('nested'));
+  });
+});
+
+describe('vault key allowlist (windows-035: name law in main, not convention in the renderer)', () => {
+  it('lists exactly the audited custody set + the reseat stamp + the ui.user session row', () => {
+    // The finding enumerates {ui.access_token, ui.refresh_token,
+    // hub.access_token, deviceId}; the reseat stamp (ui.server_base) is the
+    // "plus the reseat-stamp key" the plan adds, and ui.user is the row the
+    // live token store seals (it cannot be refused without breaking
+    // custody). The set is pinned EXACTLY so a future name is a conscious
+    // amendment, not a silent widening.
+    expect([...VAULT_KEY_ALLOWLIST].sort()).toEqual(
+      ['deviceId', 'hub.access_token', 'ui.access_token', 'ui.refresh_token', 'ui.server_base', 'ui.user'].sort()
+    );
+  });
+
+  it.each([...VAULT_KEY_ALLOWLIST])('accepts the listed name %s', (key) => {
+    expect(isVaultKeyAllowed(key)).toBe(true);
+  });
+
+  it.each([
+    'access_token', // the bare localStorage shape — valid shape, foreign name
+    'ui.ok_key',
+    'ui.server_baseX',
+    'ui.evil',
+    'anything',
+    'serverUrl',
+    'hubUrl',
+    'connectionMode',
+    'UI.ACCESS_TOKEN', // names are case-sensitive
+    'ui.access_token ' // trailing space is not a prefix match
+  ])('rejects the foreign name %p', (key) => {
+    expect(isVaultKeyAllowed(key)).toBe(false);
+  });
+
+  it.each([[42], [null], [undefined], [''], [{ key: 'ui.access_token' }]])('rejects the non-name %p', (key) => {
+    expect(isVaultKeyAllowed(key)).toBe(false);
+  });
+
+  it('every allowed name also passes the custody shape guard (the name law layers on the shape law)', () => {
+    const custody = createSecretCustody({ safeStorage: makeFakeSafeStorage(), settings: makeSink() });
+    for (const key of VAULT_KEY_ALLOWLIST) {
+      expect(() => custody.write(key, 'v')).not.toThrow();
+      expect(() => custody.read(key)).not.toThrow();
+      expect(() => custody.remove(key)).not.toThrow();
+    }
   });
 });
 

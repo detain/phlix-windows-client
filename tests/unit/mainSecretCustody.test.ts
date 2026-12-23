@@ -21,6 +21,10 @@
  *     conscious change, not an accident);
  *   - the renderer vault round-trips through secrets.json with the same
  *     envelope law, refuses foreign senders, and fails closed on guards;
+ *   - S-win-026 (windows-035): the vault KEY NAME is law in main — get/set/
+ *     delete answer only for the custody allowlist, any other name fails
+ *     closed, and the four audited custody keys plus the live renderer rows
+ *     (token pair, user, reseat stamp) still round-trip;
  *   - with OS encryption unavailable the app KEEPS WORKING on a disclosed
  *     plaintext fallback (and the disclosure is logged, once);
  *   - S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): the
@@ -363,6 +367,95 @@ describe('renderer vault (secrets.json)', () => {
     expect(callVault('vault:set', { key: 'ui.ok_key', value: undefined }, sender)).toBe(false);
     expect(callVault('vault:get', { key: 42 }, sender)).toBeNull();
     expect(readBytes(secretsPath)).not.toContain('42');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-026 / windows-035 (APPSEC-003 + WEBAUTH-004): the vault KEY NAME is
+// law in MAIN, not an honor-system convention in the renderer. Before this
+// fix the handlers gated only on senderTrusted + string SHAPE, so any
+// inert-shaped name reached the DPAPI store — a compromised ui chunk could
+// exfiltrate or overwrite arbitrary vault rows and the reseat stamp. These
+// pins are red on the parent: at the parent every foreign name below is
+// accepted (set true / get returns the value / delete true).
+// ---------------------------------------------------------------------------
+describe('vault key allowlist (windows-035)', () => {
+  /** The four custody names the finding enumerates, plus the reseat stamp. */
+  const CUSTODY_KEYS = ['ui.access_token', 'ui.refresh_token', 'hub.access_token', 'deviceId'] as const;
+
+  it.each(CUSTODY_KEYS)('the custody key %s round-trips through the vault', (key) => {
+    const sender = mainSender();
+    const value = `sealed-${key}-9f8e7d6c5b4a3f2e1d0c`;
+    expect(callVault('vault:set', { key, value }, sender)).toBe(true);
+    expect(callVault('vault:get', { key }, sender)).toBe(value);
+    expect(callVault('vault:delete', { key }, sender)).toBe(true);
+    expect(callVault('vault:get', { key }, sender)).toBeNull();
+  });
+
+  it('the reseat-stamp key is allowed (the sealed base marker must survive the sweep)', () => {
+    const sender = mainSender();
+    expect(callVault('vault:set', { key: 'ui.server_base', value: 'https://media.example-internal.test' }, sender)).toBe(true);
+    expect(callVault('vault:get', { key: 'ui.server_base' }, sender)).toBe('https://media.example-internal.test');
+  });
+
+  it('ui.user is allowed — the live session row the token store seals', () => {
+    const sender = mainSender();
+    expect(callVault('vault:set', { key: 'ui.user', value: '{"id":7}' }, sender)).toBe(true);
+    expect(callVault('vault:get', { key: 'ui.user' }, sender)).toBe('{"id":7}');
+  });
+
+  it.each([
+    'ui.evil_key',
+    'anything',
+    'ui',
+    'config',
+    'serverUrl',
+    'hubUrl',
+    'connectionMode',
+    'ui.access_tokenX',
+    'UI.ACCESS_TOKEN'
+  ])('rejects the foreign key %p on get, set AND delete (red on parent)', (key) => {
+    const sender = mainSender();
+    expect(callVault('vault:set', { key, value: 'exfiltration-canary' }, sender)).toBe(false);
+    expect(callVault('vault:get', { key }, sender)).toBeNull();
+    expect(callVault('vault:delete', { key }, sender)).toBe(false);
+  });
+
+  it('a rejected name never reaches the store and never echoes into the log', () => {
+    const sender = mainSender();
+    const probe = 'ui.probe-canary-key';
+    expect(callVault('vault:set', { key: probe, value: 'never-stored' }, sender)).toBe(false);
+    expect(readBytes(secretsPath)).not.toContain('never-stored');
+    expect(readBytes(secretsPath)).not.toContain(probe);
+    // The refusal is disclosed, but the offending NAME is caller-controlled
+    // and stays out of the log line — same hygiene as the shape guard.
+    const vaultWarns = harness.logs.filter(([level, msg]) => level === 'warn' && msg.includes('[vault]'));
+    expect(vaultWarns.length).toBeGreaterThan(0);
+    expect(vaultWarns.map(([, msg]) => msg).join('\n')).not.toContain(probe);
+  });
+
+  it('the allowlist gate runs BEFORE the store, so a foreign name cannot unseat a sealed row', () => {
+    const sender = mainSender();
+    const keeper = 'ui.access_token';
+    const token = 'eyJhbGciOi.keep-me';
+    expect(callVault('vault:set', { key: keeper, value: token }, sender)).toBe(true);
+    // A shape-valid but unlisted name (the bare localStorage key it is
+    // derived from) must be refused outright — red on the parent, where the
+    // shape guard alone let it through to the store.
+    expect(callVault('vault:delete', { key: 'access_token' }, sender)).toBe(false);
+    expect(callVault('vault:get', { key: keeper }, sender)).toBe(token);
+    expect(callVault('vault:delete', { key: keeper }, sender)).toBe(true);
+  });
+
+  it('is-available is unaffected — it names no key', () => {
+    expect(callVault('vault:is-available', undefined, mainSender())).toBe(true);
+  });
+
+  it('the trust gate still outranks the allowlist — an impostor sender is refused even for an allowed key', () => {
+    const impostor = { send: vi.fn() };
+    expect(callVault('vault:get', { key: 'ui.access_token' }, impostor)).toBeNull();
+    expect(callVault('vault:set', { key: 'ui.access_token', value: 'x' }, impostor)).toBe(false);
+    expect(callVault('vault:delete', { key: 'ui.access_token' }, impostor)).toBe(false);
   });
 });
 
