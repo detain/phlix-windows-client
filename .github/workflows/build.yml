@@ -339,12 +339,20 @@ jobs:
     strategy:
       # Keep the NSIS and APPX packaging legs independent — a failure in one
       # must not cancel the other (they validate separate packaging paths).
+      # S-win-033 (windows-049): the appx target grew its own arm64 leg —
+      # Windows-on-ARM was excluded from the Store channel. The leg is real
+      # (explicit --arch arm64), not the inert config arch S-windows-34
+      # deleted: under an explicit CLI target electron-builder ignores the
+      # config arch list, so the arm64 package only exists because this leg
+      # asks for it. NSIS stays x64-only (no arm64 installer is published).
       fail-fast: false
       matrix:
         include:
           - target: nsis
             runs-on: windows-2025
           - target: appx
+            runs-on: windows-2025
+          - target: appx-arm64
             runs-on: windows-2025
 
     steps:
@@ -433,6 +441,18 @@ jobs:
         # Phlix.1.0.0-latest.appx) while the tag lane renders the untouched
         # default `Phlix 1.0.0.appx`.
         run: npx electron-builder --win appx --publish never -c.appx.artifactName="\${productName} \${version}${STAMP}.\${ext}"
+
+      # S-win-033 (windows-049): the arm64 Store leg. The \${arch} macro is
+      # what keeps this name distinct from the x64 package ("Phlix 1.0.0-latest
+      # arm64.appx", stored as Phlix.1.0.0-latest.arm64.appx) — the clobber law
+      # pinned in tests/unit/buildWorkflowTruth.test.mjs: two arch builds of one
+      # target sharing a name last-writer-wins. The package.json template
+      # carries the same slot for bare `npm run package` runs.
+      - name: Package APPX (arm64)
+        if: matrix.target == 'appx-arm64'
+        env:
+          STAMP: ${{ steps.channel.outputs.STAMP }}
+        run: npx electron-builder --win appx --arch arm64 --publish never -c.appx.artifactName="\${productName} \${version}${STAMP} \${arch}.\${ext}"
 
       - name: Generate SHA256 checksums
         # sha256sum is available on windows-2025; output goes to release/
@@ -603,16 +623,24 @@ jobs:
           name: phlix-windows-appx
           path: artifacts/appx
 
+      # S-win-033 (windows-049): the native arm64 Store package joins the
+      # rolling release beside the x64 one.
+      - name: Download APPX (arm64) artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phlix-windows-appx-arm64
+          path: artifacts/appx-arm64
+
       - name: Generate SHA256 checksums for release artifacts
         run: |
           cd artifacts
-          # M-WINDOWS-27: the rolling release carries exactly the nsis .exe and
-          # the appx .appx (see the asset list below) — hash those two, fail
-          # loud if either leg is missing. The old six-pattern glob half-matched
+          # M-WINDOWS-27: the rolling release carries the nsis .exe and both
+          # appx packages (see the asset list below) — hash those three, fail
+          # loud if any leg is missing. The old six-pattern glob half-matched
           # and mislabeled a good integrity file as empty.
           shopt -s nullglob
-          files=(nsis/*.exe appx/*.appx)
-          if [ ${#files[@]} -ne 2 ]; then echo "::error::expected both nsis .exe and appx .appx artifacts, got ${#files[@]}" >&2; exit 1; fi
+          files=(nsis/*.exe appx/*.appx appx-arm64/*.appx)
+          if [ ${#files[@]} -ne 3 ]; then echo "::error::expected nsis .exe + x64 .appx + arm64 .appx artifacts, got ${#files[@]}" >&2; exit 1; fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -626,8 +654,10 @@ jobs:
           Rolling build of the latest \`master\` commit (${BUILD_SHA}).
           Download the raw installer directly — no zip:
           - **\`.exe\`** — NSIS installer (desktop install)
-          - **\`.appx\`** — sideload package (installing an unsigned \`.appx\`
+          - **\`.appx\`** — sideload package, x64 (installing an unsigned \`.appx\`
             requires a trusted certificate or Developer Mode — prefer the \`.exe\`)
+          - **\`arm64.appx\`** — native ARM64 sideload package for
+            Windows-on-ARM devices (same unsigned posture)
 
           **Unsigned build:** no Authenticode certificate is provisioned for
           this project yet, so SmartScreen shows "Windows protected your PC"
@@ -655,8 +685,8 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          assets=(artifacts/nsis/*.exe artifacts/appx/*.appx artifacts/SHA256SUMS.txt)
-          if [ ${#assets[@]} -ne 3 ]; then echo "::error::expected 3 release assets (exe, appx, SHA256SUMS.txt), got ${#assets[@]}" >&2; exit 1; fi
+          assets=(artifacts/nsis/*.exe artifacts/appx/*.appx artifacts/appx-arm64/*.appx artifacts/SHA256SUMS.txt)
+          if [ ${#assets[@]} -ne 4 ]; then echo "::error::expected 4 release assets (exe, x64 appx, arm64 appx, SHA256SUMS.txt), got ${#assets[@]}" >&2; exit 1; fi
 
           gh release delete latest --yes --cleanup-tag || true
 
@@ -714,6 +744,13 @@ jobs:
         with:
           name: phlix-windows-appx
           path: artifacts/appx
+
+      # S-win-033 (windows-049): the tag release carries the arm64 package too.
+      - name: Download APPX (arm64) artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phlix-windows-appx-arm64
+          path: artifacts/appx-arm64
 
       # ── Signing — INACTIVE (W4.10): releases ship UNSIGNED ───────────────────
       # Measured 2026-10-29: no Authenticode certificate secret is provisioned
@@ -791,7 +828,7 @@ jobs:
           # line-number cite rotted). It now also hashes the .blockmap (the
           # nsis-leg file's unique coverage) so nothing is lost by the dedupe.
           shopt -s nullglob
-          files=(nsis/*.exe nsis/*.exe.blockmap appx/*.appx)
+          files=(nsis/*.exe nsis/*.exe.blockmap appx/*.appx appx-arm64/*.appx)
           if [ ${#files[@]} -eq 0 ]; then echo "::error::release checksum found no artifacts to hash" >&2; exit 1; fi
           sha256sum "${files[@]}" > SHA256SUMS.txt
 
@@ -844,6 +881,7 @@ jobs:
             artifacts/nsis/*.exe.blockmap
             artifacts/nsis/latest.yml
             artifacts/appx/*.appx
+            artifacts/appx-arm64/*.appx
             # M13/D2: exactly ONE SHA256SUMS.txt asset (the release-job
             # companion above). The build leg's nsis/SHA256SUMS.txt stays in
             # the CI artifact for traceability but is not attached — two

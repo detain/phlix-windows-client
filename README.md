@@ -3,7 +3,7 @@
 [![Build](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml/badge.svg)](https://github.com/detain/phlix-windows-client/actions/workflows/build.yml)
 [![codecov](https://codecov.io/gh/detain/phlix-windows-client/branch/master/graph/badge.svg)](https://codecov.io/gh/detain/phlix-windows-client)
 ![Node](https://img.shields.io/badge/node-%3E%3D24.0.0-339933?logo=node.js&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6?logo=windows&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%2B%20ARM64-0078D6?logo=windows&logoColor=white)
 
 A native Windows desktop application for the Phlix Media Server, built with Electron, Vue 3, and TypeScript. The user interface is provided by the shared **`@phlix/ui`** Vue app; this repo is a thin Electron shell + consumer.
 
@@ -51,11 +51,11 @@ desktop watch parties ride them in server mode; see
 ## Install (end users)
 
 Phlix for Windows is a standalone app — you do **not** need Node.js, a terminal, or any of
-the build steps below. It requires **Windows 10 or 11, 64-bit (x64)** — both shipped
-installers (NSIS and APPX) are x64-only, and the Electron runtime underneath does not
-start on Windows 7/8. No native ARM64 build is published — on Windows 11 ARM the x64
-installer may run under Prism emulation, but that configuration is untested here;
-check your edition in Settings → System → About before downloading. Download an installer from the releases page and run it:
+the build steps below. It requires **Windows 10 or 11, 64-bit** — the NSIS desktop
+installer is x64-only (on Windows 11 ARM it may run under Prism emulation, but that
+configuration is untested here), while the APPX sideload channel publishes both a native
+x64 and a native ARM64 package. The Electron runtime underneath does not
+start on Windows 7/8; check your edition in Settings → System → About before downloading. Download an installer from the releases page and run it:
 
 **Releases:** <https://github.com/detain/phlix-windows-client/releases>
 
@@ -83,8 +83,9 @@ Pick the asset that fits:
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
 | **`Phlix-Setup-1.0.0-latest.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0-latest.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
-| **`Phlix.1.0.0-latest.appx`** | APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
-| **`SHA256SUMS.txt`** | SHA-256 hashes of the two installers you download | you want to verify the download (optional) |
+| **`Phlix.1.0.0-latest.appx`** | x64 APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
+| **`Phlix.1.0.0-latest.arm64.appx`** | native **ARM64** APPX package for Windows-on-ARM devices (S-win-033) — same tile set, same `phlix://` manifest declaration, same **unsigned** posture (WIN-08) | you are on a Windows 11 ARM machine and want the native package; the same Developer Mode / trusted-certificate caveat applies |
+| **`SHA256SUMS.txt`** | SHA-256 hashes of the three installers you download | you want to verify the download (optional) |
 
 Filenames carry the `package.json` version (currently `1.0.0`) plus a channel stamp —
 rolling builds from `master` end in `-latest`, while a `v*.*.*` tag release carries the
@@ -112,8 +113,8 @@ the file is malicious, and there is no "verified publisher" here. To proceed saf
    ```
 
    `True` means the bytes match. The pattern is end-anchored on `.exe` because the checksum
-   file carries one line per published artifact — today the rolling build lists exactly the two
-   installers, the `.exe` and the `.appx`; a future *versioned* release additionally hashes the
+   file carries one line per published artifact — today the rolling build lists exactly the three
+   installers, the `.exe`, the x64 `.appx` and the arm64 `.appx`; a future *versioned* release additionally hashes the
    installer's `.blockmap` (differential-update map, hashed for completeness — you never
    download it by hand). Comparing by eye instead, mind the two format quirks the
    snippet above absorbs: `Get-FileHash` prints UPPERCASE hex while `SHA256SUMS.txt` is
@@ -256,8 +257,9 @@ at the firewall is safe: update checks fail quietly in the log and everything el
 keeps working. Unauthenticated GitHub API calls allow 60 requests/hour per IP; the
 updater's cadence (~5 s after each launch + one request per 6 h) stays orders of
 magnitude below that for any normal LAN. Hosting math for the release feed: each
-versioned release permanently accumulates roughly 290 MiB of assets (the measured
-`latest` build shipped a 121 MiB NSIS installer and a 171 MiB APPX package) — well
+versioned release permanently accumulates roughly 460 MiB of assets (the measured
+`latest` build shipped a 121 MiB NSIS installer and a 171 MiB x64 APPX package; the
+S-win-033 arm64 APPX adds a comparable ~170 MiB) — well
 inside GitHub's per-asset limits, with no retention policy needed at this scale.
 
 ## Prerequisites
@@ -409,8 +411,8 @@ npm run package
 ```
 
 `npm run package` runs `electron-builder --win`, which builds every target configured
-under `build.win.target` — both the NSIS `.exe` installer and the APPX `.appx` package
-land in `release/`. To build only the APPX package:
+under `build.win.target` — the NSIS `.exe` installer (x64) and both APPX packages
+(x64 + ARM64) land in `release/`. To build only the APPX package:
 
 ```bash
 npm run package:store
@@ -426,7 +428,9 @@ the repo ships the Store tile set under `build/appx/` (exact-set gated by
 `scripts/check-assets.mjs`) and `build.protocols` makes the package manifest declare
 `phlix://`, so the APPX has manifest-based protocol activation (NSIS installs keep the
 runtime registry self-registration in `src/main/index.ts`; both arrival paths are
-documented in [`docs/deep-links.md`](docs/deep-links.md)). The Windows Store channel is
+documented in [`docs/deep-links.md`](docs/deep-links.md)). Since S-win-033 the channel
+publishes a native ARM64 package beside the x64 one (a dedicated `--arch arm64` CI leg),
+and `build.appx.maxVersionTested` tracks the current shipping SDK line. The Windows Store channel is
 still **prepared, not publishable** — for exactly one remaining reason: no signing
 certificate is provisioned (WIN-08). See
 [`docs/security-posture.md`](docs/security-posture.md) (WIN-08).
@@ -528,7 +532,7 @@ All screens, theming, and application state live in the shared **`@phlix/ui`** a
 
 The project uses GitHub Actions for continuous integration:
 
-- **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
+- **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX (x64 + ARM64) installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
 - **codeql.yml** - GitHub Code Scanning (`security-extended` queries) on pushes to `master` and PRs targeting `master` that touch `src/**` or `.github/workflows/codeql.yml` itself; findings land in the repo's Security tab and it gates nothing by itself
 
 > **Note:** For local development use `npm install`; for automated CI pipelines (including the GitHub Actions workflows above) use `npm ci` — a clean, reproducible install from the lockfile. This is the same posture reconciled under *Install dependencies* above — one reconciliation, both reading paths.
@@ -550,9 +554,9 @@ The project uses GitHub Actions for continuous integration:
    ```
 3. GitHub Actions will automatically:
    - Run ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, smoke tests (Linux + Windows), and the dependency audit allow-list gate (`scripts/audit-gate.mjs`) before packaging. The audit gate is the chain's hard stop: red, it freezes both the rolling build and any tag release (see *What is published today*). Its allow-list currently carries 27 reviewed entries, admitted in three waves — the 2026-11-06 minimatch entry GHSA-g3hv-75wg-m249, the 2026-12-08 time-drift wave (minimatch GHSA-c859-jr93-m5j4, the glob pair GHSA-qxr8-q827-836c/GHSA-c6wh-w8c3-cv3g, and the 22-id node-tar December disclosure wave GHSA-25mm…GHSA-xm6h), and the 2026-12-16 dep-wave semver entry GHSA-rfgr-cjwv-66j6 — the list's FIRST non-dev-chain admission: one of its two flagged semver@7.7.4 copies ships inside the packaged auto-updater (electron-updater and app-builder-lib both hold ~7.7.3 at their published latest, the 7.7.x line tops out at the flagged version, and npm's own fixAvailable is an electron-updater major downgrade — rejected), and the admission rests on the update-feed trust boundary: electron-updater feeds semver only version strings from this app's own HTTPS release feed, so no peer- or network-supplied input reaches a runtime semver parse and the worst case is an updater-check stall. The other 26 entries are dev-chain-only; every one carries measured no-in-range-fix evidence (surviving both `npm update` and `npm audit fix --dry-run`), an upstream-watch removal plan, and a re-verify-by date of 2027-03-08. The 2026-11-06 glob entry GHSA-3g3m-2fjr-6pw4 was retired on 2026-12-08 as dormant (GitHub re-scoped the advisory to exempt the installed 13.0.7 line), and the two founding entries were retired before it — ch52 (`http-cache-semantics`) cleared by taking 4.3.0 in-range on 2026-10-08, and hp3w (`sprintf-js`) by upstream withdrawal on 2026-10-22; all three keep must-stay-gone fail-loud tests. The semantics stay a strict subset check, not a threshold: any advisory outside the list reddens the gate
-   - Build the NSIS and APPX packages
+   - Build the NSIS and APPX (x64 + ARM64) packages
    - Verify the tag version matches `package.json` (drift fails the release)
-   - Create the GitHub Release with the NSIS + APPX installers, `SHA256SUMS.txt`, and — attached verbatim, never hand-written — electron-builder's own `latest.yml` updater feed plus the installer's `.blockmap` (differential downloads)
+   - Create the GitHub Release with the NSIS + APPX (x64 + ARM64) installers, `SHA256SUMS.txt`, and — attached verbatim, never hand-written — electron-builder's own `latest.yml` updater feed plus the installer's `.blockmap` (differential downloads)
    - Publish them **UNSIGNED**: no Authenticode certificate is provisioned for this repo yet (signing in `build.yml` is an annotated inactive sketch; `docs/signing.md` carries the status and the future path). SmartScreen reporting "Unknown Publisher" on downloaded installers is therefore the expected reality — see *First run: "Windows protected your PC"* above
 
 > **The versioned-release lane is unproven (tag census measured 2026-12-01).** The
@@ -639,8 +643,9 @@ click-through. Both need an owner interactive Windows box to verify end-to-end.
 ### Windows installer
 
 The build workflow produces:
-- **NSIS Installer** - Traditional `.exe` installer (the recommended user-facing install)
-- **APPX Package** - Sideload/Store-format package; built every run with the repo's real
+- **NSIS Installer** - Traditional `.exe` installer (the recommended user-facing install; x64)
+- **APPX Packages** - Sideload/Store-format packages in native x64 and ARM64; built every
+  run with the repo's real
   Store tiles and a `phlix://` declaration in the package manifest, but the Windows
   Store channel is **prepared, not publishable** — the signing certificate is the sole
   remaining blocker (unsigned — WIN-08) — see
@@ -828,7 +833,7 @@ MIT License - see project repository for details.
 - **System tray** — Minimize-to-tray, tray menu with media controls
 - **Native menus** — Full File/Edit/Playback/View/Help menu bar; the registered accelerators (`F11`, `Ctrl+,`) plus native Edit roles — see *Keyboard shortcuts*
 - **Media keys** — Thumbar buttons and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
-- **Packaging** — NSIS installer and APPX package via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
+- **Packaging** — NSIS installer (x64) and APPX packages (x64 + ARM64) via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
 - **Coverage** — The authoritative coverage gate is vitest's `lines: 85` threshold, enforced on the one CI leg that actually runs coverage — the ubuntu `npm test -- --coverage` leg of the matrix `test` job in `.github/workflows/build.yml` (the windows leg executes bare `npm test`, on which thresholds cannot fire); Codecov/Codacy uploads additionally run best-effort on that same ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
 

@@ -15,7 +15,7 @@ npm run dev:electron     # electron only (expects vite running + dist/main built
 npm run build            # build:vite + build:electron
 npm run build:vite       # vite build → dist/renderer/
 npm run build:electron   # tsc -p tsconfig.main.json → dist/main/
-npm run package          # ALL configured win targets (NSIS + APPX, x64) → release/
+npm run package          # ALL configured win targets (NSIS x64 + APPX x64/ARM64) → release/
 npm run package:store    # APPX for Windows Store
 npm test                 # vitest run
 npm run test:watch       # vitest watch

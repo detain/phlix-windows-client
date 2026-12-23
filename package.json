@@ -39,7 +39,8 @@
         {
           "target": "appx",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -70,8 +71,9 @@
       "publisher": "CN=Phlix",
       "publisherDisplayName": "Phlix",
       "applicationId": "Phlix",
+      "artifactName": "${productName} ${version} ${arch}.${ext}",
       "minVersion": "10.0.19041.0",
-      "maxVersionTested": "10.0.26100.0",
+      "maxVersionTested": "10.0.26200.0",
       "languages": [
         "en-US",
         "de-DE",

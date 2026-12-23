@@ -72,8 +72,9 @@ describe('release asset integrity (M13/D2)', () => {
     expect(filesBlock).not.toMatch(/^ {12}artifacts\/nsis\/SHA256SUMS\.txt$/m);
   });
 
-  it('the release job keeps the nsis triplet + appx installer', () => {
-    for (const asset of ['artifacts/nsis/*.exe', 'artifacts/nsis/*.exe.blockmap', 'artifacts/nsis/latest.yml', 'artifacts/appx/*.appx']) {
+  it('the release job keeps the nsis triplet + both appx installers', () => {
+    // S-win-033 (windows-049): the tag release gained the native arm64 package.
+    for (const asset of ['artifacts/nsis/*.exe', 'artifacts/nsis/*.exe.blockmap', 'artifacts/nsis/latest.yml', 'artifacts/appx/*.appx', 'artifacts/appx-arm64/*.appx']) {
       expect(filesBlock).toContain(asset);
     }
   });
@@ -81,7 +82,7 @@ describe('release asset integrity (M13/D2)', () => {
   it('the surviving checksum command hashes installers AND blockmaps, fail-loud', () => {
     const step = wf.slice(wf.indexOf('- name: Generate SHA256 checksums', wf.indexOf('- name: Get version')));
     const body = step.slice(0, step.indexOf('\n      - name:', 10));
-    expect(body).toContain('nsis/*.exe nsis/*.exe.blockmap appx/*.appx');
+    expect(body).toContain('nsis/*.exe nsis/*.exe.blockmap appx/*.appx appx-arm64/*.appx');
     expect(body).toMatch(/shopt -s nullglob/);
     expect(body).toMatch(/::error::/);
   });
@@ -215,6 +216,42 @@ describe('channel-distinct artifact names (S-win-031 / windows-052)', () => {
     expect(names.rolling).toContain('-latest');
     // GitHub dot-normalizes spaces in stored asset names (README asset table).
     expect(names.tag.replace(/ /g, '.')).toBe(`${pkg.build.productName}.${pkg.version}.appx`);
+  });
+
+  // S-win-033 (windows-049): the arm64 leg packages its own APPX and its name
+  // must carry the ${arch} slot — the clobber law from buildWorkflowTruth: two
+  // arch builds of one target sharing a name last-writer-wins-clobber.
+  const appxArmPkg = doc.jobs.build.steps.find((s) => s.name === 'Package APPX (arm64)');
+
+  /** Render an appx override to the concrete stored asset name per channel. */
+  function arm64Names(run) {
+    const m = /-c\.appx\.artifactName="([^"]+)"/.exec(run);
+    expect(m, 'arm64 packaging must override appx.artifactName').toBeTruthy();
+    const render = (stamp) =>
+      m[1]
+        .replace('${STAMP}', stamp)
+        .replace(/\\\$/g, '$') // bash hands electron-builder its macros unescaped
+        .replace('${productName}', pkg.build.productName)
+        .replace('${version}', pkg.version)
+        .replace('${arch}', 'arm64')
+        .replace('${ext}', 'appx');
+    return { rolling: render('-latest'), tag: render(''), raw: m[1] };
+  }
+
+  it('the arm64 leg is an explicit --arch arm64 run with a ${arch} name slot', () => {
+    expect(appxArmPkg, 'build job must carry the arm64 appx leg (windows-049)').toBeTruthy();
+    expect(appxArmPkg.run).toContain('--win appx --arch arm64 --publish never');
+    const names = arm64Names(appxArmPkg.run);
+    // the template carries the arch slot (clobber law) and the channel stamp
+    expect(names.raw).toContain('\\${arch}');
+    expect(names.raw).toContain('${STAMP}');
+    // concrete names cannot collide with the x64 package on either channel
+    const x64 = overrideName(appxPkg.run, 'appx', 'appx');
+    expect(names.rolling).toBe(`${pkg.build.productName} ${pkg.version}-latest arm64.appx`);
+    expect(names.tag).toBe(`${pkg.build.productName} ${pkg.version} arm64.appx`);
+    expect(names.rolling).not.toBe(x64.rolling);
+    expect(names.tag).not.toBe(x64.tag);
+    expect(names.rolling).not.toBe(names.tag);
   });
 });
 

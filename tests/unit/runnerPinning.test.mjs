@@ -39,11 +39,12 @@ describe('workflow runner labels are deliberately pinned (m31)', () => {
     });
   }
 
-  it('build.yml pins the label at all five positions (test + smoke matrices, smoke guard, nsis + appx runs-on)', () => {
+  it('build.yml pins the label at all six positions (test + smoke matrices, smoke guard, nsis + appx + appx-arm64 runs-on)', () => {
+    // S-win-033 (windows-049): the arm64 appx leg rides the same pinned label.
     const doc = wf('build.yml');
     expect((doc.match(/os: \[ubuntu-26\.04, windows-2025\]/g) ?? []).length).toBe(2);
     expect((doc.match(/matrix\.os == 'windows-2025'/g) ?? []).length).toBe(1);
-    expect((doc.match(/^ {12}runs-on: windows-2025$/gm) ?? []).length).toBe(2);
+    expect((doc.match(/^ {12}runs-on: windows-2025$/gm) ?? []).length).toBe(3);
   });
 
   it('ubuntu legs keep the estate pin', () => {

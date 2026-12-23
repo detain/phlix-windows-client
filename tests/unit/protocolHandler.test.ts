@@ -592,9 +592,10 @@ describe('S-windows-35 — APPX protocol declaration + manifest currency (phlix-
       if (max[i] > min[i]) break;
     }
     // 19041 = Windows 10 2004 family (floor for Electron 45 support),
-    // 26100 = Windows 11 24H2 (tested current at the time of this change).
+    // 26200 = Windows 11 25H2 — the current shipping SDK line (S-win-033 /
+    // windows-049 bump from the 24H2-era 26100).
     expect(min[2]).toBe(19041);
-    expect(max[2]).toBe(26100);
+    expect(max[2]).toBe(26200);
   });
 
   it('appx.languages covers the seven shipped locales with en-US first (default)', () => {

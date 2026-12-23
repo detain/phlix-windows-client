@@ -103,9 +103,14 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
   it('README names the derived installer, sideload package and checksum file', () => {
     const exe = renderedNsisAssetName();
     const appx = `${PKG.build.productName}.${PKG.version}-latest.appx`;
+    // S-win-033 (windows-049): the native arm64 package is a published asset
+    // too — GitHub dot-normalizes its spaces, so the stored name carries a
+    // third dot segment. README must name it or the table row went stale.
+    const appxArm = `${PKG.build.productName}.${PKG.version}-latest.arm64.appx`;
     const install = readmeSection('## Install (end users)', '## Prerequisites');
     expect(install, `README asset table lost the installer "${exe}"`).toContain(exe);
     expect(install, `README asset table lost the sideload package "${appx}"`).toContain(appx);
+    expect(install, `README asset table lost the arm64 sideload package "${appxArm}"`).toContain(appxArm);
     expect(install, 'README asset table lost SHA256SUMS.txt').toContain('SHA256SUMS.txt');
     expect(
       install,
@@ -126,7 +131,9 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
       // Rolling names carry the `-latest` channel stamp (S-win-031); the
       // optional group keeps BOTH stamped and unstamped literals version-checked.
       ...stale(/\bPhlix-Setup-(\d+\.\d+\.\d+)(?:-latest)?\.exe\b/g),
-      ...stale(/\bPhlix\.(\d+\.\d+\.\d+)(?:-latest)?\.appx\b/g),
+      // The optional arm64 segment (S-win-033) keeps the arm64 asset literal
+      // version-checked with its x64 sibling — a bump cannot half-rotate.
+      ...stale(/\bPhlix\.(\d+\.\d+\.\d+)(?:-latest)?(?:\.arm64)?\.appx\b/g),
       ...stale(/currently `(\d+\.\d+\.\d+)`/g)
     ];
     expect(

@@ -317,7 +317,7 @@ runs on any dev OS — those two rows need Windows:
 | `npm test` (unit suite; node default, per-file jsdom pragmas) | yes | ubuntu-26.04 **and** windows-2025 |
 | coverage + Codecov/Codacy upload legs | Linux yes; macOS not in the CI matrix | ubuntu-26.04 only |
 | `npm run smoke` (Playwright on real Electron) | Linux yes via `xvfb-run npm run smoke`; macOS not in the CI matrix | ubuntu-26.04 and windows-2025 |
-| `npm run package` (electron-builder NSIS + APPX) | **no — Windows only** | windows-2025 |
+| `npm run package` (electron-builder NSIS x64 + APPX x64/ARM64) | **no — Windows only** | windows-2025 |
 | DPAPI/safeStorage token custody (`src/main/secretStore.ts`), tray + taskbar thumbar (`src/main/index.ts`), SMTC (`src/renderer/mediaSession.ts`), `%APPDATA%` log paths | **no — verify on a Windows machine** | windows-2025 legs + release QA |
 
 A Linux/macOS contributor is not exempt from the bottom rows — they are simply checked
@@ -346,7 +346,7 @@ The project uses separate TypeScript configs:
 
 3. **Package** (`npm run package`)
    - Uses electron-builder
-   - Creates NSIS installer and APPX package
+   - Creates NSIS installer (x64) and APPX packages (x64 + ARM64)
    - Output in `release/`
 
 `dist/`, `coverage/`, `release/`, and `*.tsbuildinfo` are gitignored — CI (`build.yml`) builds `dist/`.

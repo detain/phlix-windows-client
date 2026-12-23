@@ -69,7 +69,8 @@ CI runs on fork PRs, with these honest caveats:
 
 ## Scope notes
 
-- This client targets **Windows 10/11 x64** only.
+- This client targets **Windows 10/11** — the NSIS installer is x64, the APPX
+  channel publishes native x64 and ARM64 packages (S-win-033 / windows-049).
 - Shared-ui behavior (pages, stores, syncplay protocol handling) lives upstream in
   **`@phlix/ui`**; this repo is the desktop shell (windowing, tray, IPC, security
   posture, packaging). Fixes that belong upstream should be filed against that

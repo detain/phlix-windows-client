@@ -87,22 +87,19 @@ describe('workflows run least-privilege (M-WINDOWS-24)', () => {
  * app-builder-lib): the CI legs package with EXPLICIT CLI targets
  * (`npx electron-builder --win nsis`), which processTargets registers under the
  * HOST arch only, and computeArchToTargetNamesMap early-returns raw CLI target
- * names without ever consulting the config `arch` list. The legs run on
- * windows-2025 (x64), so arm64 was NEVER built — the entry was inert config,
- * the published assets measure one exe + one appx, and d5bc747's premise
- * ("one combined x64+arm64 installer") is false twice: the config arch is
- * ignored under an explicit target, and NSIS has no combined x64+arm64
- * installer. The latent hazard that survives: build.nsis.artifactName carries
+ * names without ever consulting the config `arch` list. The legs ran on
+ * windows-2025 (x64), so arm64 was NEVER built — the entry was inert config.
+ * The latent hazard that survives: build.nsis.artifactName carries
  * no ${arch} slot (M-WINDOWS-05 pins it EXACTLY, space-free — see
- * updateFeedWorkflow.test.mjs), so a future bare-config or --all enablement of
- * a second arch would last-writer-wins-clobber Phlix-Setup-<version>.exe AND
- * hard-fail the release-latest count guards (`-ne 2` files / `-ne 3` assets).
- * The cure deletes the inert entry; the discipline below pins the truth so a
- * silent second-arch promise cannot return without the name-slot and count-math
- * rotation landing in the same change. README/CONTRIBUTING were TRUE throughout
- * ("No native ARM64 build is published" / "x64 only") — the contradiction lived
- * in the config alone, and the d5bc747 narrative is forward-corrected in the
- * CHANGELOG per the verbatim-history law.
+ * updateFeedWorkflow.test.mjs), so a second-arch nsis enablement would
+ * last-writer-wins-clobber Phlix-Setup-<version>.exe AND hard-fail the
+ * release-latest count guards. The cure deleted the inert nsis entry; the
+ * discipline below pins the truth so a silent second-arch promise cannot
+ * return without the name-slot and count-math rotation landing in the same
+ * change. S-win-033 (windows-049) later funded the REAL arm64 pipeline for the
+ * APPX target only — a dedicated `--win appx --arch arm64` CI leg, not inert
+ * config — with the `${arch}` name slot and the derived count math rotated in
+ * the same commit, exactly as the law here demands. NSIS stays x64-only.
  */
 describe('nsis arch config truth (S-windows-34 / phlix-windows-003)', () => {
   const root = resolve(__dirname, '../../');
@@ -112,19 +109,23 @@ describe('nsis arch config truth (S-windows-34 / phlix-windows-003)', () => {
   const nsis = targets.find((t) => t.target === 'nsis');
   const appx = targets.find((t) => t.target === 'appx');
 
-  it('the shipped config promises no second architecture', () => {
-    // The deletion makes the config state the shipped reality. If a REAL
-    // per-arch pipeline is ever funded, this pin rotates together with the
-    // name-slot and count-math requirements asserted below — never alone.
+  it('the shipped config states the published architectures', () => {
+    // S-win-033 (windows-049) rotation: the appx target gained a native arm64
+    // package backed by a REAL CI leg (the `Package APPX (arm64)` step below
+    // passes --arch arm64 explicitly — the config list alone is inert under
+    // explicit CLI targets, per the block comment). The nsis target stays
+    // x64-only: no arm64 desktop installer is published.
     expect(nsis.arch, 'build.win nsis arch list').toEqual(['x64']);
-    expect(appx.arch, 'build.win appx arch list').toEqual(['x64']);
+    expect(appx.arch, 'build.win appx arch list').toEqual(['x64', 'arm64']);
   });
 
-  it('the packaging legs stay explicit CLI-target runs on the x64 windows-2025 host', () => {
+  it('the packaging legs are explicit CLI-target runs on the x64 windows-2025 host', () => {
     // Under these commands electron-builder ignores any config arch list (see
-    // the block comment) — precisely why the deleted arm64 entry never shipped.
+    // the block comment) — precisely why the deleted arm64 entry never shipped
+    // and why the arm64 package needs its OWN leg (S-win-033).
     expect(wf).toMatch(/npx electron-builder --win nsis --publish never/);
     expect(wf).toMatch(/npx electron-builder --win appx --publish never/);
+    expect(wf).toMatch(/npx electron-builder --win appx --arch arm64 --publish never/);
     expect(wf).toMatch(/runs-on: windows-2025/);
   });
 
@@ -146,23 +147,27 @@ describe('nsis arch config truth (S-windows-34 / phlix-windows-003)', () => {
     }
   });
 
-  it('release-latest count math derives from the config (x64-only, unchanged)', () => {
-    // One installer artifact per declared arch: nsis .exe + appx .appx = the
-    // 2-file checksum guard; + the regenerated SHA256SUMS.txt = the 3-asset
-    // publish guard. If the config ever grows an arch, the derived count
-    // reddens HERE before the workflow literals could hard-fail mid-release.
+  it('release-latest count math derives from the config (appx dual-arch, S-win-033)', () => {
+    // One installer artifact per declared arch: nsis .exe (x64) + appx .appx
+    // (x64 + arm64) = the 3-file checksum guard; + the regenerated
+    // SHA256SUMS.txt = the 4-asset publish guard. If the config ever grows an
+    // arch, the derived count reddens HERE before the workflow literals could
+    // hard-fail mid-release.
     const installers = targets.reduce((n, t) => n + (t.arch ?? [null]).length, 0);
-    expect(installers, 'configured installer artifacts must equal the `-ne 2` guard').toBe(2);
-    expect(wf).toMatch(/\$\{#files\[@\]\} -ne 2/);
-    expect(wf).toMatch(/\$\{#assets\[@\]\} -ne 3/);
+    expect(installers, 'configured installer artifacts must equal the `-ne 3` guard').toBe(3);
+    expect(wf).toMatch(/\$\{#files\[@\]\} -ne 3/);
+    expect(wf).toMatch(/\$\{#assets\[@\]\} -ne 4/);
   });
 
   it('README and the config tell the same architecture story', () => {
-    // Docs were true while the config lied; after the deletion they must STAY
-    // a superset-free match: every arch the config declares has to be one the
-    // README does not publicly deny.
-    expect(readme).toMatch(/No native ARM64 build is published/);
-    expect(readme).toMatch(/are x64-only/);
+    // S-win-033 rotation: the blanket "No native ARM64 build is published"
+    // denial was TRUE while the config was x64-only; with the real arm64 appx
+    // leg it became dead copy and README now states the split truth — the
+    // NSIS desktop installer stays x64-only while the APPX channel ships both
+    // packages. The per-arch loop keeps its teeth: every arch the config
+    // declares must not be publicly denied by the README.
+    expect(readme).toMatch(/NSIS[^.]*x64-only/i);
+    expect(readme).toMatch(/arm64/i);
     for (const t of targets) {
       for (const arch of t.arch ?? []) {
         if (arch === 'x64') continue;

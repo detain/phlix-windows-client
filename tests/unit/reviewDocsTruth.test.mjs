@@ -77,7 +77,11 @@ describe('platform scope (m25, m27)', () => {
 
   it('the end-user install section states the OS/arch requirement up front', () => {
     const install = README.slice(README.indexOf('## Install (end users)'), README.indexOf('### What is published today'));
-    expect(install).toMatch(/Windows 10 or 11, 64-bit \(x64\)/);
+    // S-win-033 (windows-049) rotation: the old pin read "64-bit (x64)" because
+    // BOTH channels were x64-only. The APPX channel now publishes a native
+    // ARM64 package beside the x64 one, so the bare "64-bit" requirement
+    // stands and the (x64) qualifier retired with the single-arch reality.
+    expect(install).toMatch(/Windows 10 or 11, 64-bit/);
     expect(install).toMatch(/ARM64/);
   });
 });
@@ -172,7 +176,10 @@ describe('feed hosting math disclosed (D7)', () => {
   it('the privacy section names api.github.com, the rate budget and asset size', () => {
     expect(README).toMatch(/api\.github\.com/);
     expect(README).toMatch(/60 requests\/hour/);
-    expect(README).toMatch(/290 MiB/);
+    // S-win-033 (windows-049) rotation: 290 MiB was the measured x64-only pair
+    // (121 exe + 171 appx); the native arm64 package adds a comparable ~170
+    // MiB, so the disclosed accumulation is now 460 MiB per versioned release.
+    expect(README).toMatch(/460 MiB/);
   });
 });
 
