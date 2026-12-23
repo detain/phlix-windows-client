@@ -101,6 +101,7 @@ main process reads or writes, measured from the code (M-WINDOWS-55):
 | `'minimizeToTray'` | tray context-menu checkbox + `tray:set-minimize-to-tray` | close-button-to-tray behavior |
 | `'notificationsEnabled'` | View-menu + tray-menu checkboxes (shared builder `makeToggleMenuItem`, both surfaces rebuilt by `refreshShellMenus()` so the two checkboxes never disagree) | gates every toast this process raises — `notifyUser()` reads the store live per notification (default `true`; gate order: platform support → preference → payload caps → rate limit → show), so a flip takes effect immediately |
 | `'disableHardwareAcceleration'` | `gpu:set-disable-hardware-acceleration` IPC | persisted counterpart of the `PHLIX_DISABLE_GPU=1` boot switch |
+| `'launchBackground'` | `theme:set-launch-background` IPC (WIN-52; validated hex only) | persisted mirror of the active theme's `--bg` — seeds the next window's `backgroundColor` and the `--phlix-launch-bg` preload arg (default Nocturne when absent/invalid) |
 
 ### Preload Script (`src/preload/index.ts`)
 
@@ -270,7 +271,8 @@ npm test -- --coverage
 
 ### Test structure
 
-Tests use Vitest (`jsdom`, `@vitejs/plugin-vue`) with TypeScript. The suite has grown
+Tests use Vitest (default `node` env, `@vitejs/plugin-vue`) with TypeScript — DOM-dependent
+files opt in per-file with a `// @vitest-environment jsdom` pragma. The suite has grown
 far past its three-file origin: 90 test files in `tests/unit/` (file census as of 2026-12-04 —
 `npx vitest run --reporter=verbose` is the source of truth, do not trust any count
 written here long-term) plus one Playwright smoke spec (`tests/smoke/boot.spec.ts`,
@@ -282,7 +284,9 @@ CI-gated on real Electron). The original trio:
 
 Coverage uses `@vitest/coverage-v8`; all source including `src/main/**` and `src/preload/**` is covered (enforced threshold: `lines: 85` in `vitest.config.mts` — the authoritative gate; Codecov/Codacy uploads are best-effort only, see `docs/ci-baseline.md`).
 The Playwright smoke spec (`tests/smoke/boot.spec.ts`) is the one suite that needs a real Electron
-runtime rather than jsdom; every `tests/unit/` file runs under jsdom with mocks. Example
+runtime rather than a vitest environment at all. `tests/unit/` files run under the default
+`node` env unless they carry a `// @vitest-environment jsdom` pragma — the DOM-mounting ones
+do, and lean on the `src/renderer/test-setup.ts` localStorage mock. Example
 (`main.test.ts` mocks `@phlix/ui`, `@phlix/contracts`,
 and `./electronBridge`, plus the CSS side-effect imports):
 
@@ -310,7 +314,7 @@ runs on any dev OS — those two rows need Windows:
 | Work | Linux / macOS dev box | CI runner that checks it |
 |---|---|---|
 | `npm run lint`, `npm run typecheck` | yes | ubuntu-26.04 |
-| `npm test` (unit suite, jsdom) | yes | ubuntu-26.04 **and** windows-2025 |
+| `npm test` (unit suite; node default, per-file jsdom pragmas) | yes | ubuntu-26.04 **and** windows-2025 |
 | coverage + Codecov/Codacy upload legs | Linux yes; macOS not in the CI matrix | ubuntu-26.04 only |
 | `npm run smoke` (Playwright on real Electron) | Linux yes via `xvfb-run npm run smoke`; macOS not in the CI matrix | ubuntu-26.04 and windows-2025 |
 | `npm run package` (electron-builder NSIS + APPX) | **no — Windows only** | windows-2025 |

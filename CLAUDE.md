@@ -15,7 +15,7 @@ npm run dev:electron     # electron only (expects vite running + dist/main built
 npm run build            # build:vite + build:electron
 npm run build:vite       # vite build → dist/renderer/
 npm run build:electron   # tsc -p tsconfig.main.json → dist/main/
-npm run package          # NSIS x64 installer → release/
+npm run package          # ALL configured win targets (NSIS + APPX, x64) → release/
 npm run package:store    # APPX for Windows Store
 npm test                 # vitest run
 npm run test:watch       # vitest watch
@@ -31,7 +31,7 @@ Run a single test file: `npx vitest run tests/unit/main.test.ts`. Filter by name
 
 Three Electron processes wired by `contextBridge`. The renderer boots `@phlix/ui`'s `createPhlixApp(config)` (Vue 3 + Pinia + vue-router, all peer deps of `@phlix/ui`) and bridges Electron events into it — and, beyond that consumer core, ships its own local surfaces: player overlay components, a boot-failure screen, i18n catalogs, media-session handlers, and a DPAPI token-store adapter (see *Renderer layout* below).
 
-- **Main** (`src/main/index.ts`): `BrowserWindow` creation, `Tray`, `Menu` (File/Edit/Playback/View/Help), `electron-log` init, `electron-store`. IPC handlers: existing `get-app-path` / `get-version` / `set-always-on-top` / `minimize-to-tray` / `hub:get-config` / `hub:set-config`, **plus** `app:get-server-url` (`store.get('serverUrl', null)`), `app:set-server-url` (`store.set('serverUrl', url)`), `app:get-device-id` (returns persisted `deviceId` or generates+persists `windows-<randomUUID()>`). Sends `media-play-pause` / `media-stop` / `media-rewind` / `media-forward` / `open-settings` to the renderer. Tray/menu/existing IPC unchanged.
+- **Main** (`src/main/index.ts`): `BrowserWindow` creation, `Tray`, `Menu` (File/Edit/Playback/View/Help), `electron-log` init, `electron-store`. IPC handlers: the authoritative inventory — every channel with its direction, payload/return types, registration site, preload wrapper and renderer call sites — is `docs/ipc-channels.md`, pinned table-exhaustive against the live registrations by `tests/unit/ipcChannels.test.ts`; do not re-list channel names here (an enumerated copy rots the moment a handler lands, and ~29 live handlers never fit a prose sample anyway).
 - **Preload** (`src/preload/index.ts`): exposes `window.electronAPI` via `contextBridge.exposeInMainWorld`. Adds `getServerUrl()` / `setServerUrl(url)` / `getDeviceId()` (all `ipcRenderer.invoke`) alongside the existing app-info / window-control / media-event / hub-config members. Listener helpers return cleanup functions.
 - **Renderer** (`src/renderer/`): a thin `@phlix/ui` consumer PLUS enumerated local surfaces (player overlay components + their `overlay.tsx` app entry, boot-failure screen, i18n catalogs, media-session handlers, DPAPI token-store adapter). Pinned to `@phlix/ui` (`github:detain/phlix-ui#v1.1.1`) + `@phlix/contracts` (`github:detain/phlix-contracts#v0.5.9`); Vue 3 / Pinia / vue-router are peer deps. Built with Vite + `@vitejs/plugin-vue`.
 
@@ -66,7 +66,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
   Before adding any component to `src/renderer/` or `src/components/`, check `@phlix/ui`'s export surface in `node_modules/@phlix/ui/dist/index.d.ts` — the component likely already exists upstream. (`src/` never ships to `node_modules` — ui publishes `files: ['dist']` — so the component's readable source lives in the pinned tag at `github.com/detain/phlix-ui`.)
 
 - **Device identity** via `@phlix/contracts` `buildPhlixHeaders({deviceId, deviceName, deviceType})`. The name/type pair is computed at boot by `deviceIdentity()` from the preload's `platform` stamp (windows-073): `win32` — and a bridge-less boot — keeps `'Phlix for Windows'`/`'windows'`, any other platform reports its own (`'Phlix for Linux'`/`'linux'`). No token/sessionId is passed here — `@phlix/ui`'s ApiClient owns `Authorization`/session.
-- **Custody by device class** (estate cookie-auth design, owner ruling D6c, 2026-11-05): Windows is a device-class client, not a browser — `X-Phlix-Device-Type: windows` rides every request (the headers above), and tokens stay bearer credentials sealed in the DPAPI vault: the browser-less equivalent of an httpOnly cookie (renderer JS cannot read the sealed store at rest). Cookie-mode auth is scoped to browser clients — Chromium does not reliably persist cookies for the private `app://` scheme across restarts, and that origin interacts badly with the server-side Origin-CSRF posture (the hub's CORS policy names `app://-` as its own origin class). This client never migrates to cookie custody and gains no cookie/partition plumbing; the vendored ui bundle's `tokenStore` bearer path is the contract.
+- **Custody by device class** (estate cookie-auth design, owner ruling D6c, 2026-11-05): Windows is a device-class client, not a browser — `X-Phlix-Device-Type: windows` rides every request (the headers above), and tokens stay bearer credentials sealed at rest (DPAPI); plaintext crosses only via the trusted boot-gated vault bridge — the browser-less equivalent of an httpOnly cookie. Cookie-mode auth is scoped to browser clients — Chromium does not reliably persist cookies for the private `app://` scheme across restarts, and that origin interacts badly with the server-side Origin-CSRF posture (the hub's CORS policy names `app://-` as its own origin class). This client never migrates to cookie custody and gains no cookie/partition plumbing; the vendored ui bundle's `tokenStore` bearer path is the contract.
 - **App-mode + apiBase** are resolved once in `resolveAppConfig` (hub vs direct server). Persisted serverUrl comes from `app:get-server-url`; the stable deviceId from `app:get-device-id`.
 - **Electron → player bridge**: Electron IPC events are bridged to `@phlix/ui`'s `usePlayerStore` + router in `electronBridge.ts`, never directly to UI. Add new media commands there.
 - **TypeScript strict** with `noUnusedLocals` + `noUnusedParameters` (`tsconfig.json`). Avoid `any` — `@typescript-eslint/no-explicit-any` is warn.
@@ -79,7 +79,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 
 ## Testing
 
-- Vitest with `jsdom` env (`vitest.config.mts`, `@vitejs/plugin-vue`), setup file `src/renderer/test-setup.ts` mocks `localStorage`.
+- Vitest defaults to the `node` env (`vitest.config.mts` — the majority of the suite is pure-Node law pins) with `@vitejs/plugin-vue` + `@vitejs/plugin-vue-jsx`. DOM-dependent files opt in per-file with a `// @vitest-environment jsdom` pragma; the setup file `src/renderer/test-setup.ts` mocks `localStorage`.
 - Includes globs: `tests/**/*.test.ts`, `tests/**/*.test.tsx` and `tests/**/*.test.mjs` — the `.mjs` glob carries the plain-Node ESM law pins (copyright, docsCopyTruth, lockwalk, audit-gate, signingPosturePolicy, contractsPin) authored outside the TypeScript project (`tsconfig.json` only includes `src/renderer`).
 - Coverage via `@vitest/coverage-v8` (`v8` provider), reporters `text`/`json`/`html`/`lcov` — `lcov` is load-bearing, not cosmetic: CI uploads `coverage/lcov.info` to Codecov and Codacy, and without the reporter both uploads silently no-op; all source including `src/main/**` and `src/preload/**` is covered (`lines: 85` threshold enforced in `vitest.config.mts` — the authoritative gate).
 - Test files: `tests/unit/resolveConfig.test.ts` (app-mode/apiBase resolution), `tests/unit/electronBridge.test.ts` (`wireElectronBridge` + `installElectronBridge`), `tests/unit/main.test.ts` (`boot()` entry — hub/direct/browser-fallback/env-fallback).
@@ -93,7 +93,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 ## Build & packaging
 
 - `electron-builder` config lives in `package.json` under `"build"`: `appId: app.phlix.windows`, NSIS (`oneClick: false`, `perMachine: false`) + APPX (`publisher: CN=Phlix`), icon at `build/icon.ico`.
-- Main entry shipped is `dist/main/index.js`; preload referenced as `preload.js` next to it (output by `tsc -p tsconfig.main.json`).
+- Main entry shipped is `dist/main/index.js`; the preload is referenced from `src/main/index.ts` as `path.join(__dirname, '../preload/index.js')` — i.e. `dist/preload/index.js`, a sibling of `dist/main/`, NOT a `preload.js` next to the entry (both trees output by `tsc -p tsconfig.main.json`; `scripts/assert-preload.mjs` fails `build:electron` if the referenced path is missing).
 - Logs go to `%APPDATA%\Phlix\logs\` (packaged app) and `%APPDATA%\phlix-windows\logs\` (source run) via `electron-log` — the app-data folder keys off the running app's name, same packaged-vs-source split as the config store (README *Configuration*/*Logs*, DEVELOPER.md §Logging).
 - `dist/` is gitignored and NOT committed — CI (`build.yml`) builds it. `coverage/`, `release/`, and `*.tsbuildinfo` are gitignored too.
 - ESLint is flat config (`eslint.config.mjs`, eslint 10 + `typescript-eslint` + `eslint-plugin-vue`). The old `.eslintrc.cjs`/`.eslintignore` were removed. Vite/Vitest configs use explicit-ESM extensions (`vite.config.mts`, `vitest.config.mts`).
@@ -108,7 +108,7 @@ Full architecture diagrams, IPC handler walkthroughs, and packaging notes live i
 
 ## Working preferences
 
-- Keep `.github/workflows/*.yml` credentials hardcoded until secrets are explicitly provisioned — do not refactor to `${{ secrets.X }}` proactively.
+- Workflow credentials go through `${{ secrets.X }}` — the repo's current hygiene (build.yml references `CODECOV_TOKEN`/`CODACY_API_TOKEN` that way, with unprovisioned tokens failing soft by design; signing-cert names in build.yml exist only inside the deliberately-inactive sketch). NEVER hardcode tokens or other credentials in `.github/workflows/*.yml`; provisioning a new secret is an owner action, and until it lands the step stays best-effort, not inline-credentialed.
 - When invoking external CLIs, pass all flags every time (use empty strings instead of omitting flags).
 - For multi-PR/multi-slice work, sequence steps one at a time — do not fan out parallel sub-agents.
 
