@@ -97,7 +97,9 @@ describe('M-WINDOWS-09: renderer crash gets a user-facing recovery', () => {
     // Era rotation (w14/L4, MW-114 fold): the m13 + MW-114 zero-on-death arms
     // and their history comments grew this handler past the original 900-char
     // window; the pin still bounds recovery to the handler's own region.
-    const slice = main.slice(idx, idx + 1600);
+    // Fix r1 (review d23dw MAJ): the stall-latch release the gone arm now
+    // carries grew it again — 1600 -> 2000, same law.
+    const slice = main.slice(idx, idx + 2000);
     expect(slice).toMatch('ensurePowerBlocker(false)');
     expect(slice).toMatch('crashRecoveryDialog()');
     expect(slice).toMatch('details.reason');
@@ -280,7 +282,7 @@ describe('windows-013 (S-win-016): the hung renderer gets a notice, a timed prom
     expect(slice).toMatch('rendererUnresponsive = false;');
     expect(slice).toMatch('clearTimeout(_unresponsivePromptTimer)');
   });
-  it('both SMTC mirror writers are stale-gated during a stall', () => {
+  it('all three renderer mirror writers are stale-gated during a stall', () => {
     const thumbar = main.slice(
       main.indexOf("ipcMain.on('thumbar:update'"),
       main.indexOf("ipcMain.on('playback:progress'")
@@ -291,6 +293,38 @@ describe('windows-013 (S-win-016): the hung renderer gets a notice, a timed prom
       main.indexOf("ipcMain.on('power:update'")
     );
     expect(progress).toMatch(/if \(rendererUnresponsive\) return;/);
+    // fix r1 (review d23dw minor): power:update carries the same
+    // renderer-derived playing flag into the display-sleep blocker and the
+    // tray tooltip — the stale-gate coverage claim must match the handlers.
+    const power = main.slice(
+      main.indexOf("ipcMain.on('power:update'"),
+      main.indexOf("ipcMain.on('shell:renderer-error'")
+    );
+    expect(power).toMatch(/if \(rendererUnresponsive\) return;/);
+  });
+  it('the latch has exits beyond responsive: gone, closed and document-swap arms all clear it', () => {
+    // fix r1 (review d23dw major): 'responsive' is not the only way a hang
+    // ends — one that dies in the crash path or is recovered by a document
+    // swap must not strand the mirror gate shut for the life of the app, and
+    // must not let the armed grace timer nag behind the crash dialog.
+    const gone = main.slice(
+      main.indexOf("on('render-process-gone'"),
+      main.indexOf("webContents.on('unresponsive'")
+    );
+    expect(gone, 'process death releases the latch').toMatch(/rendererUnresponsive = false;/);
+    expect(gone).toMatch(/clearTimeout\(_unresponsivePromptTimer\)/);
+    const closed = main.slice(
+      main.indexOf("mainWindow.on('closed'"),
+      main.indexOf("mainWindow.on('resize'")
+    );
+    expect(closed, 'window close releases the latch').toMatch(/rendererUnresponsive = false;/);
+    expect(closed).toMatch(/clearTimeout\(_unresponsivePromptTimer\)/);
+    const swap = main.slice(
+      main.indexOf("webContents.on('did-start-loading'"),
+      main.indexOf("webContents.on('page-title-updated'")
+    );
+    expect(swap, 'a document swap releases the latch').toMatch(/rendererUnresponsive = false;/);
+    expect(swap).toMatch(/clearTimeout\(_unresponsivePromptTimer\)/);
   });
   it('the stall flag is module state and before-quit cancels the armed prompt', () => {
     expect(main).toMatch(/^let rendererUnresponsive = false;$/m);
@@ -481,7 +515,7 @@ vi.mock('electron', () => ({
 import '../../src/main/index';
 // windows-013: the mocked dialog module namespace — the same vi.mock factory
 // the real module resolves 'electron' to, so call counts are shared.
-import { dialog as electronDialog } from 'electron';
+import { dialog as electronDialog, powerSaveBlocker } from 'electron';
 
 const TRUSTED = { sender: WIN.webContents };
 
@@ -499,10 +533,10 @@ function fireWin(channel) {
 }
 
 /** Fire a webContents event the real renderer process would emit. */
-function fireWC(channel) {
+function fireWC(channel, ...args) {
   const fn = tracks.wcOn.get(channel);
   if (!fn) throw new Error(`no webContents handler registered for '${channel}'`);
-  fn({ preventDefault: () => undefined });
+  fn({ preventDefault: () => undefined }, ...args);
 }
 
 /** A validated progress tick: total > 0 is the MW-114 liveness witness. */
@@ -667,5 +701,73 @@ describe('windows-013 (S-win-016): stall notice, timed prompt, stale-gated mirro
     const base = tracks.thumbarCalls.length;
     fire('thumbar:update', TRUSTED, { playing: true });
     expect(tracks.thumbarCalls.length).toBe(base + 1);
+  });
+
+  // fix r1 (review d23dw): the three legs below pin the exits the verdict
+  // found missing. Each advances the fake clock past the 60s renderer-stall
+  // toast window before firing, so a leg's notice is never silently dropped
+  // by the two-token budget a sibling leg already spent (the info finding's
+  // flake trap) — the sliding window ages out instead of leaking across legs.
+  it('a stall that dies in the crash path shows ONE dialog and re-opens the gate', async () => {
+    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(60_001); // fresh toast window
+    const thumbarBase = tracks.thumbarCalls.length;
+
+    fireWC('unresponsive');
+    expect(tracks.notifications.length, 'the stall toasts').toBe(1);
+
+    // The hang ends in death inside the grace window: the gone arm shows the
+    // crash dialog immediately AND must cancel the still-armed grace prompt.
+    fireWC('render-process-gone', { reason: 'crashed' });
+    expect(electronDialog.showMessageBox, 'the crash dialog lands').toHaveBeenCalledTimes(1);
+
+    // Advance past the grace window: the cancelled timer must NOT nag a second
+    // dialog over the already-recovering window.
+    await vi.advanceTimersByTimeAsync(GRACE_MS + 1);
+    expect(electronDialog.showMessageBox, 'no duplicate reload nag').toHaveBeenCalledTimes(1);
+
+    // The latch released with the death: a mirror report from the recovered
+    // renderer moves the surface again (the mirrors were zeroed, so this is a
+    // real transition).
+    fire('thumbar:update', TRUSTED, { playing: true });
+    expect(tracks.thumbarCalls.length, 'the gate is open after death').toBe(thumbarBase + 1);
+  });
+
+  it('a stall recovered by a document swap re-opens the gate without a responsive event', async () => {
+    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(60_001); // fresh toast window
+    const thumbarBase = tracks.thumbarCalls.length;
+
+    fireWC('unresponsive');
+    // gate shut: a mirror report moves nothing
+    fire('thumbar:update', TRUSTED, { playing: true });
+    expect(tracks.thumbarCalls.length, 'still gated before the swap').toBe(thumbarBase);
+
+    // The recovery the prompt itself recommends is a reload — did-start-loading
+    // is the one event every reload passes through, and Electron never
+    // promises a 'responsive' for the fresh document.
+    fireWC('did-start-loading');
+
+    // gate open: the same report lands now, and the armed prompt is cancelled.
+    fire('thumbar:update', TRUSTED, { playing: true });
+    expect(tracks.thumbarCalls.length, 'the swap re-opened the gate').toBe(thumbarBase + 1);
+    await vi.advanceTimersByTimeAsync(GRACE_MS + 1);
+    expect(electronDialog.showMessageBox, 'the swap cancelled the armed prompt').not.toHaveBeenCalled();
+  });
+
+  it('power:update is stale-gated too — a fossil playing report cannot move the blocker during a hang', async () => {
+    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(60_001); // fresh toast window
+    powerSaveBlocker.start.mockClear();
+
+    fireWC('unresponsive');
+    // gate shut: the pre-stall fossil cannot re-arm the display-sleep blocker
+    fire('power:update', TRUSTED, { playing: true });
+    expect(powerSaveBlocker.start, 'no blocker move while hung').not.toHaveBeenCalled();
+
+    // gate open: recovery re-arms the surface off a live report
+    fireWC('responsive');
+    fire('power:update', TRUSTED, { playing: true });
+    expect(powerSaveBlocker.start, 'the report lands once the gate re-opens').toHaveBeenCalledTimes(1);
   });
 });

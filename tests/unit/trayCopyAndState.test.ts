@@ -83,7 +83,7 @@ describe('playback-aware tray tooltip (M-WINDOWS-37)', () => {
   it('power:update arms the playing verdict; progress {0,0} clears it', () => {
     const power = mainSource.slice(
       mainSource.indexOf("ipcMain.on('power:update'"),
-      mainSource.indexOf("ipcMain.on('power:update'") + 700);
+      mainSource.indexOf("ipcMain.on('shell:renderer-error'")); // whole handler body (windows-013 fix r1: the stale-gate guard outgrew the old fixed 700-char window — same bound the progress pin uses)
     expect(power).toMatch(/trayTooltipPlaying = /);
     expect(power).toMatch(/syncTrayTooltip\(\);/);
     const progress = mainSource.slice(

@@ -747,6 +747,19 @@ function createWindow(): void {
   // 'deeplink:ready' handshake drains it.
   mainWindow.webContents.on('did-start-loading', () => {
     deepLinkReceiverReady = false;
+    // windows-013 fix r1 (review d23dw MAJ): a document swap ends the stall
+    // as far as main can know. Electron pairs 'responsive' with a preceding
+    // 'unresponsive' on the SAME RenderWidgetHost, and nothing guarantees one
+    // for the fresh document — without this release, the reload the stall
+    // prompt itself recommends (or any re-seat navigation) would leave
+    // rendererUnresponsive latched, the mirror gate shut and the notice
+    // dedupe armed for the life of the app. did-start-loading is the one
+    // event every reload path passes through, so the gate cannot strand.
+    rendererUnresponsive = false;
+    if (_unresponsivePromptTimer) {
+      clearTimeout(_unresponsivePromptTimer);
+      _unresponsivePromptTimer = null;
+    }
   });
   // MW-120 (review windows__secnet #1): the title half of the law — see
   // enforceTitleProvenance for the full rationale (incl. why the navigation
@@ -828,6 +841,15 @@ function createWindow(): void {
     // pending queue survives for a future window's 'deeplink:ready' drain
     // (createWindow on activate).
     deepLinkReceiverReady = false;
+    // windows-013 fix r1 (review d23dw MAJ): the stall latch joins the
+    // clean-story contract below — a future window starts from a clean
+    // stall state, not the last session's hung one. Cancel the armed prompt
+    // too: a window that closed inside the grace window must not nag.
+    rendererUnresponsive = false;
+    if (_unresponsivePromptTimer) {
+      clearTimeout(_unresponsivePromptTimer);
+      _unresponsivePromptTimer = null;
+    }
     // m13: same mirror-zeroing contract as render-process-gone — a future
     // window starts from a clean playback story, not the last session's.
     isPlaying = false;
@@ -905,6 +927,17 @@ function createWindow(): void {
   // W4.6: release power blocker if renderer process crashes
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     ensurePowerBlocker(false);
+    // windows-013 fix r1 (review d23dw MAJ): process death also ENDS the
+    // stall state machine — release the latch and cancel the armed grace
+    // prompt. Unguarded, a hang that dies inside the grace window showed the
+    // crash dialog immediately (this arm) and then a SECOND one when the
+    // timer fired, and the latched flag kept the mirror gate shut for the
+    // whole recovered session. The same cancellation law before-quit carries.
+    rendererUnresponsive = false;
+    if (_unresponsivePromptTimer) {
+      clearTimeout(_unresponsivePromptTimer);
+      _unresponsivePromptTimer = null;
+    }
     // m13 (review windows__asphp MIN-2): a dead renderer stops sending the
     // mirror updates that would self-correct these — zero them NOW or the
     // tray/thumbar keep claiming "playing" over a corpse until a reload's
@@ -941,9 +974,14 @@ function createWindow(): void {
   // through a hang, so the transport mirrors are NOT zeroed the way the
   // gone arm zeros them (that would lie the other way) — they are
   // stale-gated: mirror reports from the hung renderer stop being trusted
-  // until 'responsive' re-opens the gate (see the thumbar:update and
-  // playback:progress arms). The rendererUnresponsive flag both dedupes
-  // Electron's re-emits (one stall, one notice) and carries that gate.
+  // until the gate re-opens (see the thumbar:update, playback:progress and
+  // power:update arms). Fix r1 (review d23dw MAJ): 'responsive' is not the
+  // only way a hang ends — the gone arm, the closed arm and did-start-loading
+  // (every reload and re-seat navigation) also release the latch and cancel
+  // the armed prompt, so a hang that dies or is recovered by a document swap
+  // cannot strand the gate shut for the life of the app. The
+  // rendererUnresponsive flag both dedupes Electron's re-emits (one stall,
+  // one notice) and carries that gate.
   mainWindow.webContents.on('unresponsive', () => {
     if (rendererUnresponsive) return;
     rendererUnresponsive = true;
@@ -2299,6 +2337,13 @@ ipcMain.on('power:update', (event, payload: { playing?: unknown } | null) => {
     log.warn('[ipc] power:update refused (m4 sender + m5 boolean-payload law)');
     return;
   }
+  // windows-013 fix r1 (review d23dw minor): power:update is the third
+  // renderer mirror writer — the same renderer-derived playing flag feeds
+  // the display-sleep blocker and the tray tooltip, so a report queued
+  // before the stall is the same fossil the two arms above refuse. Gate it
+  // alike; the blocker posture holds at its last trusted value until
+  // 'responsive' (or a document swap / death / close) re-opens the gate.
+  if (rendererUnresponsive) return;
   ensurePowerBlocker(payload.playing);
   // M-WINDOWS-37: the same live playing flag drives the tray tooltip.
   trayTooltipPlaying = payload.playing;
