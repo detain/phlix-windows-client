@@ -504,6 +504,17 @@ function renderIncompatibleServerScreen(
           // Catching and re-arming makes the surface law true by construction.
           boot().catch((err: unknown) => {
             log.error('[Boot] Resumed boot failed:', err);
+            // S-win-014 r1 [major]: the resumed boot() above painted the
+            // pre-verdict shell before it awaited the gate, so any rejection
+            // from that point on — the gate IPC itself throwing (the
+            // transport-break class noted below), or anything between the
+            // verdict and the mount — strands a `position:fixed` full-window
+            // "Checking server…" over this screen. The pair re-arms underneath
+            // it, but invisible and pointer-blocked: the window dead-ends,
+            // which is the outcome M-WINDOWS-16 forbids. Retire the shell in
+            // the same task that hands the window back. No-op when the boot
+            // died BEFORE the shell existed, or AFTER a successor retired it.
+            removeBootShell();
             // Only a surface still in the document can be re-armed: once
             // boot() reached mounting, the app owns the window even if the
             // mount then threw, and this off-document button is no longer the
@@ -578,6 +589,14 @@ function renderIncompatibleServerScreen(
       // re-rendered this whole screen with fresh enabled buttons and this
       // off-document pair must not touch anyone's state.
       log.error('[Boot] Change-server attempt failed:', err);
+      // S-win-014 r1 [major]: same stranding law as the Retry arm above —
+      // a reseat whose resumed boot() painted the shell and then rejected
+      // (gate IPC transport break, or a throw between verdict and mount)
+      // would otherwise leave the fixed overlay covering this still-visible
+      // screen. Retire it in the same task that re-arms the pair; no-op
+      // when the boot died before the shell existed or after a successor
+      // retired it.
+      removeBootShell();
       if (changeButton.isConnected) {
         setRecoveryBusy(changeButton, false);
         setRecoveryBusy(retryButton, false);

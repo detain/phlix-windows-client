@@ -633,6 +633,116 @@ describe('boot (renderer entry)', () => {
     }
   });
 
+  // S-win-014 r1 [major]: the resumed boot() painted by Retry/Change mounts
+  // the shell before its own gate await, so a rejection from that point on
+  // (the gate IPC transport-break class, or a throw between verdict and
+  // mount) must retire the fixed overlay in the same task that re-arms the
+  // screen — otherwise the user sits under a full-window "Checking server…"
+  // that is now a lie, with live buttons pointer-blocked beneath it. These
+  // legs drive the gate to REJECT after the shell exists: pre-fix the shell
+  // strands (red); post-fix it is gone and the pair is re-armed.
+  it('S-win-014 r1: a Retry whose resumed boot rejects after the shell mounted retires the overlay and re-arms the screen', async () => {
+    // Verdicts: initial boot TOO_OLD, retry check OK, resumed boot's own
+    // gate call REJECTS (IPC transport break) — after mountBootShell ran.
+    const queue: Array<{ ok: true; value: unknown } | { ok: false; error: Error }> = [
+      { ok: true, value: TOO_OLD },
+      { ok: true, value: OK_VERDICT },
+      { ok: false, error: new Error('IPC transport broke') }
+    ];
+    const api = {
+      hubGetConfig: vi.fn(async () => ({
+        hubUrl: 'https://hub.example.com',
+        activeServerId: null,
+        connectionMode: 'hub'
+      })),
+      getDeviceId: vi.fn(async () => 'device-shell-strand'),
+      getServerUrl: vi.fn(async () => null),
+      checkServerVersion: vi.fn(async (_base?: string) => {
+        const next = queue.shift();
+        if (!next) throw new Error('unexpected extra checkServerVersion call');
+        if (!next.ok) throw next.error;
+        return next.value;
+      })
+    };
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    setElectronApi(api);
+    removeBootShell();
+    const container = await bootIntoFailureScreen();
+    try {
+      const button = container.querySelector('button')!;
+      button.click();
+      await vi.waitFor(() =>
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[Boot] Resumed boot failed:',
+          expect.objectContaining({ message: 'IPC transport broke' })
+        )
+      );
+      // The shell the resumed boot painted is gone — the screen owns the
+      // window again, unobstructed. Pre-fix this is the stranded overlay.
+      expect(document.getElementById(BOOT_SHELL_ID), 'the rejection arm must retire the shell it left behind').toBeNull();
+      // Surface law intact: same button, live and re-armed.
+      await vi.waitFor(() => expect(button.disabled).toBe(false));
+      expect(button.isConnected).toBe(true);
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      container.remove();
+      removeBootShell();
+    }
+  });
+
+  it('S-win-014 r1: a Change-server attempt whose resumed boot rejects after the shell mounted retires the overlay and re-arms the row', async () => {
+    // Verdicts: initial boot TOO_OLD, then the reseat's resumed boot mounts
+    // the shell and its gate call REJECTS. setServerUrl('') succeeds first.
+    const queue: Array<{ ok: true; value: unknown } | { ok: false; error: Error }> = [
+      { ok: true, value: TOO_OLD },
+      { ok: false, error: new Error('IPC transport broke') }
+    ];
+    let persisted: string | null = 'http://stale.example.com';
+    const api = {
+      hubGetConfig: vi.fn(async () => ({
+        hubUrl: null,
+        activeServerId: null,
+        connectionMode: 'direct'
+      })),
+      getDeviceId: vi.fn(async () => 'device-shell-strand-2'),
+      getServerUrl: vi.fn(async () => persisted),
+      setServerUrl: vi.fn(async (url: string) => {
+        if (url === '') persisted = null;
+        return url;
+      }),
+      checkServerVersion: vi.fn(async (_base?: string) => {
+        const next = queue.shift();
+        if (!next) throw new Error('unexpected extra checkServerVersion call');
+        if (!next.ok) throw next.error;
+        return next.value;
+      })
+    };
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    setElectronApi(api);
+    removeBootShell();
+    const container = await bootIntoFailureScreen();
+    try {
+      const [retry, change] = [...container.querySelectorAll('button')];
+      change!.click();
+      await vi.waitFor(() =>
+        expect(errorSpy).toHaveBeenCalledWith(
+          '[Boot] Change-server attempt failed:',
+          expect.objectContaining({ message: 'IPC transport broke' })
+        )
+      );
+      expect(document.getElementById(BOOT_SHELL_ID), 'the reseat rejection must retire the shell it left behind').toBeNull();
+      await vi.waitFor(() => expect(change!.disabled).toBe(false));
+      expect(retry!.disabled).toBe(false);
+      expect(change!.isConnected).toBe(true);
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      container.remove();
+      removeBootShell();
+    }
+  });
+
   it('uses the persisted direct server URL when hub is not configured', async () => {
     const api = {
       hubGetConfig: vi.fn(async () => ({

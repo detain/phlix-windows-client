@@ -103,15 +103,38 @@ describe('boot shell before the version gate (S-win-014)', () => {
     expect(mainTs.slice(shellAt, shellAt + 60)).toContain("tWin('boot.checkingServer')");
   });
 
-  it('every window owner retires the shell: Vue mount, incompatible screen, boot-failure panel', () => {
-    // Three call sites + the import — a fourth surface that forgot to retire
-    // the fixed overlay would cover it forever (same law as the splash).
-    expect(mainTs.match(/removeBootShell\(\)/g)?.length ?? 0).toBe(3);
-    // The mount-site retirement sits with the splash removal (same task).
+  it('every window owner retires the shell: Vue mount, incompatible screen, boot-failure panel, both resumed-boot rejection arms', () => {
+    // S-win-014 r1 [minor]: this pin used to freeze the call-site count at
+    // exactly 3 — a census, not the law. The law is per-owner ("EVERY
+    // surface that takes ownership retires it", bootScreenStyle.ts), and an
+    // exact count certifies whichever owners happen to exist: r1's major
+    // (two resumed-boot rejection arms missing) sat under the "3" and green.
+    // Floor the census, then pin each owner where it lives.
+    expect(mainTs.match(/removeBootShell\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // Owner 1 — the Vue mount: retirement sits with the splash removal (same task).
     const mountIdx = mainTs.indexOf("app.mount('#phlix-app')");
     expect(mountIdx).toBeGreaterThan(-1);
     const between = mainTs.slice(mountIdx, mountIdx + 400);
     expect(between).toMatch(/getElementById\('boot-splash'\)[\s\S]*\.remove\(\);\s*\n\s*(\/\/[^\n]*\n\s*)*removeBootShell\(\)/);
+    // Owner 2 — the incompatible screen at render time (it replaces mounting).
+    const screenIdx = mainTs.indexOf('function renderIncompatibleServerScreen');
+    expect(screenIdx).toBeGreaterThan(-1);
+    expect(mainTs.slice(screenIdx, screenIdx + 700)).toContain('removeBootShell()');
+    // Owner 3 — the boot-failure panel.
+    const failIdx = mainTs.indexOf('export function renderBootFailure');
+    expect(failIdx).toBeGreaterThan(-1);
+    expect(mainTs.slice(failIdx, failIdx + 700)).toContain('removeBootShell()');
+    // Owners 4 + 5 (r1 major): the resumed-boot rejection arms inside the
+    // incompatible screen. The Retry/Change clicks re-run boot(), which
+    // paints the shell before the gate; a rejection from there on strands
+    // the fixed overlay over the still-visible screen unless the arm hands
+    // the window back. Pin each arm's body, anchored on its log line.
+    const retryArm = mainTs.indexOf("log.error('[Boot] Resumed boot failed:', err);");
+    expect(retryArm, 'Retry rejection arm shape changed — re-check the shell-retirement pin').toBeGreaterThan(-1);
+    expect(mainTs.slice(retryArm, retryArm + 1200)).toContain('removeBootShell()');
+    const changeArm = mainTs.indexOf("log.error('[Boot] Change-server attempt failed:', err);");
+    expect(changeArm, 'Change-server rejection arm shape changed — re-check the shell-retirement pin').toBeGreaterThan(-1);
+    expect(mainTs.slice(changeArm, changeArm + 1200)).toContain('removeBootShell()');
   });
 
   it('the gate verdict still blocks the app UI (enforcement law pin survives the reorder)', () => {
