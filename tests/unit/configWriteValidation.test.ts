@@ -142,6 +142,21 @@ describe('M-WINDOWS-34: server URL writes are validated at the boundary', () => 
     expect(setServerUrl(TRUSTED, '')).toBe(true);
     expect(prefs.serverUrl).toBe('');
   });
+
+  // S-win-015 (review windows-014) — the OTHER half of the divergence the
+  // renderer cure closes. A refusal must leave the PRIOR base intact: that
+  // surviving value is exactly what the next boot's reseatToBase() stamps
+  // against, so a renderer that advanced its seal stamp past it (the old
+  // `void setServerUrl(...)` behaviour) flushed sealed tokens on a base the
+  // user never got. The false return is the renderer's whole notice of this.
+  it('a refusal keeps the PRIOR base — the value the next boot reseals against', () => {
+    prefs.serverUrl = 'https://good.example:8096';
+    expect(setServerUrl(TRUSTED, 'http://admin:hunter2@relay.example')).toBe(false);
+    expect(prefs.serverUrl).toBe('https://good.example:8096');
+    // And the write-side law is unchanged for the accepted retry.
+    expect(setServerUrl(TRUSTED, 'https://good.example:8096')).toBe(true);
+    expect(prefs.serverUrl).toBe('https://good.example:8096');
+  });
 });
 
 describe('M-WINDOWS-34: hub config writes are validated field by field', () => {

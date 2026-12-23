@@ -1227,14 +1227,18 @@ describe('buildExtraRoutes', () => {
 // fold pre-wiring plaintext rows across (vault-wins, plaintext cleared only on
 // a CONFIRMED seal), and omit the key entirely for bridge-less boots.
 describe('M4 vault token custody wiring (boot)', () => {
-  function makeVaultApi(opts: { failSeal?: boolean } = {}) {
+  function makeVaultApi(opts: { failSeal?: boolean; refuseUrlWrite?: boolean } = {}) {
     const sealed = new Map<string, string>();
     const api = {
       hubGetConfig: vi.fn(async () => ({ hubUrl: null, activeServerId: null, connectionMode: 'server' })),
       getDeviceId: vi.fn(async () => 'device-vault'),
       getServerUrl: vi.fn(async () => 'http://srv.example:8096'),
       checkServerVersion: vi.fn(async () => ({ compatible: true, serverVersion: '2.0.0', minimumVersion: '1.1.0' })),
-      setServerUrl: vi.fn(async () => {}),
+      // S-win-015 (windows-014): the live handler answers the ACCEPT VERDICT
+      // (electron.d.ts `setServerUrl: (url) => Promise<boolean>`), so the
+      // harness models a landed write by default; `refuseUrlWrite: true` is
+      // main's refusal arm — the one the renderer used to throw away.
+      setServerUrl: vi.fn(async () => !opts.refuseUrlWrite),
       vaultGet: (k: string) => sealed.get(k) ?? null,
       vaultSet: (k: string, v: string) => {
         if (opts.failSeal) return false; // seal silently never lands
@@ -1294,6 +1298,149 @@ describe('M4 vault token custody wiring (boot)', () => {
 
     expect(createPhlixApp).toHaveBeenCalled();
     expect(localStorage.getItem('access_token')).toBe('PLAIN-KEEP');
+  });
+
+  // -------------------------------------------------------------------------
+  // S-win-015 (review windows-014): main's app:set-server-url can REFUSE the
+  // renderer's write (M-WINDOWS-34 boundary law: non-http(s)/userinfo/junk →
+  // false, stored nothing), and `void api.setServerUrl(...)` threw that verdict
+  // away. The store and the sealed reseat stamp then diverged, and the NEXT
+  // boot's reseatToBase(persisted base) mismatch flushed the sealed tokens —
+  // a mystery logout from a write the user was never told failed. Cure: the
+  // boolean is consumed — on refusal the stamp advance is skipped (never one
+  // without the persisted base it describes), the app keeps the prior base,
+  // and the write is retried once.
+  // -------------------------------------------------------------------------
+
+  /** The three session rows a reseat flushes, read straight out of custody. */
+  function sealedTokens(sealed: Map<string, string>): Array<string | undefined> {
+    return ['ui.access_token', 'ui.refresh_token', 'ui.user'].map((k) => sealed.get(k));
+  }
+
+  function seedSession(sealed: Map<string, string>): void {
+    sealed.set('ui.access_token', 'SEALED-ACCESS');
+    sealed.set('ui.refresh_token', 'SEALED-REFRESH');
+    sealed.set('ui.user', JSON.stringify({ id: 'u1' }));
+  }
+
+  /** The boot config handed to @phlix/ui by the most recent createPhlixApp. */
+  function lastConnectionCallback(): { onConnectionChange: (url: string | null) => void } {
+    return (createPhlixApp.mock.calls as any).at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+  }
+
+  it('S-win-015: an ACCEPTED url write lets the reseat flush proceed', async () => {
+    const { api, sealed } = makeVaultApi();
+    seedSession(sealed);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    lastConnectionCallback().onConnectionChange('https://new-base.example');
+    // The stamp advance rides the ACCEPTED write, so it lands asynchronously.
+    await vi.waitFor(() => expect(sealed.get('ui.server_base')).toBe('https://new-base.example'));
+
+    // Stamp advanced + token rows shed: the accepted-base path is unchanged.
+    expect(sealedTokens(sealed)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('S-win-015: a refused write skips the stamp advance, keeps the prior base, and retries once', async () => {
+    const { api, sealed } = makeVaultApi({ refuseUrlWrite: true });
+    seedSession(sealed);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+    // Boot itself never writes the URL — the callback owns every call here.
+    expect(api.setServerUrl).not.toHaveBeenCalled();
+
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    try {
+      lastConnectionCallback().onConnectionChange('https://new-base.example');
+      // One retry, no loop: the refused write plus exactly one second attempt.
+      await vi.waitFor(() => expect(api.setServerUrl).toHaveBeenCalledTimes(2));
+      expect(api.setServerUrl).toHaveBeenNthCalledWith(1, 'https://new-base.example');
+      expect(api.setServerUrl).toHaveBeenNthCalledWith(2, 'https://new-base.example');
+      // Red-first core of the finding: the refused reseat leaves NO
+      // store/stamp divergence — the stamp stays on the base still on disk
+      // (the prior base), so the next boot's reseatToBase matches and the
+      // sealed tokens survive. This is the whole mystery-logout cure.
+      expect(sealed.get('ui.server_base')).toBe('http://srv.example:8096');
+      expect(sealedTokens(sealed)).toEqual(['SEALED-ACCESS', 'SEALED-REFRESH', JSON.stringify({ id: 'u1' })]);
+      // The in-session connection legs (MW-110 gate + SyncPlay hint) still
+      // run against the user's chosen base — the connection cannot be
+      // un-made from this callback (thin-consumer law); only the PERSISTED
+      // base and its stamp stay in lock-step.
+      expect(api.checkServerVersion).toHaveBeenCalledWith('https://new-base.example');
+      const hint = (getWindow().window as unknown as { __PHLIX__?: { wsUrl?: string | null } }).__PHLIX__;
+      expect(hint?.wsUrl).toBe('wss://new-base.example:8097');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('refused'));
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('S-win-015: the refused write is retried once, and a retry that lands completes the reseat', async () => {
+    const { api, sealed } = makeVaultApi();
+    seedSession(sealed);
+    setElectronApi(api);
+    // First write refused, every attempt after it accepted (main-side refusals
+    // are per-call, so the same law can answer true on the next one).
+    let attempts = 0;
+    api.setServerUrl.mockImplementation(async () => {
+      attempts += 1;
+      return attempts > 1;
+    });
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    try {
+      lastConnectionCallback().onConnectionChange('https://new-base.example');
+      await vi.waitFor(() => expect(sealed.get('ui.server_base')).toBe('https://new-base.example'));
+      expect(attempts).toBe(2);
+      // Store + stamp agree again, so the flush is exactly the one the
+      // accepted-base law prescribes — and the legs the refusal held back run.
+      expect(sealedTokens(sealed)).toEqual([undefined, undefined, undefined]);
+      expect(api.checkServerVersion).toHaveBeenCalledWith('https://new-base.example');
+      const hint = (getWindow().window as unknown as { __PHLIX__?: { wsUrl?: string | null } }).__PHLIX__;
+      expect(hint?.wsUrl, 'the hint follows the choice once the write lands').toBe('wss://new-base.example:8097');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('S-win-015: a refusal the retry cannot cure sheds nothing — sealed tokens survive the boot', async () => {
+    const { api, sealed } = makeVaultApi({ refuseUrlWrite: true });
+    seedSession(sealed);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    try {
+      lastConnectionCallback().onConnectionChange('https://new-base.example');
+      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalled());
+      // Both attempts refused: the stamp stays on the base the store still
+      // holds, so the NEXT boot's reseatToBase matches and survives.
+      expect(sealed.get('ui.server_base')).toBe('http://srv.example:8096');
+      expect(sealedTokens(sealed)).toEqual(['SEALED-ACCESS', 'SEALED-REFRESH', JSON.stringify({ id: 'u1' })]);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('S-win-015 law pin: no setServerUrl call site in the renderer discards the verdict', () => {
+    // The finding class: `void promise` is how the boolean got swallowed.
+    // Every arm consumes it now — the callback leg through one awaited helper,
+    // the two recovery buttons through a checked verdict.
+    const source = readFileSync(path.resolve(__dirname, '../../src/renderer/main.ts'), 'utf8');
+    expect(source).not.toMatch(/void\s+(api|window\.electronAPI\??\.|[\w.]+\.)setServerUrl\s*\(/);
+    expect(source).toMatch(/await\s+[\w.]*setServerUrl\s*\(/);
   });
 
   it('bridge-less boot (no vault* on the API) omits the tokenStore key', async () => {

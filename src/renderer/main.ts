@@ -899,6 +899,52 @@ export async function boot(): Promise<void> {
     );
   };
 
+  // S-win-015 (review windows-014): main's app:set-server-url answers the
+  // ACCEPT VERDICT (M-WINDOWS-34 boundary law + m4 sender trust), and the
+  // pre-cure `void` arm discarded it — a refused write left the sealed reseat
+  // stamp ADVANCED to a base the store never got, so the NEXT boot's
+  // reseatToBase(persisted base) mismatched and FLUSHED the tokens belonging
+  // to the base still on disk: a mystery logout caused by a silently refused
+  // write. The boolean is consumed now: the stamp advance rides the accepted
+  // write (one retry on refusal, then the prior base is KEPT — never a stamp
+  // the store cannot match). Anything that is not an explicit `true` reads as
+  // refused, fail-toward-keeping-custody. The session legs (SyncPlay hint,
+  // MW-110 gate) keep running synchronously against the base the vendored app
+  // already chose — persistence can fail, but the connection cannot be
+  // un-made from this callback (thin-consumer law); only the PERSISTED state
+  // and its stamp stay in lock-step. Honest residual: the prior base's sealed
+  // tokens now survive one confirm round-trip before the flush, traded
+  // against the divergence logout disappearing entirely.
+  const persistChosenBase = async (
+    bridge: NonNullable<Window['electronAPI']>,
+    base: string
+  ): Promise<void> => {
+    const attempt = async (): Promise<boolean> => {
+      try {
+        return (await bridge.setServerUrl(base)) === true;
+      } catch (err) {
+        log.warn('[Phlix] setServerUrl write attempt failed:', err);
+        return false;
+      }
+    };
+    for (let tries = 0; tries < 2; tries++) {
+      if (await attempt()) {
+        // S-windows-05 (phlix-windows-007): flush-before-reseat — sealed
+        // token rows belong to the base that wrote them, so a change to a
+        // DIFFERENT base sheds them the moment main confirms the new base is
+        // the one on disk. Same-base and first-adoption re-seats are no-ops
+        // (the marker decides).
+        if (tokenStore) {
+          tokenStore.reseatToBase(base);
+        }
+        return;
+      }
+    }
+    log.error(
+      `[Phlix] server URL write refused by main (retried once) — keeping the prior base: no reseat stamp advance, sealed tokens untouched (URL was: ${summarizeUrlForLog(base)})`
+    );
+  };
+
   const bootConfig: BootConfig = {
     app: appMode,
     apiBase,
@@ -908,21 +954,19 @@ export async function boot(): Promise<void> {
     // URL back into Electron-store so resolveAppConfig re-seeds it next launch.
     requireConnection: true,
     onConnectionChange: (url) => {
-      // S-windows-05 (phlix-windows-007): flush-before-reseat, literally —
-      // sealed token rows belong to the base that wrote them, so a
-      // connection change to a DIFFERENT base sheds them here, before the
-      // new base is persisted or used for any request. Same-base and
-      // first-adoption re-seats are no-ops (the marker decides).
-      if (tokenStore) {
-        tokenStore.reseatToBase(url ?? '');
-      }
+      const base = url ?? '';
       if (api) {
-        void api.setServerUrl(url ?? '');
+        // S-win-015: the write's boolean verdict gates the sealed reseat stamp
+        // advance (see persistChosenBase) — the stamp never moves past a base
+        // main refused to persist, so store and custody cannot diverge.
+        void persistChosenBase(api, base);
       } else {
         // m20 (review secnet m3): the raw base is user-entered server data —
         // electron-log's file transport persists renderer warns too, so this
         // goes through the same scheme+host summary law as the main process.
-        log.warn(`[Phlix] Cannot persist server URL: Electron bridge unavailable, URL was: ${summarizeUrlForLog(url ?? '')}`);
+        // Bridge-less boot has no tokenStore either (createVaultTokenStore
+        // returns null without the bridge), so there is no stamp to advance.
+        log.warn(`[Phlix] Cannot persist server URL: Electron bridge unavailable, URL was: ${summarizeUrlForLog(base)}`);
       }
       // Keep the hint in lock-step with the user's choice: socketHint.ts reads
       // window.__PHLIX__ live at EVERY dial, so this rewrite takes effect on
@@ -935,7 +979,7 @@ export async function boot(): Promise<void> {
       // same gate boot ran, or the first connect to a too-old server boots
       // silently. An empty base (a clear) re-runs the gate's own inactive
       // fail-open probe: no-op by construction, identical to boot.
-      recheckConnectionGate(url ?? '');
+      recheckConnectionGate(base);
     },
     // In hub mode, land on the servers directory (not the media-server Browse page,
     // whose server-only endpoints 404 on the hub) and skip continue-watching.
