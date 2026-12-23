@@ -1,7 +1,10 @@
 # Security posture record
 
 Dated: 2026-11-12; WIN-08 row added 2026-12-01 (README Store-channel pointers anchor
-here); WIN-08 tile/protocol claims re-pointed at measured state 2026-12-10.
+here); WIN-08 tile/protocol claims re-pointed at measured state 2026-12-10; WIN-58
+recounted 26→27 with the first non-dev-chain entry disclosed and the dated WIN-59
+update-feed re-verify row added 2026-12-23 (counts re-derived from
+`scripts/audit-gate.mjs`).
 A recorded-and-accepted posture ledger for the Windows
 client. Zero behavior change: nothing here alters code. Each row names the
 finding id, the posture, and where the real fix (if any) lives.
@@ -16,6 +19,7 @@ finding id, the posture, and where the real fix (if any) lives.
 | WIN-54 | Auto-updater trust is **feed integrity** (TLS + `latest.yml` sha512), not authenticity. Flipping certificate enforcement is owner-gated via `package.json` `flipGate`; see `docs/signing.md` 'Auto-Update Verification'. | Owner (WIN-08 cert provisioning) |
 | WIN-55 | Plain `http://` / `ws://` to LAN servers is supported by design (home-lab servers without TLS). | Accepted |
 | WIN-57 | When DPAPI is unavailable, credential storage falls back to plaintext. Disclosed as an availability choice; a confirm-gate before falling back is a deferred idea. | Deferred |
-| WIN-58 | The `scripts/audit-gate.mjs` advisory allowlist carries 26 reviewed dev-chain entries (minimatch g3hv/c859, glob qxr8/c6wh, 22-id node-tar wave) after the 2026-12-08 time-drift wave, each carrying a re-verify date of **2027-03-08**; the 2026-11-06 3g3m entry was retired as dormant that day. These dates are on the owner calendar. | Owner calendar |
+| WIN-58 | The `scripts/audit-gate.mjs` advisory allowlist carries **27** reviewed entries admitted in **three waves**: the 2026-11-06 minimatch g3hv, the 2026-12-08 time-drift wave (minimatch c859, glob qxr8/c6wh, 22-id node-tar wave — 25 entries, all dev-chain-only), and the 2026-12-16 dep-wave semver entry **GHSA-rfgr-cjwv-66j6 — the list's FIRST non-dev-chain admission**: one of its two flagged semver@7.7.4 copies ships inside the packaged auto-updater (electron-updater and app-builder-lib each hold `~7.7.3` at published latest; the 7.7.x line tops out at the flagged version; npm's own fixAvailable is an electron-updater major downgrade — rejected per the ch52-era precedent). The admission rests on the update-feed trust boundary: electron-updater feeds semver only version strings from this app's own HTTPS release feed, so no peer- or network-supplied input reaches a runtime semver parse and the worst case is an updater-check stall. Every entry carries a re-verify date of **2027-03-08**; the 2026-11-06 3g3m entry was retired as dormant on 2026-12-08. These dates are on the owner calendar. | Owner calendar |
+| WIN-59 | The update feed is **unsigned today**: releases ship without Authenticode (WIN-08), so the auto-updater's trust rests on feed integrity alone — TLS plus `latest.yml` sha512 (WIN-54) — with no dated revisit duty until now. DATED RE-VERIFY: **2027-03-08**, kept in lockstep with the WIN-58 allowlist calendar — on that date the owner re-checks whether the signing certificate has been provisioned (`package.json` `signingPosture` flip gate, `docs/signing.md` 'Auto-Update Verification'); while it stays unprovisioned, GHSA-rfgr-cjwv-66j6's tolerance (WIN-58) rests on this same feed-trust boundary and must be re-justified, not silently renewed. | Owner calendar (cert provisioning per WIN-08/WIN-54) |
 
 Existing `signingPosturePolicy` and `audit-gate` tests must stay green.
