@@ -368,6 +368,57 @@ describe('DEVELOPER.md procedure truth (phlix-windows-032 / -033 / -034)', () =>
 });
 
 
+// ---------------------------------------------------------------------------
+// S-win-044 (phlix-windows-079): the README quotes main-process chrome labels
+// the app renders from src/main/i18n/en.ts. The quotes had drifted from the
+// shipped strings ('Update ready' vs 'Update Ready', 'Restart to install Phlix
+// <version>' vs the {version} placeholder form, ellipsis-worn "Something went
+// wrong…", bare 'Reload' vs the 'Reload window' button label). Re-quoted from
+// the catalog; the pairing is pinned here so a future rotation of either side
+// reddens a test instead of shipping prose about labels the app never shows.
+// ---------------------------------------------------------------------------
+
+const mainEn = read('src/main/i18n/en.ts');
+
+// Pull one catalog value out of the en.ts source, scoped to its group (the
+// .mjs law-pin corpus stays plain-Node ESM — no TS import). The groups read
+// here are flat and 2-space indented, so the next `\n  }` closes the block —
+// brace counts inside string values (`{version}`) never truncate it.
+const enVal = (group, key) => {
+  const open = mainEn.indexOf(`\n  ${group}: {`);
+  if (open === -1) throw new Error(`en.ts group '${group}' not found`);
+  const close = mainEn.indexOf('\n  }', open);
+  const blk = mainEn.slice(open, close === -1 ? undefined : close);
+  const m = blk.match(new RegExp(`\\b${key}: (['"])((?:\\\\.|(?!\\1).)*)\\1`));
+  if (!m) throw new Error(`en.ts key '${group}.${key}' not found`);
+  return m[2].replace(/\\'/g, "'").replace(/\\"/g, '"');
+};
+
+describe('README quoted chrome labels are byte-equal to en.ts (phlix-windows-079)', () => {
+  for (const [group, key] of [
+    ['updater', 'availableTitle'],
+    ['updater', 'readyTitle'],
+    ['updater', 'notAvailableTitle'],
+    ['menu', 'installUpdate'],
+    ['crash', 'title'],
+    ['crash', 'reload'],
+  ]) {
+    it(`the README quotes the shipped en.ts value for '${group}.${key}'`, () => {
+      expect(readme, `README must quote the shipped '${group}.${key}' label verbatim`).toContain(enVal(group, key));
+    });
+  }
+  it('the retired drift forms never return', () => {
+    expect(readme).not.toMatch(/Update ready/);
+    expect(readme).not.toMatch(/Restart to install Phlix <version>/);
+    expect(readme).not.toMatch(/\*Restart to install Phlix …\*/);
+    expect(readme).not.toMatch(/\*Restart to install …\*/);
+    expect(readme).not.toMatch(/Something went wrong…/);
+    expect(readme).not.toMatch(/offers Reload\b/);
+    expect(readme).not.toMatch(/\*\*Reload\*\* button/);
+    expect(readme).not.toMatch(/"update available" prompt/);
+  });
+});
+
 describe('heading shape — no lane ids in doc headings (phlix-windows-072)', () => {
   const LANE_ID_HEADING = /^#{1,6} .*(W\d+\.\d+|w\d+\/L\d+|S-windows-\d+|M-WINDOWS-\d+|WIN-\d+|phlix-windows-\d+)/;
   const lawDocs = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'DEVELOPER.md']

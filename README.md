@@ -63,18 +63,18 @@ start on Windows 7/8; check your edition in Settings → System → About before
 
 As of 2026-11-07 the releases page carries one rolling build: **"Latest (master)"**, rebuilt
 and replaced on every **green** push to `master`. It wears a *Pre-release* label because no stable
-`v*` release has been cut yet — the label does not mean “broken”; it is the current official
+`v*` release has been cut yet — the label does not mean "broken"; it is the current official
 download. (Publishing the first stable, versioned release is a maintainer release-process
 decision — see *Release process* below.)
 
-The word “green” carries a disclosure: the republish chain is gated end-to-end — install, tests,
+The word "green" carries a disclosure: the republish chain is gated end-to-end — install, tests,
 smoke, packaging, and the dependency audit gate (`scripts/audit-gate.mjs`) must all pass on the
 push before the new build replaces the download. While any of those is red, the rolling release
 **freezes at the last green build even as `master` keeps moving**. That is not hypothetical:
 the last green master build for a while was `4e55fc02` (2026-10-30); from 2026-11-04 until the
-audit-gate decision of 2026-11-06 two standing dev-chain advisories failed every push’s audit
+audit-gate decision of 2026-11-06 two standing dev-chain advisories failed every push's audit
 leg, leaving the page up to 27 commits behind `master` while these words promised per-push
-rebuilds. The cure went through the gate’s reviewed allow-list law rather than around it
+rebuilds. The cure went through the gate's reviewed allow-list law rather than around it
 (step 3 of *Release process* below names the two admitted advisory ids and their re-verify
 date); the gate itself stays strict — an advisory outside that list still freezes the chain.
 
@@ -82,7 +82,7 @@ Pick the asset that fits:
 
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
-| **`Phlix-Setup-1.0.0-latest.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0-latest.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
+| **`Phlix-Setup-1.0.0-latest.exe`** ([releases page](https://github.com/detain/phlix-windows-client/releases)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
 | **`Phlix.1.0.0-latest.appx`** | x64 APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
 | **`Phlix.1.0.0-latest.arm64.appx`** | native **ARM64** APPX package for Windows-on-ARM devices (S-win-033) — same tile set, same `phlix://` manifest declaration, same **unsigned** posture (WIN-08) | you are on a Windows 11 ARM machine and want the native package; the same Developer Mode / trusted-certificate caveat applies |
 | **`SHA256SUMS.txt`** | SHA-256 hashes of the three installers you download | you want to verify the download (optional) |
@@ -170,7 +170,7 @@ document-scoped — no menu row displays a key it does not register:
 |------|--------------|-------|
 | `F11` | Toggle fullscreen | Anywhere in the app (registered menu accelerator) |
 | `Ctrl` + `,` | Open Settings | Anywhere in the app (registered menu accelerator) |
-| `Space`, `←`, `→` | Play/pause, seek −5 s / +5 s | Everywhere **outside** the player: the Electron shell relays these bare keys document-wide to the running playback at the same ±5 s step the player itself uses — text fields and button activation are exempt, so typing is never hijacked. Inside the player route the shared web player's own keyboard engine owns the same keys (also ±5 s), and the relay deliberately stands down there so nothing double-fires; one number, both paths. They are deliberately *not* registered as menu accelerators, and the Playback menu rows carry no hint for them. Tray/thumbar/menu **clicks** route the same ±5 s actions to the player regardless of focus. |
+| `Space`, `←`, `→` | Play/pause, seek -5 s / +5 s | Everywhere **outside** the player: the Electron shell relays these bare keys document-wide to the running playback at the same ±5 s step the player itself uses — text fields and button activation are exempt, so typing is never hijacked. Inside the player route the shared web player's own keyboard engine owns the same keys (also ±5 s), and the relay deliberately stands down there so nothing double-fires; one number, both paths. They are deliberately *not* registered as menu accelerators, and the Playback menu rows carry no hint for them. Tray/thumbar/menu **clicks** route the same ±5 s actions to the player regardless of focus. |
 | `Ctrl` + `Z`/`X`/`C`/`V`, `Ctrl` + `A` | Undo, cut, copy, paste, select all | Editable text and selections (standard Windows Edit-menu roles) |
 
 The Playback menu's transport rows display no shortcut text: a menu row that
@@ -200,18 +200,18 @@ ignores pre-releases, and only the rolling "Latest (master)" pre-release exists.
 stable release on the feed to compare against, the check's endpoint answers 404, which the
 client files as an offline-class failure — logged, not shown — so even a manual check stays
 silent. A reply is reserved for a live stable feed: once the first versioned release is
-published, a manual check that finds nothing answers with a "You're on the latest
-version" notification, while the background checks stay quiet. Until stable
+published, a manual check that finds nothing answers with a "You're on the latest version"
+notification, while the background checks stay quiet. Until stable
 versioned releases are published, getting a new build means re-downloading the current
 installer from the [releases page](https://github.com/detain/phlix-windows-client/releases)
 and installing over the old one. Release notes for versioned releases appear on that same
-page; the rolling build’s notes name the `master` commit it was built from.
+page; the rolling build's notes name the `master` commit it was built from.
 
 **What the flow looks like once a stable feed exists** (measured against `src/main/index.ts`):
-nothing is downloaded until the user accepts the *Update available* prompt — a toast when
+nothing is downloaded until the user accepts the *Update Available* prompt — a toast when
 notifications are on, a dialog with *Download*/*Later* when they are off (`autoDownload` is
 `false`). After a download completes, the install is offered on **two independent surfaces**:
-the *Update ready* toast click, and a Help → *Restart to install Phlix <version>* menu row
+the *Update Ready* toast click, and a Help → *Restart to install Phlix {version}* menu row
 that materialises for as long as a downloaded update is staged — the menu row exists
 regardless of the `notificationsEnabled` pref, so opting out of notifications never strands
 a staged update. An explicit install runs electron-updater's `quitAndInstall(false, false)`,
@@ -227,7 +227,7 @@ under Deployment), but clients that already installed it will **not** downgrade
 themselves — the updater only ever moves forward. Recover by installing the previous
 version: download its installer from the
 [releases page](https://github.com/detain/phlix-windows-client/releases), install it
-over the current one, and decline any "update available" prompt until the feed points
+over the current one, and decline any "Update Available" prompt until the feed points
 at a fixed version. Settings, sign-in and playback state live under `%APPDATA%\Phlix`
 and survive an install-over — nothing user-visible is lost.
 
@@ -332,7 +332,7 @@ as the product name **Phlix**, while a from-source run uses the package name
 | Setting (electron-store key) | Default | Description |
 |---------|---------|-------------|
 | `minimizeToTray` | `true` | Closing the window hides it to the tray instead of quitting. To bring it back: click or double-click the tray icon, use the tray menu's **Show Phlix** entry, or launch the app again — the single-instance lock routes the launch to the running window and restores it |
-| `notificationsEnabled` | `true` | Gates the *spontaneous* desktop notifications the app raises (update toasts included). A **manual** check always answers: with notifications on, the reply is a toast; with them off, the reply is a modal dialog — user-initiated commands never go silent. An update that finished downloading ALSO always surfaces its install affordance in the Help menu (*Restart to install …*), so opting out of notifications never strands a staged update. Toggle from the **View** menu or the tray menu (the two checkboxes stay in sync); a flip takes effect immediately |
+| `notificationsEnabled` | `true` | Gates the *spontaneous* desktop notifications the app raises (update toasts included). A **manual** check always answers: with notifications on, the reply is a toast; with them off, the reply is a modal dialog — user-initiated commands never go silent. An update that finished downloading ALSO always surfaces its install affordance in the Help menu (*Restart to install Phlix {version}*), so opting out of notifications never strands a staged update. Toggle from the **View** menu or the tray menu (the two checkboxes stay in sync); a flip takes effect immediately |
 | `serverUrl` | (none) | Persisted direct media server URL (`app:get/set-server-url`) |
 | `deviceId` | Auto-generated | Stable per-install device id `windows-<uuid>` (`app:get-device-id`) |
 
@@ -359,7 +359,7 @@ the session both end). Turning `minimizeToTray` off in the View menu makes
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `VITE_PHLIX_SERVER_URL` | (none) | Build-time fallback is empty (user must configure a server URL at first boot) |
-| `VITE_PHLIX_LOCALE` | (none) | Build-time renderer locale override — the resolved tag picks BOTH the windows-own renderer catalogs (nav/boot/deeplink/overlay — all four groups of `windows-own/en.ts`, whole-file selection) and the vendored `@phlix/ui` bundle (`resolveLocale()` in `src/renderer/i18n/index.ts` — symbol cite per the coordinates-rot law); the main-process chrome (menu/tray/thumbar) follows the OS locale via `app.getLocale()` instead — see docs/i18n.md |
+| `VITE_PHLIX_LOCALE` | (none) | Build-time renderer locale override — the resolved tag picks BOTH the windows-own renderer catalogs (nav/boot/deeplink/overlay — all four groups of `windows-own/en.ts`, whole-file selection) and the vendored `@phlix/ui` bundle (`resolveLocale()` in `src/renderer/i18n/index.ts`); the main-process chrome (menu/tray/thumbar) follows the OS locale via `app.getLocale()` instead — see docs/i18n.md |
 | `NODE_ENV` | `development` | Runtime environment |
 | `PHLIX_DISABLE_GPU` | (unset) | Set to `1` to switch off hardware acceleration at startup (`app.disableHardwareAcceleration()`) — the escape hatch for GPU-compositor crashes before the first window exists |
 | `PHLIX_FORCE_PRODUCTION` | (unset) | Truthy value makes an unpackaged tree boot the production `app://` path instead of the Vite dev server — what the smoke test uses to exercise the real boot URL without a packaged installer |
@@ -581,7 +581,7 @@ The project uses GitHub Actions for continuous integration:
 > both `false` and `allowDowngrade` stays `false` (never set in this repo), so a
 > scratch feed entry at or below the installed version is never accepted. An
 > above-installed number voids that guarantee: between publish and withdrawal the
-> boot/6 h checks raise a clickable "Update available" prompt, and a client that
+> boot/6 h checks raise a clickable "Update Available" prompt, and a client that
 > accepts it installs the scratch build and the withdrawal strands it there
 > (*Bad release?* step 4). Whether to rehearse on a scratch tag first, or to let the
 > first real versioned release be the proving run, is reserved to the owner; no
@@ -594,10 +594,10 @@ from pointing at it **before** more clients download it, and to plan manual reco
 for clients that already installed it. The feed is the `latest.yml` asset attached to
 the most recent **non-prerelease** GitHub release: `autoUpdater.allowPrerelease` and
 `autoDownload` are both `false` (`src/main/index.ts`), so the feed never even downloads
-without the user accepting the *Update available* prompt. But an accepted update does
+without the user accepting the *Update Available* prompt. But an accepted update does
 install: `autoInstallOnAppQuit` is deliberately never set — the library default (true)
 means quitting the app installs a staged update — and the explicit install (toast click
-or Help → *Restart to install Phlix …*) calls `quitAndInstall(false, false)`, which under
+or Help → *Restart to install Phlix {version}*) calls `quitAndInstall(false, false)`, which under
 the `oneClick: false` assisted NSIS build runs the visible installer wizard, not a silent
 swap. (S-windows-03 truth pass: an unaccepted download never installs behind the user's
 back; once accepted, quit-time application is the shipped behaviour.)
@@ -699,8 +699,8 @@ copy (Features + What works bullets, how-to steps), and retire the pins together
   icon's **Show Phlix** entry (hover the icon — the tooltip reads "Phlix", and
   "Phlix — playing" while media is running).
 - **Blank or black window on older GPU drivers:** some integrated/legacy drivers
-  fail Chromium's GPU path. The recovery dialog ("Something went wrong…") that
-  appears on a hard failure offers Reload; if the window stays blank instead,
+  fail Chromium's GPU path. The recovery dialog ("Something went wrong") that
+  appears on a hard failure offers **Reload window**; if the window stays blank instead,
   set the escape-hatch environment variable and relaunch:
   `setx PHLIX_DISABLE_GPU 1` in PowerShell (takes effect for apps started from
   the next sign-in onward), or launch once from a terminal with
@@ -785,8 +785,8 @@ autoplay rule that muted a title without asking you.
 - Pause and resume from the control bar, the **Playback** menu, the tray
   icon's transport entries, or Windows' own media keys.
 - **Stop** the item (Playback menu or tray) and play it again from the start.
-- If the app has failed hard, the "Something went wrong…" recovery dialog's
-  **Reload** button restores the window without quitting Phlix (production
+- If the app has failed hard, the "Something went wrong" recovery dialog's
+  **Reload window** button restores the window without quitting Phlix (production
   builds have no menu reload command — that one is developer-only).
 - Fully quit from the tray icon (**Quit** — closing the window usually only
   hides Phlix to the tray while media keeps playing, which is not a quit) and

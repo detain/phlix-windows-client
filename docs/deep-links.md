@@ -78,6 +78,12 @@ phlix://<host>/<value>
 | `invite` | Token | Base64url-compatible (`[a-zA-Z0-9_-]`) — same charset and ≤256-char cap as `accept-invite`; the alias never loosens the token law |
 | `server` | ID | Alphanumeric + dash (`[a-zA-Z0-9-]`) |
 
+> **Invite-token cap:** `accept-invite`/`invite` tokens are additionally bounded
+> by `MAX_TOKEN_LENGTH = 256` in `src/main/deepLinkValidator.ts`: a value that
+> passes the base64url charset but runs longer than 256 characters is rejected
+> with its own redacted `[deeplink]` warn line. The cap is a length ceiling on
+> the raw token value, so it holds for either spelling of the invite grammar.
+
 ## Validation Rules
 
 1. **Protocol**: Only `phlix:` is accepted
@@ -85,11 +91,11 @@ phlix://<host>/<value>
 3. **Value**: Must not be empty and must match the required format for that host
 4. **Security**: Path traversal attempts (`../`), null byte injection, and other suspicious patterns are rejected and logged
 
-All rejections are logged with `[deeplink]` prefix at warn level — and logging is not the only surface [M-WINDOWS-15]: a link the app received but could not route is also shown to the user. Each delivery (drain) pass that hits one or more rejections raises exactly ONE warning dialog ("Could Not Open Link"; title and message are localized from the main-process catalog, all 7 locales) for the first rejected link of that pass — never a modal pile-up, while every individual rejection keeps its own log line. The dialog's detail line carries only the REDACTED form of the link: query strings and fragments are dropped, and an `accept-invite` path segment renders as `[redacted]`, because a malformed invite candidate may still contain a live one-time token. Valid links never trigger this dialog. The dialog is itself throttled: `deepLinkRejectSurface` allows at most 30 rejection dialogs per 60 s (declared beside the other MW-121 gates and consumed by `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law); past that budget each rejection keeps only its redacted log line.
+All rejections are logged with `[deeplink]` prefix at warn level — and logging is not the only surface [M-WINDOWS-15]: a link the app received but could not route is also shown to the user. Each delivery (drain) pass that hits one or more rejections raises exactly ONE warning dialog ("Could Not Open Link"; title and message are localized from the main-process catalog, all 7 locales) for the first rejected link of that pass — never a modal pile-up, while every individual rejection keeps its own log line. The dialog's detail line carries only the REDACTED form of the link: query strings and fragments are dropped, and an `accept-invite` path segment renders as `[redacted]`, because a malformed invite candidate may still contain a live one-time token. Valid links never trigger this dialog. The dialog is itself throttled: `deepLinkRejectSurface` allows at most 30 rejection dialogs per 60 s (declared beside the other phlix-windows-121 gates and consumed by `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law); past that budget each rejection keeps only its redacted log line.
 
 ### Flood control
 
-Deep-link arrival is bounded so a flood of `phlix://` links can neither pile up memory nor farm dialogs (MW-121; the bound/gate consts `MAX_PENDING_DEEPLINKS`, `deepLinkDeliveryGate`, `deepLinkDropSurface`, `deepLinkRejectSurface` plus `handleDeepLinkUrl()` and `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law):
+Deep-link arrival is bounded so a flood of `phlix://` links can neither pile up memory nor farm dialogs (phlix-windows-121; the bound/gate consts `MAX_PENDING_DEEPLINKS`, `deepLinkDeliveryGate`, `deepLinkDropSurface`, `deepLinkRejectSurface` plus `handleDeepLinkUrl()` and `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law):
 
 - **Pending queue cap** — `MAX_PENDING_DEEPLINKS = 32`. Over-cap links are dropped at the door (never queued); each drop keeps a redacted log line.
 - **Delivery gate** — `deepLinkDeliveryGate` (30 links per 60 s) rate-limits delivery to the renderer; rate-dropped links are not delivered.
@@ -111,7 +117,7 @@ The two Windows install shapes register `phlix://` by different mechanisms, and 
 
 - **NSIS (the `phlix-windows` installer)** — a plain per-user install with no package identity. On packaged startup `setAsDefaultProtocolClient()` performs the runtime HKCU class registration (`app.setAsDefaultProtocolClient('phlix', …)`, the m16 packaged-only gate). Links then arrive exactly as described above: URI in `process.argv` on cold start, URI in the `second-instance` argv on warm start.
 - **APPX (Store or sideloaded package)** — runs with package identity, so the same HKCU write would land inside the package's virtualised registry container and register nothing the shell honours. `setAsDefaultProtocolClient()` therefore skips it under package identity (`hasMsixPackageIdentity()` in `src/main/index.ts`). The registration is **declarative**: `build.protocols` in `package.json` makes electron-builder's AppxTarget emit `<uap:Protocol Name="phlix">` into the package manifest at packaging time. When the user clicks a `phlix://` link, the desktop bridge activates the packaged full-trust exe with the URI among its command-line arguments — the same argv arrival contract the cold-start and warm-start paths already handle (`extractDeepLinkUrl` scans every entry case-folded), and warm activations still hand off through the single-instance `second-instance` event.
-- **Manifest truth note** — the produced APPX manifest contents and real activation behaviour cannot be exercised on this Linux host; verification lives on the CI Windows packaging leg (`package:Store`) and owner Store validation. The config contract that drives it is pinned in `tests/unit/protocolHandler.test.ts` (AppxTarget emission + `scheme.json` schema-clean checks).
+- **Manifest truth note** — the produced APPX manifest contents and real activation behaviour cannot be exercised on this Linux host; verification lives on the CI Windows packaging leg (`package:store`) and owner Store validation. The config contract that drives it is pinned in `tests/unit/protocolHandler.test.ts` (AppxTarget emission + `scheme.json` schema-clean checks).
 - **Manifest currency (phlix-windows-053)** — the APPX package previously shipped electron-builder's 2016-era default `maxVersionTested` (10.0.14316.0) and a single `en-US` language resource while the app ships seven locales. `build.appx` now pins `minVersion` 10.0.19041.0 (Windows 10 2004 servicing family; Electron 45 does not support older builds), `maxVersionTested` 10.0.26200.0 (Windows 11 25H2 — the current shipping SDK line, raised from the 24H2-era 10.0.26100.0 by S-win-033 / windows-049) and `languages` for all seven shipped locales (default `en-US` first).
 
 ### macOS (code path only — not a shipping platform)

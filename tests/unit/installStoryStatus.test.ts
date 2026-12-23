@@ -112,10 +112,20 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
     expect(install, `README asset table lost the sideload package "${appx}"`).toContain(appx);
     expect(install, `README asset table lost the arm64 sideload package "${appxArm}"`).toContain(appxArm);
     expect(install, 'README asset table lost SHA256SUMS.txt').toContain('SHA256SUMS.txt');
+    // S-win-044 (phlix-windows-062): the table row used to embed a versioned
+    // direct-download link (`releases/download/latest/${exe}`) contradicting
+    // the section's own law — "always take them from the release page rather
+    // than bookmarking an old link". The link is retired: the row points at
+    // the release page, and the asset names stay verified by the toContain
+    // legs above. This leg now convicts any revival of the deep link.
     expect(
       install,
-      `README lost the direct-download link for ${exe} (tag "latest", rolling prerelease)`
-    ).toContain(`releases/download/latest/${exe}`);
+      `README re-introduced a versioned direct-download link — ${exe} must be taken from the release page`
+    ).not.toContain('releases/download/');
+    expect(
+      install,
+      'the installer row must link the release page'
+    ).toContain('github.com/detain/phlix-windows-client/releases');
     // The SmartScreen walkthrough must keep verifying the CURRENT exe name.
     expect(
       install,
