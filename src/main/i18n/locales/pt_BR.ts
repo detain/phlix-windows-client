@@ -92,7 +92,9 @@ export const pt_BR = {
     title: 'Algo deu errado',
     message: 'A janela do Phlix parou de responder. Recarregue para recuperar sua sessão.',
     reload: 'Recarregar janela',
-    dismiss: 'Descartar'
+    dismiss: 'Descartar',
+    stalledTitle: 'A janela não está respondendo',
+    stalledBody: 'A janela do Phlix parou de responder. Se não se recuperar, o Phlix perguntará se deseja recarregá-la.'
   },
   net: {
     tlsTitle: 'Conexão não confiável',

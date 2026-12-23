@@ -102,7 +102,12 @@ export const en = {
     title: 'Something went wrong',
     message: 'The Phlix window stopped responding. Reload to recover your session.',
     reload: 'Reload window',
-    dismiss: 'Dismiss'
+    dismiss: 'Dismiss',
+    // windows-013 (S-win-016) additions (born in the catalog, M-WINDOWS-12
+    // precedent): the immediate notice for a hung renderer. The timed reload
+    // prompt itself rides the crash.* dialog keys above.
+    stalledTitle: 'Window not responding',
+    stalledBody: 'The Phlix window has stopped responding. If it does not recover, Phlix will ask you whether to reload it.'
   },
   net: {
     tlsTitle: 'Connection not trusted',

@@ -88,7 +88,9 @@ export const ja = {
     title: '問題が発生しました',
     message: 'Phlix ウィンドウの応答が停止しました。再読み込みするとセッションに復帰できます。',
     reload: 'ウィンドウを再読み込み',
-    dismiss: '閉じる'
+    dismiss: '閉じる',
+    stalledTitle: 'ウィンドウが応答していません',
+    stalledBody: 'Phlix ウィンドウの応答が停止しました。回復しない場合、Phlix は再読み込みするかどうかを確認します。'
   },
   net: {
     tlsTitle: '接続を信頼できません',

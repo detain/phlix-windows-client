@@ -7,10 +7,11 @@
  * anchored on INVOCATION shapes, not prose (law: comments naming these
  * literals must not poison the regexes — keep pin forms line-anchored).
  *
- * The file's one exception is the windows-006 (S-win-007) block at the
- * bottom: the throttle posture is observable through a mocked webContents,
- * so it gets BEHAVIORAL legs on top of its shape pins (harness pattern:
- * tests/unit/powerSaveBlocker.test.ts).
+ * The file's behavioral exceptions are the windows-006 (S-win-007) block and
+ * the windows-013 (S-win-016) block at the bottom: the throttle posture and
+ * the unresponsive-renderer recovery are observable through a mocked
+ * webContents, so they get BEHAVIORAL legs on top of their shape pins
+ * (harness pattern: tests/unit/powerSaveBlocker.test.ts).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
@@ -253,6 +254,51 @@ describe('windows-006 (S-win-007): the renderer throttles when hidden AND idle',
   });
 });
 
+describe('windows-013 (S-win-016): the hung renderer gets a notice, a timed prompt, a stale gate', () => {
+  it('webContents.on unresponsive arms notice + timed prompt beside the gone-handling region', () => {
+    const idx = main.indexOf("webContents.on('unresponsive'");
+    expect(idx, 'the arm registers on webContents').toBeGreaterThan(-1);
+    // "new arms beside gone-handling": the gone arm registers first, the
+    // stall arm follows it in the same window-event region.
+    expect(idx).toBeGreaterThan(main.indexOf("on('render-process-gone'"));
+    const slice = main.slice(idx, idx + 1400);
+    expect(slice).toMatch("notifyUser(t('crash.stalledTitle'), t('crash.stalledBody')");
+    expect(slice).toMatch("budget: 'renderer-stall'");
+    expect(slice).toMatch('_unresponsivePromptTimer = setTimeout(');
+    expect(slice).toMatch('UNRESPONSIVE_PROMPT_GRACE_MS');
+    expect(slice).toMatch('crashRecoveryDialog()');
+  });
+  it('the notice is per-stall deduped: re-entry returns before the toast', () => {
+    const idx = main.indexOf("webContents.on('unresponsive'");
+    const slice = main.slice(idx, idx + 400);
+    expect(slice).toMatch(/if \(rendererUnresponsive\) return;/);
+  });
+  it('responsive clears the state and cancels the armed prompt', () => {
+    const idx = main.indexOf("webContents.on('responsive'");
+    expect(idx).toBeGreaterThan(-1);
+    const slice = main.slice(idx, idx + 700);
+    expect(slice).toMatch('rendererUnresponsive = false;');
+    expect(slice).toMatch('clearTimeout(_unresponsivePromptTimer)');
+  });
+  it('both SMTC mirror writers are stale-gated during a stall', () => {
+    const thumbar = main.slice(
+      main.indexOf("ipcMain.on('thumbar:update'"),
+      main.indexOf("ipcMain.on('playback:progress'")
+    );
+    expect(thumbar).toMatch(/if \(rendererUnresponsive\) return;/);
+    const progress = main.slice(
+      main.indexOf("ipcMain.on('playback:progress'"),
+      main.indexOf("ipcMain.on('power:update'")
+    );
+    expect(progress).toMatch(/if \(rendererUnresponsive\) return;/);
+  });
+  it('the stall flag is module state and before-quit cancels the armed prompt', () => {
+    expect(main).toMatch(/^let rendererUnresponsive = false;$/m);
+    const quit = main.slice(main.indexOf("app.on('before-quit'"));
+    expect(quit).toMatch('clearTimeout(_unresponsivePromptTimer)');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // windows-006 (S-win-007): BEHAVIORAL legs. Everything above is source-text
 // pinning; this block boots the real main module over recording mocks
@@ -270,6 +316,14 @@ const { tracks, WIN } = vi.hoisted(() => {
     visible: true,
     /** Window-scoped handlers (Electron BrowserWindow events). */
     winOn: new Map(),
+    /** webContents-scoped handlers (windows-013: unresponsive/responsive). */
+    wcOn: new Map(),
+    /** Notification instances constructed through notifyUser. */
+    notifications: [],
+    /** Every setThumbarButtons argument, in order (windows-013 SMTC observable). */
+    thumbarCalls: [],
+    /** Every webContents.reload() call (windows-013 prompt acceptance). */
+    reloads: [],
     /** App-scoped handlers (kept apart: no name is shared, but the shapes differ). */
     appOn: new Map(),
     ipcOn: new Map()
@@ -298,14 +352,27 @@ const { tracks, WIN } = vi.hoisted(() => {
     getBounds: () => ({ x: 0, y: 0, width: 1280, height: 870 }),
     setBounds: () => undefined,
     setProgressBar: () => undefined,
-    setThumbarButtons: () => undefined,
+    setThumbarButtons: (buttons) => {
+      t.thumbarCalls.push(buttons);
+    },
     webContents: {
       send: () => undefined,
       setWindowOpenHandler: () => undefined,
-      on: () => undefined,
+      // windows-013: the unresponsive/responsive arms register here — the
+      // harness must RECORD, not no-op, or the behavioral legs cannot fire
+      // what they pin. (Registration-only webContents handlers stay
+      // unexercised elsewhere, exactly as before.)
+      on: (channel, fn) => {
+        t.wcOn.set(channel, fn);
+      },
       openDevTools: () => undefined,
       setBackgroundThrottling: (value) => {
         t.throttleCalls.push(value);
+      },
+      // the crashRecoveryDialog reload path: app:// shell + reload().
+      getURL: () => 'app://-/index.html',
+      reload: () => {
+        t.reloads.push(true);
       }
     },
     on: (channel, fn) => {
@@ -399,6 +466,10 @@ vi.mock('electron', () => ({
   powerSaveBlocker: { start: vi.fn().mockReturnValue(1), stop: vi.fn(), isStarted: vi.fn().mockReturnValue(false) },
   Notification: class {
     static isSupported = vi.fn().mockReturnValue(true);
+    constructor(options) {
+      this.options = options;
+      tracks.notifications.push(this);
+    }
     on = vi.fn();
     show = vi.fn();
     close = vi.fn();
@@ -408,6 +479,9 @@ vi.mock('electron', () => ({
 // Boot runs synchronously through the whenReady().then trick when this import
 // evaluates, registering the real hide/show arms and the progress handler.
 import '../../src/main/index';
+// windows-013: the mocked dialog module namespace — the same vi.mock factory
+// the real module resolves 'electron' to, so call counts are shared.
+import { dialog as electronDialog } from 'electron';
 
 const TRUSTED = { sender: WIN.webContents };
 
@@ -421,6 +495,13 @@ function fire(channel, event, payload) {
 function fireWin(channel) {
   const fn = tracks.winOn.get(channel);
   if (!fn) throw new Error(`no window handler registered for '${channel}'`);
+  fn({ preventDefault: () => undefined });
+}
+
+/** Fire a webContents event the real renderer process would emit. */
+function fireWC(channel) {
+  const fn = tracks.wcOn.get(channel);
+  if (!fn) throw new Error(`no webContents handler registered for '${channel}'`);
   fn({ preventDefault: () => undefined });
 }
 
@@ -488,5 +569,103 @@ describe('windows-006 (S-win-007): throttle posture over the mocked webContents'
     fireWin('show');
 
     expect(tracks.throttleCalls, 'hidden but live is exactly the M-WINDOWS-16 case').toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-013 (S-win-016): BEHAVIORAL legs for the unresponsive-renderer arm.
+// The acceptance demands the handler BODIES run, not just their registration:
+// these legs fire the recorded webContents events against the same harness
+// and watch the notice, the timed prompt and the stale-gated SMTC mirrors.
+// Red-first against the pre-change shell: with no 'unresponsive'/'responsive'
+// registration, fireWC throws and every leg below fails.
+// ---------------------------------------------------------------------------
+
+describe('windows-013 (S-win-016): stall notice, timed prompt, stale-gated mirrors', () => {
+  const GRACE_MS = 10_000;
+  const platformWas = process.platform;
+
+  beforeEach(() => {
+    // The grace literal the legs advance past must stay the arm's literal.
+    expect(main).toMatch(/^const UNRESPONSIVE_PROMPT_GRACE_MS = 10_000;$/m);
+    // win32 so the SMTC mirror (the thumbar trio) is a real observable —
+    // the phlix-windows-014 guard returns early on every other platform.
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    tracks.notifications.length = 0;
+    tracks.reloads.length = 0;
+    electronDialog.showMessageBox.mockClear();
+    // Deterministic baseline: stall flag cleared (a no-op when honest),
+    // window visible, session dead, isPlaying false.
+    fireWC('responsive');
+    if (!tracks.visible) {
+      tracks.visible = true;
+      fireWin('show');
+    }
+    tick(0);
+    fire('thumbar:update', TRUSTED, { playing: false });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platformWas, configurable: true });
+    vi.useRealTimers();
+  });
+
+  it('a stall toasts once, gates the mirrors, and the prompt lands only after the grace window', async () => {
+    vi.useFakeTimers();
+    electronDialog.showMessageBox.mockResolvedValue({ response: 0 });
+    const thumbarBase = tracks.thumbarCalls.length;
+
+    fireWC('unresponsive');
+
+    // the notice: one toast carrying the stall copy
+    expect(tracks.notifications.length).toBe(1);
+    expect(tracks.notifications[0].options.title).toBe('Window not responding');
+    expect(tracks.notifications[0].options.body).toContain('stopped responding');
+
+    // Electron re-emits the event — the dedupe keeps it ONE notice per stall
+    fireWC('unresponsive');
+    expect(tracks.notifications.length).toBe(1);
+
+    // stale-gate: mirror reports from the hung renderer move NOTHING
+    fire('thumbar:update', TRUSTED, { playing: true });
+    tick(100);
+    expect(tracks.thumbarCalls.length, 'no SMTC rebuild off a hung renderer').toBe(thumbarBase);
+
+    // the reload prompt is TIMED, never immediate
+    expect(electronDialog.showMessageBox).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1);
+    expect(electronDialog.showMessageBox, 'nothing before the grace window').not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(electronDialog.showMessageBox, 'still stalled after the grace window → the crash affordance').toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tracks.reloads, 'the affirmative reloads the app:// shell').toEqual([true]);
+
+    // 'responsive' re-opens the gate: the next report and the next tick land
+    fireWC('responsive');
+    fire('thumbar:update', TRUSTED, { playing: true });
+    expect(tracks.thumbarCalls.length).toBe(thumbarBase + 1);
+    tick(100);
+    expect(tracks.thumbarCalls.length, 'the liveness transition refreshes the surfaces again').toBe(thumbarBase + 2);
+
+    // a NEW stall earns a NEW notice — per-stall dedupe, not a once-ever latch
+    fireWC('unresponsive');
+    expect(tracks.notifications.length).toBe(2);
+    fireWC('responsive');
+  });
+
+  it('a stall that self-heals inside the grace window never earns the modal', async () => {
+    vi.useFakeTimers();
+
+    fireWC('unresponsive');
+    await vi.advanceTimersByTimeAsync(GRACE_MS / 2);
+    fireWC('responsive');
+    await vi.advanceTimersByTimeAsync(GRACE_MS * 3);
+
+    expect(electronDialog.showMessageBox, 'the armed prompt was cancelled by recovery').not.toHaveBeenCalled();
+    expect(tracks.reloads).toEqual([]);
+    // the gate is open again: a mirror report rebuilds the trio
+    const base = tracks.thumbarCalls.length;
+    fire('thumbar:update', TRUSTED, { playing: true });
+    expect(tracks.thumbarCalls.length).toBe(base + 1);
   });
 });

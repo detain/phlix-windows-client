@@ -91,7 +91,9 @@ export const it = {
     title: 'Si è verificato un problema',
     message: 'La finestra di Phlix ha smesso di rispondere. Ricarica per riprendere la sessione.',
     reload: 'Ricarica finestra',
-    dismiss: 'Chiudi'
+    dismiss: 'Chiudi',
+    stalledTitle: 'La finestra non risponde',
+    stalledBody: 'La finestra di Phlix ha smesso di rispondere. Se non si riprende, Phlix ti chiederà se vuoi ricaricarla.'
   },
   net: {
     tlsTitle: 'Connessione non attendibile',

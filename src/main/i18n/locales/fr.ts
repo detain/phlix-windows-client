@@ -90,7 +90,9 @@ export const fr = {
     title: 'Un problème est survenu',
     message: 'La fenêtre Phlix a cessé de répondre. Rechargez pour reprendre votre session.',
     reload: 'Recharger la fenêtre',
-    dismiss: 'Ignorer'
+    dismiss: 'Ignorer',
+    stalledTitle: 'La fenêtre ne répond pas',
+    stalledBody: 'La fenêtre Phlix a cessé de répondre. Si elle ne se rétablit pas, Phlix vous demandera s’il faut la recharger.'
   },
   net: {
     tlsTitle: 'Connexion non fiable',

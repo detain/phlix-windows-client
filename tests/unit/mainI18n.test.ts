@@ -131,6 +131,11 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'crash.message': 'The Phlix window stopped responding. Reload to recover your session.',
   'crash.reload': 'Reload window',
   'crash.dismiss': 'Dismiss',
+  // S-win-016 (windows-013) additions (born in the catalog, M-WINDOWS-12
+  // precedent): the immediate hung-renderer notice that precedes the timed
+  // reload prompt (the prompt itself rides the crash.* keys above).
+  'crash.stalledTitle': 'Window not responding',
+  'crash.stalledBody': 'The Phlix window has stopped responding. If it does not recover, Phlix will ask you whether to reload it.',
   // Batch-6 (review M10) addition (born in the catalog, M-WINDOWS-12
   // precedent): redacted TLS/load-failure diagnostics toasts. {url} carries
   // only the scheme+host summary — the redaction law binds the CALLER.

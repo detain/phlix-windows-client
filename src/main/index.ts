@@ -502,6 +502,16 @@ let lastTrayTooltip = '';
 let isQuitting = false;
 let isPlaying = false;
 let powerBlockerId: number | null = null;
+// windows-013 (S-win-016): stall state for the unresponsive-renderer arm
+// (see the webContents handlers in createWindow). rendererUnresponsive both
+// de-duplicates the notice and stale-gates the SMTC mirror updates; the
+// timer holds the armed timed reload prompt.
+let rendererUnresponsive = false;
+let _unresponsivePromptTimer: NodeJS.Timeout | null = null;
+// How long a stall must outlive its notice before the shell offers the
+// reload prompt. Short enough that a hung window is not a dead end; long
+// enough that a hiccup which self-heals never earns a modal.
+const UNRESPONSIVE_PROMPT_GRACE_MS = 10_000;
 
 // W4.9: Auto-updater state
 interface UpdateState {
@@ -917,6 +927,45 @@ function createWindow(): void {
     // the renderer's boot path), and the crash reason lands in the log.
     log.error(`[renderer] render process gone: ${details.reason}`);
     crashRecoveryDialog();
+  });
+
+  // windows-013 (S-win-016): the HUNG renderer. render-process-gone above
+  // covers death; Chromium additionally reports 'unresponsive' when the
+  // renderer's main thread stops servicing input while the process stays
+  // alive — the user clicks a frozen window that will never answer. Same
+  // recovery family as the gone arm, two honest differences: (1) a hang can
+  // self-heal, so the first move is a notice (notifyUser's own budget class,
+  // never a modal ambush) and the reload prompt is TIMED — offered only when
+  // the stall outlives UNRESPONSIVE_PROMPT_GRACE_MS, riding the existing
+  // crashRecoveryDialog affordance; (2) the media pipeline can keep running
+  // through a hang, so the transport mirrors are NOT zeroed the way the
+  // gone arm zeros them (that would lie the other way) — they are
+  // stale-gated: mirror reports from the hung renderer stop being trusted
+  // until 'responsive' re-opens the gate (see the thumbar:update and
+  // playback:progress arms). The rendererUnresponsive flag both dedupes
+  // Electron's re-emits (one stall, one notice) and carries that gate.
+  mainWindow.webContents.on('unresponsive', () => {
+    if (rendererUnresponsive) return;
+    rendererUnresponsive = true;
+    log.warn('[renderer] window unresponsive — notice sent, timed reload prompt armed');
+    notifyUser(t('crash.stalledTitle'), t('crash.stalledBody'), { budget: 'renderer-stall' });
+    _unresponsivePromptTimer = setTimeout(() => {
+      _unresponsivePromptTimer = null;
+      // Only a STILL-stalled window earns the modal; 'responsive' cancels.
+      if (!rendererUnresponsive) return;
+      log.warn('[renderer] still unresponsive after the grace window — offering reload');
+      crashRecoveryDialog();
+    }, UNRESPONSIVE_PROMPT_GRACE_MS);
+  });
+
+  mainWindow.webContents.on('responsive', () => {
+    if (!rendererUnresponsive) return; // spurious clear; the state is honest
+    rendererUnresponsive = false;
+    if (_unresponsivePromptTimer) {
+      clearTimeout(_unresponsivePromptTimer);
+      _unresponsivePromptTimer = null;
+    }
+    log.info('[renderer] window responsive again — notice dedupe reset, mirror gate re-opened');
   });
 
   // M10 (review asphp MAJ-3): before this, a self-signed or corporate-MITM
@@ -2192,6 +2241,10 @@ ipcMain.on('thumbar:update', (event, state: { playing?: unknown } | null) => {
     log.warn('[ipc] thumbar:update refused (m4 sender + m5 boolean-payload law)');
     return;
   }
+  // windows-013 (S-win-016): stale-gate — while the renderer is hung, a
+  // play-state report queued before the stall is a fossil, not a fact. The
+  // last-known mirror holds until 'responsive' re-opens the gate.
+  if (rendererUnresponsive) return;
   updateThumbarPlayState(state.playing);
 });
 
@@ -2209,6 +2262,11 @@ ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: u
     log.warn('[ipc] playback:progress refused (m5 finite non-negative number law)');
     return;
   }
+  // windows-013 (S-win-016): stale-gate — during a hang these ticks are
+  // frozen in time; neither the taskbar bar nor the MW-114 liveness mirror
+  // may move on them. The last-known posture holds until 'responsive'
+  // re-opens the gate (the renderer's first tick after recovery corrects).
+  if (rendererUnresponsive) return;
   // phlix-windows-014: the taskbar progress bar is Windows shell chrome
   // (ITaskbarList3). Electron's silent non-Windows no-op becomes an explicit
   // guard; the tray tooltip/liveness legs below stay platform-neutral.
@@ -2362,7 +2420,13 @@ const NOTIFICATION_TOAST_BUDGETS = {
   // rationale as cert-error — their own window, never a renderer grant.
   'net-load': { limit: 8, windowMs: 60_000 },
   hub: { limit: 8, windowMs: 60_000 },
-  'blocked-download': { limit: 2, windowMs: 60_000 }
+  'blocked-download': { limit: 2, windowMs: 60_000 },
+  // windows-013 (S-win-016): the hung-renderer notice. The legitimate rate is
+  // one per real stall (the rendererUnresponsive dedupe caps it at the
+  // source), so a tight own window — matching the blocked-download class:
+  // rare, user-facing, and never allowed to mute or be muted by another
+  // surface (windows-040 law).
+  'renderer-stall': { limit: 2, windowMs: 60_000 }
 } as const;
 
 /** One throttled toast surface — a key of the budget table above. */
@@ -2968,6 +3032,12 @@ app.on('before-quit', () => {
   if (_initialUpdateCheckTimer) {
     clearTimeout(_initialUpdateCheckTimer);
     _initialUpdateCheckTimer = null;
+  }
+  // windows-013 (S-win-016): the armed unresponsive reload prompt joins the
+  // same cancellation law — a quitting app must not nag.
+  if (_unresponsivePromptTimer) {
+    clearTimeout(_unresponsivePromptTimer);
+    _unresponsivePromptTimer = null;
   }
 });
 

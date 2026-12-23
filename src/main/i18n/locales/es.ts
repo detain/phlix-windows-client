@@ -89,7 +89,9 @@ export const es = {
     title: 'Algo ha ido mal',
     message: 'La ventana de Phlix ha dejado de responder. Recarga para recuperar tu sesión.',
     reload: 'Recargar ventana',
-    dismiss: 'Descartar'
+    dismiss: 'Descartar',
+    stalledTitle: 'La ventana no responde',
+    stalledBody: 'La ventana de Phlix ha dejado de responder. Si no se recupera, Phlix te preguntará si quieres recargarla.'
   },
   net: {
     tlsTitle: 'Conexión no confiable',

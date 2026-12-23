@@ -90,7 +90,9 @@ export const de = {
     title: 'Etwas ist schiefgelaufen',
     message: 'Das Phlix-Fenster reagiert nicht mehr. Laden Sie neu, um die Sitzung wiederherzustellen.',
     reload: 'Fenster neu laden',
-    dismiss: 'Verwerfen'
+    dismiss: 'Verwerfen',
+    stalledTitle: 'Fenster antwortet nicht',
+    stalledBody: 'Das Phlix-Fenster reagiert nicht mehr. Wenn es sich nicht erholt, fragt Phlix nach, ob Sie es neu laden möchten.'
   },
   net: {
     tlsTitle: 'Verbindung nicht vertrauenswürdig',

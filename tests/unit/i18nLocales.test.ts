@@ -692,17 +692,18 @@ describe('fr typographic apostrophe law (windows-own + main catalogs)', () => {
 // it 59 → 67 with boot.unknownVersion plus the seven-key appError group (the
 // app:// error documents + sentinel localize, phlix-windows-024/025), and
 // S-win-023 (windows-070) grew it 67 → 69 with net.downloadTitle/downloadBody
-// (the visible blocked-download hint).
+// (the visible blocked-download hint), and S-win-016 (windows-013) grew it
+// 69 → 71 with crash.stalledTitle/stalledBody (the hung-renderer notice).
 // the count below is the rotating pin, the key-set equality is the law)
 // ---------------------------------------------------------------------------
 
 describe('main-process catalog ×6 — key-set, placeholders, sanity', () => {
-  it('every locale carries EXACTLY the 69 English keys (both directions)', () => {
+  it('every locale carries EXACTLY the 71 English keys (both directions)', () => {
     const reference = keySet(MAIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(MAIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_MAIN.size).toBe(69);
+    expect(EN_MAIN.size).toBe(71);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {
