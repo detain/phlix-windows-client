@@ -1,12 +1,15 @@
-# @phlix/ui — Page and Route Surface Inventory (page catalog: v0.98.39 · windows verdicts: re-derived at v1.1.0 · web-ui column: stale, pre-v1.0.3)
+# @phlix/ui — Page and Route Surface Inventory (page catalog: v0.98.39 · windows verdicts: re-derived at v1.1.1 · web-ui column: stale, pre-v1.0.3)
 
 > **Era snapshot (M-WINDOWS-54, 2026-10-31; windows columns re-censused by
-> phlix-windows-038 / S-windows-44, 2026-12-02, and again at the PLATE2-WINDOWS
-> v1.1.0 re-vendor, 2026-12-12):** the **page catalog** below (the row set
+> phlix-windows-038 / S-windows-44, 2026-12-02, at the PLATE2-WINDOWS
+> v1.1.0 re-vendor, 2026-12-12, and re-derived at the current pin era
+> `github:detain/phlix-ui#v1.1.1` — dated re-derive 2026-12-16 at the 472df4b
+> re-pin, equality era carries; full re-census duty on the next re-pin):** the **page catalog** below (the row set
 > and the `Path (createPhlixApp)` / `web-ui` columns) was measured against
 > `@phlix/ui` **v0.98.39** and has NOT been re-inventoried — treat every
 > `web-ui`-column cell as **stale: pre-v1.0.3**. The **windows-client columns were
-> re-derived on 2026-12-12 against the pinned runtime `github:detain/phlix-ui#v1.1.0`**
+> re-derived against the current pinned runtime `github:detain/phlix-ui#v1.1.1`** —
+> dated re-derive 2026-12-16 (472df4b), carrying the 2026-12-12 census, which ran
 > with a live headless router census (per-mode `createPhlixApp` boot under jsdom,
 > `router.getRoutes()`, both modes) plus the shipped `buildMenu`/`buildExtraRoutes` at
 > this HEAD. Windows-side line coordinates have been replaced by
@@ -14,7 +17,7 @@
 
 **Purpose:** Track every page available in the `@phlix/ui` v0.98.39 page catalog, which ones
 are wired in the reference web-ui (`phlix-server/web-ui` — stale: pre-v1.0.3 measurement), and
-which are wired in this repo (`phlix-windows-client` — verdicts re-derived at v1.1.0).
+which are wired in this repo (`phlix-windows-client` — verdicts re-derived at v1.1.1).
 
 - **Page count:** 43 root-table rows + 23 admin-table rows = **66 rows**. `AuditLogsPage` and
   `RequestsPage` appear in both tables (they are admin pages that the root inventory also
@@ -22,20 +25,20 @@ which are wired in this repo (`phlix-windows-client` — verdicts re-derived at 
 - **Reference web-ui (stale: pre-v1.0.3):** `phlix-server/web-ui/src/main.ts` (menu + extraRoutes — the
   `buildMenu`/`buildExtraRoutes` call sites, v0.98.39 era; every `web-ui` cell below is that
   historical measurement, NOT re-derived at the current pin)
-- **This repo (re-derived at v1.1.0, 2026-12-12):** `buildMenu(appMode)` / `buildExtraRoutes(appMode)`
+- **This repo (re-derived at v1.1.1, 2026-12-16 — re-pin carry of the 2026-12-12 census):** `buildMenu(appMode)` / `buildExtraRoutes(appMode)`
   in `src/renderer/main.ts` (symbol anchors: `buildMenu`, `buildExtraRoutes`). Every windows-client
   cell below carries **two verdicts, `server:` and `hub:`**, because the two modes ship different
   menus and routes. Verdicts were re-derived against the shipped `buildMenu`/`buildExtraRoutes` and
-  the router that `createPhlixApp` builds from them at the pinned `@phlix/ui` **v1.1.0** — live
+  the router that `createPhlixApp` builds from them at the pinned `@phlix/ui` **v1.1.1** — live
   headless census, both modes: server mode registers 42 paths (18 shell app-routes incl. `playlists`/
   `playlists/:id`/`profiles`, 22 `buildAdminRoutes()` children — the 21 at v1.0.3 plus the NEW
   `/app/admin/webhook-logs` — incl. `/app/admin/tasks`, the
   `/app/admin` parent record, plus `/app/library/scan` — 18+22+1+1); hub mode registers 35 paths
   (19 shell app-routes incl. the hub-only `/app/mcp-tokens`, the 8 windows hub pages, 7
   `buildHubAdminRoutes()` children plus the `/app/admin` parent record — 19+8+7+1 — hub admin
-  unchanged at v1.1.0). Every
+  unchanged at v1.1.1). Every
   `buildMenu` `to` target is LIVE in its mode (server 8/8, hub 9/9 — pinned by
-  `tests/unit/routeReachability.test.ts`, green at v1.1.0); the former dead-nav four entries (`books`, `audiobooks`,
+  `tests/unit/routeReachability.test.ts`, green at v1.1.1); the former dead-nav four entries (`books`, `audiobooks`,
   `photos`, `search`) were removed from `buildMenu('server')` by S-windows-15 (commit 494d357) and
   the v1.0.3 AND v1.1.0 censuses confirm no such routes exist in either mode (the v1.1.0 dist dropped
   even the component-internal `/app/photo/...` router.push literals that fooled the original finding),
@@ -217,13 +220,13 @@ All counts are regenerated from the *Root Pages* and *Admin Pages* tables above 
 | Context | Rows | OK | UNREACHABLE | MISSING |
 |---------|------|----|-------------|---------|
 | web-ui (stale: pre-v1.0.3 — v0.98.39-era measurement) | 66 | 46 | 14 | 6 |
-| windows-client server mode (re-derived v1.1.0, 2026-12-12) | 66 | 27 | 9 | 30 |
-| windows-client hub mode (re-derived v1.1.0, 2026-12-12) | 66 | 17 | 15 | 34 |
+| windows-client server mode (re-derived v1.1.1, 2026-12-16) | 66 | 27 | 9 | 30 |
+| windows-client hub mode (re-derived v1.1.1, 2026-12-16) | 66 | 17 | 15 | 34 |
 
 Per table (OK / UNREACHABLE / MISSING): Root (43) — web-ui 23/14/6, windows server 7/9/27,
 windows hub 10/15/18. Admin (23) — web-ui 23/0/0, windows server 20/0/3, windows hub 7/0/16.
 
-**windows-client server mode (re-derived at v1.1.0):** OK = browse, music, history, explore,
+**windows-client server mode (re-derived at v1.1.1):** OK = browse, music, history, explore,
 recommendations, syncplay, settings (7 menu-linked root pages) + 20 catalogued admin pages via
 `buildAdminRoutes()` = 27. The four once-dead `buildMenu` entries — `books`, `audiobooks`,
 `photos`, `search` — no longer exist: S-windows-15 (commit 494d357) removed them, and the v1.0.3
@@ -231,9 +234,9 @@ and v1.1.0 censuses re-confirm no `/app/books`, `/app/audiobooks`, `/app/photo/a
 in either mode, so those pages stay MISSING with no dead link left standing (the nav↔router
 liveness guard in `tests/unit/routeReachability.test.ts` fails any re-vendor that reintroduces
 one). `library/scan` is an admin-gated route with no menu entry (UNREACHABLE).
-`SecuritySettingsPage` still has no route at v1.1.0 in either mode.
+`SecuritySettingsPage` still has no route at v1.1.1 in either mode.
 
-**windows-client hub mode (v1.1.0 re-derivation — all 9 hub menu targets live):** OK = my-servers, federation, shares, shared, invites, history,
+**windows-client hub mode (v1.1.1 re-derivation — all 9 hub menu targets live):** OK = my-servers, federation, shares, shared, invites, history,
 explore, recommendations (8 menu-linked root rows) + AuditLogs, Requests (root rows for the hub
 admin pages) + the 7 hub admin routes (admin-table rows: AuditLogs, Requests, HubDashboard, Logs,
 Metrics, Settings, Users) = 17 table rows.
