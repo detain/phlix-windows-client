@@ -15,7 +15,7 @@ phlix://<host>/<value>
 | `media` | `/app/media/{id}` | `phlix://media/abc123` | Navigate to a media item |
 | `play` | `/app/player/{id}` | `phlix://play/abc123` | Start playback of an item |
 | `accept-invite` | `/app/accept-invite/{token}` | `phlix://accept-invite/abc_123` | Accept an invitation token |
-| `invite` | `/app/accept-invite/{token}` | `phlix://invite/abc_123` | Accept an invitation token — hub-web mint grammar (windows-077): the validator rewrites this foreign form to the local accept route, so a link minted in either grammar reaches the desktop accept page |
+| `invite` | `/app/accept-invite/{token}` | `phlix://invite/abc_123` | Accept an invitation token — hub-web mint grammar (phlix-windows-077): the validator rewrites this foreign form to the local accept route, so a link minted in either grammar reaches the desktop accept page |
 | `server` | `/app/server/{id}` | `phlix://server/abc123` | Navigate to a server |
 
 > Every target above is a route record that actually exists: `media`/`play`
@@ -91,11 +91,11 @@ phlix://<host>/<value>
 3. **Value**: Must not be empty and must match the required format for that host
 4. **Security**: Path traversal attempts (`../`), null byte injection, and other suspicious patterns are rejected and logged
 
-All rejections are logged with `[deeplink]` prefix at warn level — and logging is not the only surface [M-WINDOWS-15]: a link the app received but could not route is also shown to the user. Each delivery (drain) pass that hits one or more rejections raises exactly ONE warning dialog ("Could Not Open Link"; title and message are localized from the main-process catalog, all 7 locales) for the first rejected link of that pass — never a modal pile-up, while every individual rejection keeps its own log line. The dialog's detail line carries only the REDACTED form of the link: query strings and fragments are dropped, and an `accept-invite` path segment renders as `[redacted]`, because a malformed invite candidate may still contain a live one-time token. Valid links never trigger this dialog. The dialog is itself throttled: `deepLinkRejectSurface` allows at most 30 rejection dialogs per 60 s (declared beside the other phlix-windows-121 gates and consumed by `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law); past that budget each rejection keeps only its redacted log line.
+All rejections are logged with `[deeplink]` prefix at warn level — and logging is not the only surface [M-WINDOWS-15]: a link the app received but could not route is also shown to the user. Each delivery (drain) pass that hits one or more rejections raises exactly ONE warning dialog ("Could Not Open Link"; title and message are localized from the main-process catalog, all 7 locales) for the first rejected link of that pass — never a modal pile-up, while every individual rejection keeps its own log line. The dialog's detail line carries only the REDACTED form of the link: query strings and fragments are dropped, and an `accept-invite` path segment renders as `[redacted]`, because a malformed invite candidate may still contain a live one-time token. Valid links never trigger this dialog. The dialog is itself throttled: `deepLinkRejectSurface` allows at most 30 rejection dialogs per 60 s (declared beside the other M-WINDOWS-121 gates and consumed by `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law); past that budget each rejection keeps only its redacted log line.
 
 ### Flood control
 
-Deep-link arrival is bounded so a flood of `phlix://` links can neither pile up memory nor farm dialogs (phlix-windows-121; the bound/gate consts `MAX_PENDING_DEEPLINKS`, `deepLinkDeliveryGate`, `deepLinkDropSurface`, `deepLinkRejectSurface` plus `handleDeepLinkUrl()` and `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law):
+Deep-link arrival is bounded so a flood of `phlix://` links can neither pile up memory nor farm dialogs (M-WINDOWS-121; the bound/gate consts `MAX_PENDING_DEEPLINKS`, `deepLinkDeliveryGate`, `deepLinkDropSurface`, `deepLinkRejectSurface` plus `handleDeepLinkUrl()` and `pumpPendingDeepLinks()` in `src/main/index.ts` — symbol cites per the coordinates-rot law):
 
 - **Pending queue cap** — `MAX_PENDING_DEEPLINKS = 32`. Over-cap links are dropped at the door (never queued); each drop keeps a redacted log line.
 - **Delivery gate** — `deepLinkDeliveryGate` (30 links per 60 s) rate-limits delivery to the renderer; rate-dropped links are not delivered.
