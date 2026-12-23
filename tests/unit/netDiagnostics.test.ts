@@ -14,8 +14,12 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-const { prefs, tracks, WIN } = vi.hoisted(() => {
+const { prefs, tracks, WIN, probe } = vi.hoisted(() => {
   const prefs = {} as Record<string, unknown>;
+  // S-win-017 (windows-015): the gate probes ride electron.net.fetch. This
+  // harness stubs that seam through a per-test holder; unset, the seam
+  // throws — the fail-open posture the production helper documents.
+  const probe = { impl: null as null | ((...args: unknown[]) => unknown) };
   const tracks = {
     ipcOn: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
     ipcHandle: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
@@ -48,7 +52,7 @@ const { prefs, tracks, WIN } = vi.hoisted(() => {
     on: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => { tracks.winOn.set(channel, fn); },
     once: () => undefined
   };
-  return { prefs, tracks, WIN };
+  return { prefs, tracks, WIN, probe };
 });
 
 vi.mock('electron-log', () => ({
@@ -69,6 +73,13 @@ vi.mock('electron-store', () => ({
   }
 }));
 vi.mock('electron', () => ({
+  // S-win-017: session-stack seam for the gate probes (see hoisted `probe`).
+  net: {
+    fetch: (input: string, init?: unknown) => {
+      if (!probe.impl) throw new Error('S-win-017 harness: net.fetch called with no active stub');
+      return probe.impl(input, init);
+    }
+  },
   // M8 batch 10: index.ts imports powerMonitor — partial electron mocks
   // make the named import throw at boot (exit-7 class, see batch 6).
   powerMonitor: { on: vi.fn() },
@@ -272,5 +283,55 @@ describe('M11 belt: will-frame-navigate refuses app:// documents in subframes', 
 
   it('non-app subframes are not this listener’s business', () => {
     expect(fire('https://evil.example/frame', false).prevented).toBe(false);
+  });
+});
+
+// S-win-017 (windows-015): the version/hub gate probes now ride
+// electron.net.fetch — the same session/proxy stack this file's renderer
+// diagnostics observe — and a check that fails while the renderer loaded
+// fine names the probe-stack divergence in ONE visible log line. The harness
+// boots src/main/index.ts, so the real handler is registered; a trusted
+// sender (this file's WIN.webContents) is itself the proof the renderer
+// loaded.
+describe('S-win-017: gate probes share the session stack and name divergence', () => {
+  const TRUSTED = { sender: WIN.webContents };
+
+  it('a check that could not reach the base while the renderer loaded logs the divergence line, fail-open', async () => {
+    prefs.serverUrl = 'https://media.example';
+    vi.mocked(log.warn).mockClear();
+    vi.mocked(log.error).mockClear();
+    const netFetch = vi.fn().mockRejectedValueOnce(new Error('net::ERR_NAME_NOT_RESOLVED'));
+    probe.impl = netFetch;
+    try {
+      const verdict = await (tracks.ipcHandle.get('app:check-server-version') as (e: unknown, p: unknown) => Promise<unknown>)(
+        TRUSTED, { apiBase: 'https://media.example' }
+      ) as { compatible: boolean; serverVersion: string | null };
+      expect(verdict.compatible, 'fail-open posture unchanged').toBe(true);
+      expect(verdict.serverVersion).toBeNull();
+      // The probe went through the session seam, not a global fetch.
+      expect(netFetch).toHaveBeenCalledTimes(1);
+      expect((netFetch.mock.calls[0] as unknown as [string])[0]).toBe('https://media.example/system/info');
+      expect(loggedText()).toContain('probe-stack divergence');
+    } finally {
+      probe.impl = null;
+    }
+  });
+
+  it('a probe that answered never logs the divergence line', async () => {
+    prefs.serverUrl = 'https://media.example';
+    vi.mocked(log.warn).mockClear();
+    vi.mocked(log.error).mockClear();
+    const netFetch = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ version: '2.0.0' }) });
+    probe.impl = netFetch;
+    try {
+      const verdict = await (tracks.ipcHandle.get('app:check-server-version') as (e: unknown, p: unknown) => Promise<unknown>)(
+        TRUSTED, { apiBase: 'https://media.example' }
+      ) as { compatible: boolean; serverVersion: string | null };
+      expect(verdict.compatible).toBe(true);
+      expect(verdict.serverVersion).toBe('2.0.0');
+      expect(loggedText()).not.toContain('probe-stack divergence');
+    } finally {
+      probe.impl = null;
+    }
   });
 });

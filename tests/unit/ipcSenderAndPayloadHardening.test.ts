@@ -21,8 +21,13 @@ import { describe, it, expect, vi, type Mock } from 'vitest';
 // any boot microtask or test body.
 Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 
-const { prefs, tracks, WIN } = vi.hoisted(() => {
+const { prefs, tracks, WIN, probe } = vi.hoisted(() => {
   const prefs = {} as Record<string, unknown>;
+  // S-win-017 (windows-015): the gate probes ride electron.net.fetch, so this
+  // harness stubs THAT seam — a per-test holder the hoisted electron mock
+  // factory below delegates to. Left unset, the seam throws, which is the
+  // fail-open posture the production helper documents.
+  const probe = { impl: null as null | ((...args: unknown[]) => unknown) };
   const tracks = {
     ipcOn: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
     ipcHandle: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
@@ -65,7 +70,7 @@ const { prefs, tracks, WIN } = vi.hoisted(() => {
     on: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => { tracks.winOn.set(channel, fn); },
     once: () => undefined
   };
-  return { prefs, tracks, WIN };
+  return { prefs, tracks, WIN, probe };
 });
 
 vi.mock('electron-log', () => ({
@@ -86,6 +91,14 @@ vi.mock('electron-store', () => ({
   }
 }));
 vi.mock('electron', () => ({
+  // S-win-017: the gate probes read electron.net.fetch through the `probe`
+  // holder above.
+  net: {
+    fetch: (input: string, init?: unknown) => {
+      if (!probe.impl) throw new Error('S-win-017 harness: net.fetch called with no active stub');
+      return probe.impl(input, init);
+    }
+  },
   // M8 batch 10: index.ts imports powerMonitor — partial electron mocks
   // make the named import throw at boot (exit-7 class, see batch 6).
   powerMonitor: { on: (name: string, cb: () => void) => { tracks.powerOn.set(name, cb); } },
@@ -157,6 +170,7 @@ vi.mock('electron', () => ({
 
 import '../../src/main/index';
 import { downloadUrlTrusted } from '../../src/main/index';
+import log from 'electron-log';
 
 const FOREIGN = { sender: { fake: 'attacker-window' } };
 const TRUSTED = { sender: WIN.webContents };
@@ -280,13 +294,19 @@ describe('m6: notification clickAction routing needs a real string', () => {
 
 describe('m19: the version probe is confined to the PERSISTED serverUrl', () => {
   let fetchSpy: Mock;
+  let globalFetchSpy: Mock;
   beforeEach(() => {
     fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
+    // S-win-017: the spy rides the electron.net.fetch seam, not the global
+    // primitive. The global fetch is ALSO spied and asserted untouched —
+    // that is the probe-stack law seen from the handler side.
+    probe.impl = fetchSpy;
+    globalFetchSpy = vi.fn();
+    vi.stubGlobal('fetch', globalFetchSpy);
     tracks.wcSend.length = 0;
     tracks.notifications.length = 0;
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { probe.impl = null; vi.unstubAllGlobals(); });
 
   it('ignores the renderer-supplied apiBase and fetches ONLY the persisted base', async () => {
     prefs.serverUrl = 'https://media.example';
@@ -294,6 +314,7 @@ describe('m19: the version probe is confined to the PERSISTED serverUrl', () => 
     const verdict = await invoke('app:check-server-version', TRUSTED, { apiBase: 'http://127.0.0.1:9999' }) as { serverVersion: string | null };
     expect(verdict.serverVersion).toBe('2.0.0');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(globalFetchSpy, 'S-win-017 probe-stack law: the gate never rides global fetch').not.toHaveBeenCalled();
     // The whole point: the loopback probe the finding described NEVER happens.
     expect((fetchSpy.mock.calls[0] as unknown as [string])[0]).toBe('https://media.example/system/info');
   });
@@ -332,6 +353,31 @@ describe('m19: the version probe is confined to the PERSISTED serverUrl', () => 
     expect(verdict.serverVersion).toBe(null);
     expect(tracks.notifications).toHaveLength(0);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a probe that never spoke while the renderer loaded names the stack divergence (S-win-017)', async () => {
+    // The acceptance line: fail-open posture unchanged (verdict still
+    // compatible, no dialog, no toast), but the operator gets ONE visible
+    // warn naming probe-stack divergence. Reaching this handler at all IS
+    // the proof the renderer loaded — the senderTrusted gate passed.
+    prefs.serverUrl = 'https://divergent.example';
+    fetchSpy.mockRejectedValueOnce(new Error('net::ERR_CONNECTION_REFUSED'));
+    const warnsBefore = vi.mocked(log.warn).mock.calls.length;
+    const verdict = await invoke('app:check-server-version', TRUSTED, { apiBase: 'https://divergent.example' }) as { compatible: boolean; serverVersion: string | null };
+    expect(verdict.compatible, 'fail-open posture unchanged').toBe(true);
+    expect(verdict.serverVersion).toBe(null);
+    expect(tracks.notifications).toHaveLength(0);
+    const warns = vi.mocked(log.warn).mock.calls.slice(warnsBefore).map((c) => String(c[0]));
+    expect(warns.filter((w) => w.includes('probe-stack divergence'))).toHaveLength(1);
+  });
+
+  it('a healthy probe logs NO divergence line', async () => {
+    prefs.serverUrl = 'https://media.example';
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ version: '2.0.0' }) });
+    const warnsBefore = vi.mocked(log.warn).mock.calls.length;
+    await invoke('app:check-server-version', TRUSTED, { apiBase: 'https://media.example' });
+    const warns = vi.mocked(log.warn).mock.calls.slice(warnsBefore).map((c) => String(c[0]));
+    expect(warns.filter((w) => w.includes('probe-stack divergence'))).toHaveLength(0);
   });
 
   it('a server-shaped base (reachable /system/info) never gets the hub toast', async () => {

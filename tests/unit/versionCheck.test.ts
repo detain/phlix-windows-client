@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { readFileSync } from 'node:fs';
 // Using relative path because @ alias points to src/renderer/, not src/main/
 import { parseServerVersion, checkMinServerVersion, probeServerVersion, detectHubShapedBase, lastBootSystemInfo, MIN_SERVER_VERSION } from '../../src/main/versionCheck';
 import log from 'electron-log';
@@ -9,6 +10,24 @@ vi.mock('electron-log', () => ({
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn()
+  }
+}));
+
+// S-win-017 (windows-015): the gate probes now ride electron.net.fetch, so
+// the harness stubs THAT seam — the old window/globalThis `fetch` assignment
+// is exactly the wrong stack the finding was about. The mock delegates to a
+// per-test holder (vi.mock factories are hoisted above imports, so only a
+// vi.hoisted binding can carry state into the factory). With no active stub
+// the seam THROWS, pinning the fail-open posture the helper documents.
+const { seam } = vi.hoisted(() => ({
+  seam: { impl: null as null | ((...args: unknown[]) => unknown) }
+}));
+vi.mock('electron', () => ({
+  net: {
+    fetch: (input: string, init?: unknown) => {
+      if (!seam.impl) throw new Error('S-win-017 harness: net.fetch called with no active stub');
+      return seam.impl(input, init);
+    }
   }
 }));
 
@@ -55,17 +74,16 @@ describe('parseServerVersion', () => {
 });
 
 describe('checkMinServerVersion', () => {
-  const { fetch } = window;
   let fetchSpy: Mock;
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    seam.impl = fetchSpy;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+    seam.impl = null;
   });
 
   it('returns compatible:true (skip check) when apiBase is empty string', async () => {
@@ -395,13 +413,12 @@ describe('checkMinServerVersion', () => {
 // and never touches the network.
 describe('fetchable-base boundary (M-WINDOWS-30)', () => {
   let spy: Mock;
-  const realFetch = globalThis.fetch;
   beforeEach(() => {
     spy = vi.fn();
-    (globalThis as unknown as { fetch: Mock }).fetch = spy;
+    seam.impl = spy;
   });
   afterEach(() => {
-    (globalThis as unknown as { fetch: unknown }).fetch = realFetch;
+    seam.impl = null;
   });
 
   it('classifies bases without fetching', async () => {
@@ -434,17 +451,16 @@ describe('fetchable-base boundary (M-WINDOWS-30)', () => {
 // hub answers /health with service:'phlix-hub' and has no /system/info;
 // anything else must NEVER be guessed as a hub.
 describe('detectHubShapedBase', () => {
-  const { fetch } = window;
   let fetchSpy: Mock;
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    seam.impl = fetchSpy;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+    seam.impl = null;
   });
 
   it('hub-shaped: /system/info answers NOT-ok and /health names phlix-hub', async () => {
@@ -489,17 +505,16 @@ describe('detectHubShapedBase', () => {
 // (404 — /health confirmation legitimate), and that single response reused
 // via explicit `prior` / lastBootSystemInfo instead of re-fetched.
 describe('probeServerVersion outcome split (S-windows-07)', () => {
-  const { fetch } = window;
   let fetchSpy: Mock;
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    seam.impl = fetchSpy;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+    seam.impl = null;
   });
 
   it('a not-OK answer records answered:true, ok:false', async () => {
@@ -557,17 +572,16 @@ describe('probeServerVersion outcome split (S-windows-07)', () => {
 // The detector half of the one-fetch law: consume the gate's answer, do not
 // re-ask the network for it.
 describe('detectHubShapedBase prior reuse (S-windows-07)', () => {
-  const { fetch } = window;
   let fetchSpy: Mock;
 
   beforeEach(() => {
     fetchSpy = vi.fn();
-    (window as unknown as { fetch: typeof fetch }).fetch = fetchSpy;
+    seam.impl = fetchSpy;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    (window as unknown as { fetch: typeof fetch }).fetch = fetch;
+    seam.impl = null;
   });
 
   it('prior answered:false — skip WITHOUT touching the network (no probe storm)', async () => {
@@ -618,5 +632,84 @@ describe('detectHubShapedBase prior reuse (S-windows-07)', () => {
     const urls = fetchSpy.mock.calls.map((call) => (call as unknown as [string])[0]);
     expect(urls.filter((u) => u.endsWith('/system/info'))).toHaveLength(1);
     expect(urls.filter((u) => u.endsWith('/health'))).toHaveLength(1);
+  });
+});
+
+// S-win-017 (windows-015): THE PROBE-STACK LAW. Every gate probe rides
+// electron.net.fetch — the same Chromium session/proxy stack the renderer
+// path uses — and no src/main gate path may call Node's global fetch (Node's
+// HTTP stack ignores the session, so a gate verdict could be earned on a
+// stack the user's app never talks on). Pinned four ways: a static scan for
+// zero global-fetch call sites, a behavioral proof that the global primitive
+// is untouched even when it would answer, the request shape that reaches the
+// session, and the fail-open posture on a partial electron surface with no
+// `net` member (the M8-batch-10 exit-7 class the lazy seam exists to
+// survive).
+describe('probe-stack law (S-win-017)', () => {
+  it('src/main gate paths carry ZERO global-fetch call sites', () => {
+    const src = readFileSync('src/main/versionCheck.ts', 'utf8');
+    // The forbidden shape is a BARE `fetch(` — `net.fetch(` is the sanctioned
+    // seam and the gateNetFetch helper carries a capital F.
+    const bareCallSites = [...src.matchAll(/(^|[^.\w$])fetch\s*\(/g)];
+    expect(
+      bareCallSites.map((m) => m[0]),
+      'global-fetch call sites remain in src/main gate paths'
+    ).toEqual([]);
+    expect(src).toMatch(/net\.fetch\(/);
+  });
+
+  it('the gate never touches global fetch, even when it is present and would answer', async () => {
+    const globalSpy = vi.fn();
+    vi.stubGlobal('fetch', globalSpy);
+    const seamSpy: Mock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ version: '2.0.0' }) });
+    seam.impl = seamSpy;
+    try {
+      const result = await probeServerVersion('https://media.example');
+      expect(result.serverVersion).toBe('2.0.0');
+      expect(seamSpy).toHaveBeenCalledTimes(1);
+      expect((seamSpy.mock.calls[0] as unknown as [string])[0]).toBe('https://media.example/system/info');
+      expect(globalSpy).not.toHaveBeenCalled();
+    } finally {
+      seam.impl = null;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('the probe reaches the session stack with the boot-path request shape', async () => {
+    const seamSpy: Mock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ version: '2.0.0' }) });
+    seam.impl = seamSpy;
+    try {
+      await probeServerVersion('https://media.example');
+      await detectHubShapedBase('https://media.example');
+      const inits = seamSpy.mock.calls.map((call) => call[1] as { method?: string; headers?: Record<string, string>; signal?: unknown });
+      expect(inits).toHaveLength(2); // /system/info then /health
+      for (const init of inits) {
+        expect(init.method).toBe('GET');
+        expect(init.headers?.Accept).toBe('application/json');
+        expect(init.signal).toBeInstanceOf(AbortSignal);
+      }
+    } finally {
+      seam.impl = null;
+    }
+  });
+
+  it('a partial electron surface with no net fails open through the catch arm', async () => {
+    // Proves the seam is resolved lazily and defensively: a host whose
+    // electron surface omits `net` must NOT throw at import time (the
+    // named-import exit-7 class) and must answer the documented fail-open
+    // verdict — the endpoint "never spoke", so nothing further is asked.
+    vi.resetModules();
+    vi.doMock('electron', () => ({ app: {} }));
+    try {
+      const fresh = await import('../../src/main/versionCheck');
+      const result = await fresh.probeServerVersion('https://media.example');
+      expect(result.compatible).toBe(true);
+      expect(result.serverVersion).toBeNull();
+      expect(result.systemInfo).toEqual({ answered: false, ok: false, server: null, version: null });
+      expect(await fresh.detectHubShapedBase('https://media.example')).toBe(false);
+    } finally {
+      vi.doUnmock('electron');
+      vi.resetModules();
+    }
   });
 });

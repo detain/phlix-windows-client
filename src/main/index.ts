@@ -2046,6 +2046,17 @@ ipcMain.handle('app:check-server-version', async (event, { apiBase }: { apiBase:
     showServerTooOldDialog(result);
     return result;
   }
+  // S-win-017 (windows-015): probe-stack divergence, named once and visibly.
+  // The gate now issues its GET through electron.net.fetch — the same
+  // Chromium session/proxy stack this renderer runs on — so a base the probe
+  // could not reach AT ALL (answered:false: refused/timeout, not an HTTP
+  // answer) while the calling document has demonstrably loaded and is
+  // executing (this IPC is itself the proof) means the two paths still
+  // disagree. The fail-open posture is unchanged; this line is the operator
+  // breadcrumb for that case. Value-free per the M-WINDOWS-44 log law.
+  if (probe.systemInfo && !probe.systemInfo.answered) {
+    log.warn('[ipc] app:check-server-version: probe-stack divergence — the gate could not reach the persisted base while the renderer loaded fine on the shared session stack; min-server-version enforcement INACTIVE for this boot');
+  }
   // M7 (review batch 10): the gate did not run (serverVersion null). The
   // commonest reason is a HUB address persisted as serverUrl — the Connect
   // screen persists any URL, a hub has no /system/info, and the estate

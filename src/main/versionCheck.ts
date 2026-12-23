@@ -5,6 +5,16 @@
  */
 
 import log from 'electron-log';
+// S-win-017 (windows-015): the gate probes ride Electron's net.fetch so they
+// share the session/proxy stack the renderer path uses — Node's global fetch
+// ignored the Chromium session entirely, so a gate verdict could come from a
+// different network stack than the one the user's app actually talks on.
+// The namespace import (not a named `net` import) is deliberate: the ~15
+// hand-rolled partial `vi.mock('electron')` harnesses that boot src/main
+// would throw on a named import the mock does not provide (the M8-batch-10
+// powerMonitor exit-7 class). A harness without `net` leaves the probes
+// failing into the existing catch arms — the documented fail-open posture.
+import * as electronRuntime from 'electron';
 // M-WINDOWS-44: version-endpoint logs carry a scheme+host summary, never the
 // raw (possibly renderer-influenced) base with its path.
 import { isFetchableApiBase, summarizeUrlForLog } from './urlValidator';
@@ -192,6 +202,28 @@ function versionSatisfiesMin(current: string, required: string): boolean {
  */
 
 /**
+ * S-win-017 (windows-015): THE gate-probe fetch seam. Every boot-path probe
+ * in this file issues its GET through `electron.net.fetch`, so it rides the
+ * same Chromium session/proxy stack as the renderer path — Node's global
+ * fetch uses Node's HTTP stack and ignores the session entirely, letting a
+ * gate verdict disagree with what the app itself can reach. Law-pin: zero
+ * global-fetch call sites remain in src/main gate paths.
+ *
+ * Resolution is lazy and defensive by design: `electronRuntime.net` is read
+ * per call, and a harness whose `vi.mock('electron')` factory omits `net`
+ * gets a thrown Error that lands in each probe's existing catch arm — the
+ * documented fail-open posture, never an import-time TypeError (the
+ * M8-batch-10 powerMonitor exit-7 class on partial electron mocks).
+ */
+function gateNetFetch(input: string, init: RequestInit): Promise<Response> {
+  const { net } = electronRuntime;
+  if (!net || typeof net.fetch !== 'function') {
+    throw new Error('electron.net.fetch unavailable — gate probe refused (fail-open)');
+  }
+  return net.fetch(input, init);
+}
+
+/**
  * THE boot gate — one GET of /system/info, full outcome (S-windows-07).
  *
  * Design decision: fail-open for unknown servers. Pre-1.1.0 servers that don't
@@ -252,7 +284,7 @@ export async function probeServerVersion(apiBase: string): Promise<ServerVersion
 
   try {
     log.info(`[versionCheck] Checking server version at ${summarizeUrlForLog(versionUrl)}`);
-    const response = await fetch(versionUrl, {
+    const response = await gateNetFetch(versionUrl, {
       method: 'GET',
       headers: {
         'Accept': 'application/json'
@@ -379,7 +411,7 @@ export async function detectHubShapedBase(apiBase: string, prior?: SystemInfoOut
   }
   try {
     if (needsInfoProbe) {
-      const info = await fetch(`${base}/system/info`, {
+      const info = await gateNetFetch(`${base}/system/info`, {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
         signal: AbortSignal.timeout(5000)
@@ -389,7 +421,7 @@ export async function detectHubShapedBase(apiBase: string, prior?: SystemInfoOut
         return false;
       }
     }
-    const health = await fetch(`${base}/health`, {
+    const health = await gateNetFetch(`${base}/health`, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
       signal: AbortSignal.timeout(5000)
