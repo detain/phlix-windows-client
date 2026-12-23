@@ -25,16 +25,35 @@
  *     auto-install it. '-rc' counts now.
  *  5. m35 — codeql.yml was the only workflow whose jobs lacked
  *     timeout-minutes (the M-WINDOWS-25 deliberate-bounds family law).
+ *  6. S-win-031 / windows-031 — the tag `release` job had NO job-level
+ *     concurrency while its `release-latest` sibling carried the
+ *     non-cancelling publisher guard (WIN-15/WIN-S13): a force-pushed or
+ *     recreated tag cancelled an in-flight publish mid-`gh release` — the
+ *     half-published state the version-check job exists to detect from the
+ *     other side. Pinned structurally (parsed YAML, not raw text).
+ *  7. S-win-031 / windows-055 — the release-day CHANGELOG fold (README
+ *     "Release process" step 0: the unreleased block moves under a versioned
+ *     heading in the bump commit) was pinned by nothing, so a tag could ship
+ *     without its fold. version-check gained an arm for it, and this file
+ *     EXECUTES the extracted step body against planted-missing (red) and
+ *     planted-present (green) fixtures — a text-match-only guard would let a
+ *     neutered arm walk free.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import { spawnSync } from 'child_process';
+import { load } from 'js-yaml';
 
 const root = resolve(__dirname, '../..');
 const wf = readFileSync(resolve(root, '.github/workflows/build.yml'), 'utf-8');
 const codeql = readFileSync(resolve(root, '.github/workflows/codeql.yml'), 'utf-8');
 const gitignore = readFileSync(resolve(root, '.gitignore'), 'utf-8');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf-8'));
+// Parsed once: the S-win-031 pins below assert on STRUCTURE — comments cannot
+// satisfy them and prose cannot mask their absence (updateFeedWorkflow idiom).
+const doc = load(wf);
 
 describe('release asset integrity (M13/D2)', () => {
   const createRelease = wf.slice(wf.indexOf('- name: Create Release'));
@@ -108,5 +127,148 @@ describe('prerelease detection (m30)', () => {
     expect(wf).toMatch(/contains\(steps\.version\.outputs\.VERSION, 'beta'\)/);
     expect(wf).toMatch(/contains\(steps\.version\.outputs\.VERSION, 'alpha'\)/);
     expect(wf).toMatch(/contains\(steps\.version\.outputs\.VERSION, '-rc'\)/);
+  });
+});
+
+/* ─── S-win-031 / windows-031: the tag publisher stays uncancellable ──────────
+ * The workflow-level `concurrency: cancel-in-progress: true` reaches into
+ * every job that does not override it. `release-latest` learned a
+ * non-cancelling publisher group the hard way (WIN-15/WIN-S13: a cancel
+ * between "delete latest" and "publish latest" left NO rolling release);
+ * the tag `release` job had no such guard, so a force-pushed/recreated tag
+ * could cancel a publish mid-`gh release` — assets uploaded, tag body or
+ * CHANGELOG fold unposted: the half-published state version-check exists to
+ * detect from the other side. Pinned on the PARSED job (a comment naming
+ * `concurrency` cannot satisfy it).
+ */
+describe('tag release publisher guard (S-win-031 / windows-031)', () => {
+  it('the release job carries a non-cancelling concurrency group', () => {
+    const release = doc.jobs.release;
+    expect(release, 'build.yml must define the tag release job').toBeTruthy();
+    const conc = release.concurrency;
+    expect(conc, 'release job must carry a job-level concurrency block (windows-031)').toBeTruthy();
+    expect(conc.group, 'group must key on the tag ref, per the acceptance law').toBe('release-${{ github.ref }}');
+    expect(conc['cancel-in-progress'], 'a tag publish must never be cancelled mid-flight').toBe(false);
+  });
+
+  it('the release-latest sibling guard stays intact', () => {
+    const conc = doc.jobs['release-latest'].concurrency;
+    expect(conc['cancel-in-progress'], 'WIN-15/WIN-S13: rolling publisher stays uncancellable').toBe(false);
+    expect(String(conc.group)).toContain('release-latest-');
+  });
+});
+
+/* ─── S-win-031 / windows-052: rolling and tag artifacts cannot collide ──────
+ * One package.json version feeds both channels, and both used to publish
+ * `Phlix-Setup-<version>.exe` / `Phlix <version>.appx` with different bytes
+ * under identical names — the README hash-check guidance and a manual
+ * install could silently pull the wrong artifact. The cure is a channel
+ * stamp derived from the ref in the build job and carried into the
+ * electron-builder artifactName override: rolling gains `-latest`, the tag
+ * lane keeps the PLAIN name byte-ident to the package.json template — the
+ * M-WINDOWS-05 law that feed path == stored asset == updater request path
+ * (the rolling release never carries the feed).
+ */
+describe('channel-distinct artifact names (S-win-031 / windows-052)', () => {
+  const channelStep = doc.jobs.build.steps.find((s) => s.id === 'channel');
+  const nsisPkg = doc.jobs.build.steps.find((s) => s.name === 'Package NSIS installer');
+  const appxPkg = doc.jobs.build.steps.find((s) => s.name === 'Package APPX');
+
+  it('the build job derives a release-channel stamp from the ref', () => {
+    expect(channelStep, 'build job must derive the channel stamp (id: channel)').toBeTruthy();
+    expect(channelStep.run).toMatch(/refs\/tags\/v/);
+    // tag lane: empty stamp (plain versioned name — the feed law); rolling: -latest
+    expect(channelStep.run).toMatch(/echo "STAMP=" >> /);
+    expect(channelStep.run).toMatch(/echo "STAMP=-latest" >> /);
+  });
+
+  /** Builder override in a step's run line → the concrete filename per channel. */
+  function overrideName(run, key, ext) {
+    const m = new RegExp(`-c\\.${key}\\.artifactName="([^"]+)"`).exec(run);
+    expect(m, `packaging step must override ${key}.artifactName`).toBeTruthy();
+    const render = (stamp) =>
+      m[1]
+        .replace('${STAMP}', stamp)
+        .replace(/\\\$/g, '$') // bash hands electron-builder its macros unescaped
+        .replace('${productName}', pkg.build.productName)
+        .replace('${version}', pkg.version)
+        .replace('${ext}', ext);
+    return { rolling: render('-latest'), tag: render('') };
+  }
+
+  it('nsis: rolling and tag names differ; the tag name keeps the feed law', () => {
+    const names = overrideName(nsisPkg.run, 'nsis', 'exe');
+    expect(names.rolling).not.toBe(names.tag);
+    expect(names.rolling).toContain('-latest');
+    // tag lane renders byte-ident to the package.json template (updateFeedWorkflow NAME LAW)
+    const template = pkg.build.nsis.artifactName
+      .replace('${productName}', pkg.build.productName)
+      .replace('${version}', pkg.version)
+      .replace('${ext}', 'exe');
+    expect(names.tag).toBe(template);
+    expect(names.tag).not.toMatch(/ /);
+  });
+
+  it('appx: rolling and tag names differ; the tag name stays the beauty default', () => {
+    const names = overrideName(appxPkg.run, 'appx', 'appx');
+    expect(names.rolling).not.toBe(names.tag);
+    expect(names.rolling).toContain('-latest');
+    // GitHub dot-normalizes spaces in stored asset names (README asset table).
+    expect(names.tag.replace(/ /g, '.')).toBe(`${pkg.build.productName}.${pkg.version}.appx`);
+  });
+});
+
+/* ─── S-win-031 / windows-055: the release-day CHANGELOG fold has teeth ───────
+ * README "Release process" step 0 moves the unreleased block under a
+ * versioned heading in the bump commit — pure convention, pinned by nothing:
+ * a tag could ship with no CHANGELOG fold while version-check policed only
+ * the package.json half. The cure adds a CHANGELOG arm to version-check.
+ * The guard EXECUTES the extracted step body (a text-match-only pin would
+ * let a neutered arm walk free): planted-missing reddens, both real heading
+ * idioms green, and a sibling version's heading cannot answer the tag.
+ */
+describe('CHANGELOG fold arm in version-check (S-win-031 / windows-055)', () => {
+  const steps = doc.jobs['version-check'].steps;
+  const fold = steps.find((s) => /CHANGELOG/i.test(String(s.name)));
+
+  it('version-check carries the CHANGELOG fold step, fail-loud and unneutered', () => {
+    expect(fold, 'version-check must gain a CHANGELOG fold arm (windows-055)').toBeTruthy();
+    expect(fold.env.VERSION, 'arm keys off the tag version output').toBe('${{ steps.tag_version.outputs.VERSION }}');
+    expect(fold.run).toContain('CHANGELOG.md');
+    expect(fold.run).toContain('::error::');
+    expect(fold.run).not.toContain('|| true');
+    expect(fold).not.toHaveProperty('continue-on-error');
+  });
+
+  function runFold(changelog, version) {
+    const dir = mkdtempSync(join(tmpdir(), 'px-changelog-'));
+    try {
+      writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
+      return spawnSync('bash', ['-c', fold.run], {
+        cwd: dir,
+        env: { ...process.env, VERSION: version },
+        encoding: 'utf-8',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('planted-missing: a tag with no fold reddens the arm', () => {
+    const res = runFold('# Changelog\n\n## [Unreleased]\n\n- chore only\n\n## [0.9.0] — 2026-01-01\n', '1.0.0');
+    expect(res.status, `arm must fail: ${res.stdout}${res.stderr}`).not.toBe(0);
+    expect(res.stderr).toContain('::error::');
+  });
+
+  it('real tag: both heading idioms this repo uses satisfy the arm', () => {
+    const bracketed = runFold('# Changelog\n\n## [Unreleased]\n\n## [1.0.0] — 2026-12-23\n\n- shipped\n', '1.0.0');
+    expect(bracketed.status, `bracketed heading must pass: ${bracketed.stderr}`).toBe(0);
+    const freeForm = runFold('# Changelog\n\n## 1.0.0\n\n- shipped\n', '1.0.0');
+    expect(freeForm.status, `free-form wave heading must pass: ${freeForm.stderr}`).toBe(0);
+  });
+
+  it('a sibling version heading cannot answer the tag', () => {
+    const res = runFold('# Changelog\n\n## [10.0.0] — 2026-01-01\n\n## [1.0.05] — 2026-01-01\n', '1.0.0');
+    expect(res.status, `10.0.0/1.0.05 must not satisfy 1.0.0: ${res.stdout}${res.stderr}`).not.toBe(0);
   });
 });

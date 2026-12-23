@@ -5,10 +5,13 @@
  * path is undocumented." The cure chain 3360d41 → df19e3f → this lane gives README an
  * "Install (end users)" story wired to the REAL path: the rolling "Latest (master)"
  * prerelease GitHub Release published by `release-latest` in .github/workflows/build.yml,
- * carrying `Phlix-Setup-<version>.exe`, `Phlix.<version>.appx` and `SHA256SUMS.txt`
- * (asset names verified against the live release 2026-10-29; the exe name is the
- * electron-builder `build.nsis.artifactName` template in package.json rendered with the
- * current product name and version).
+ * carrying `Phlix-Setup-<version>-latest.exe`, `Phlix.<version>-latest.appx` and
+ * `SHA256SUMS.txt` (asset names verified against the live release 2026-10-29; the exe
+ * name is the electron-builder `build.nsis.artifactName` template in package.json
+ * rendered with the current product name and version, plus the S-win-031/windows-052
+ * rolling channel stamp `-latest` that the build job's artifactName override appends —
+ * tag releases keep the plain versioned name so the updater feed path stays byte-ident
+ * to the package.json template).
  *
  * Every asset name embedded in README carries the package.json version, so a version bump
  * silently rots the story. These pins make the drift LOUD:
@@ -71,17 +74,20 @@ const MAIN_SOURCE = readFileSync(join(PROJECT_ROOT, 'src', 'main', 'index.ts'), 
 const WIN_EN = readFileSync(join(PROJECT_ROOT, 'src', 'renderer', 'i18n', 'windows-own', 'en.ts'), 'utf-8');
 const VERSION_CHECK = readFileSync(join(PROJECT_ROOT, 'src', 'main', 'versionCheck.ts'), 'utf-8');
 
-/** The exact NSIS asset name CI publishes: package.json's own template, rendered. */
+/** The exact NSIS asset name the ROLLING channel publishes: package.json's own
+ *  template, rendered, plus the build job's `-latest` channel stamp (S-win-031). */
 function renderedNsisAssetName(): string {
   expect(
     PKG.build.nsis.artifactName,
     'build.nsis.artifactName template changed — re-derive the README asset table against ' +
-    'it (and re-check the live release-latest assets); this pin renders the old shape.'
+    'it (and re-check the live release-latest assets AND the build job channel-stamp ' +
+    'override in .github/workflows/build.yml); this pin renders the old shape.'
   ).toBe('${productName}-Setup-${version}.${ext}');
   return PKG.build.nsis.artifactName
     .replace('${productName}', PKG.build.productName)
     .replace('${version}', PKG.version)
-    .replace('${ext}', 'exe');
+    .replace('${ext}', 'exe')
+    .replace(/\.exe$/, '-latest.exe');
 }
 
 /** README slice between two headings (end heading absent → to end of file). */
@@ -96,7 +102,7 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
   // -- 1. The published assets README names are the assets CI publishes ------
   it('README names the derived installer, sideload package and checksum file', () => {
     const exe = renderedNsisAssetName();
-    const appx = `${PKG.build.productName}.${PKG.version}.appx`;
+    const appx = `${PKG.build.productName}.${PKG.version}-latest.appx`;
     const install = readmeSection('## Install (end users)', '## Prerequisites');
     expect(install, `README asset table lost the installer "${exe}"`).toContain(exe);
     expect(install, `README asset table lost the sideload package "${appx}"`).toContain(appx);
@@ -117,8 +123,10 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
     const stale = (re: RegExp): string[] =>
       [...README.matchAll(re)].map((m) => m[1]).filter((v) => v !== PKG.version);
     const offenders = [
-      ...stale(/\bPhlix-Setup-(\d+\.\d+\.\d+)\.exe\b/g),
-      ...stale(/\bPhlix\.(\d+\.\d+\.\d+)\.appx\b/g),
+      // Rolling names carry the `-latest` channel stamp (S-win-031); the
+      // optional group keeps BOTH stamped and unstamped literals version-checked.
+      ...stale(/\bPhlix-Setup-(\d+\.\d+\.\d+)(?:-latest)?\.exe\b/g),
+      ...stale(/\bPhlix\.(\d+\.\d+\.\d+)(?:-latest)?\.appx\b/g),
       ...stale(/currently `(\d+\.\d+\.\d+)`/g)
     ];
     expect(

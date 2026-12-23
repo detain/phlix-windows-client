@@ -392,13 +392,47 @@ jobs:
       - name: Build main process
         run: npm run build:electron
 
+      - name: Derive release channel stamp
+        id: channel
+        # S-win-031 / windows-052: rolling and tag builds of the SAME
+        # package.json version used to publish byte-different installers
+        # under one filename (Phlix-Setup-1.0.0.exe on both channels) — the
+        # README hash-check guidance and a manual install could silently pull
+        # the wrong artifact. The rolling channel gains a `-latest` stamp via
+        # the artifactName overrides below; the tag lane keeps an EMPTY stamp
+        # so its name stays byte-ident to the package.json template — the
+        # M-WINDOWS-05 feed law (feed path == stored asset == updater request
+        # path; the rolling release carries no updater feed).
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "STAMP=" >> $GITHUB_OUTPUT
+            echo "channel: tag lane — plain versioned artifact names (updater feed law)"
+          else
+            echo "STAMP=-latest" >> $GITHUB_OUTPUT
+            echo "channel: rolling — installers stamped -latest"
+          fi
+
       - name: Package NSIS installer
         if: matrix.target == 'nsis'
-        run: npx electron-builder --win nsis --publish never
+        env:
+          STAMP: ${{ steps.channel.outputs.STAMP }}
+        # \${...} keeps electron-builder's macros out of bash; ${STAMP} is the
+        # channel stamp above. Parsed + rendered by the channel pins in
+        # tests/unit/releaseWorkflowHygiene.test.mjs (+ the tag-lane rider in
+        # updateFeedWorkflow.test.mjs).
+        run: npx electron-builder --win nsis --publish never -c.nsis.artifactName="\${productName}-Setup-\${version}${STAMP}.\${ext}"
 
       - name: Package APPX
         if: matrix.target == 'appx'
-        run: npx electron-builder --win appx --publish never
+        env:
+          STAMP: ${{ steps.channel.outputs.STAMP }}
+        # Replicates electron-builder's beauty-name default (space-separated,
+        # arch slot already empty at x64) and appends the same stamp, so the
+        # rolling package is `Phlix 1.0.0-latest.appx` (GitHub stores it as
+        # Phlix.1.0.0-latest.appx) while the tag lane renders the untouched
+        # default `Phlix 1.0.0.appx`.
+        run: npx electron-builder --win appx --publish never -c.appx.artifactName="\${productName} \${version}${STAMP}.\${ext}"
 
       - name: Generate SHA256 checksums
         # sha256sum is available on windows-2025; output goes to release/
@@ -490,6 +524,25 @@ jobs:
             exit 1
           fi
           echo "Version check passed: ${{ steps.tag_version.outputs.VERSION }}"
+
+      - name: Fail if CHANGELOG lacks the tag's version heading
+        # S-win-031 / windows-055: README "Release process" step 0 moves the
+        # unreleased block under a versioned heading in the bump commit — a
+        # manual convention nothing policed, so a tag could ship without its
+        # release-day fold while version-check policed only the package.json
+        # half of the same invariant. Both heading idioms CHANGELOG actually
+        # uses are accepted (`## [X.Y.Z] — …` and a bare `## X.Y.Z`); the
+        # version is matched as a whole token so 10.0.0 / 1.0.05 cannot
+        # answer for 1.0.0. Executed red-first + green fixtures by
+        # tests/unit/releaseWorkflowHygiene.test.mjs.
+        env:
+          VERSION: ${{ steps.tag_version.outputs.VERSION }}
+        run: |
+          if ! grep -Eq "^## (\[)?${VERSION}(\])?( |$|—)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## ${VERSION}' release heading — the tag shipped without its release-day fold (README 'Release process' step 0)" >&2
+            exit 1
+          fi
+          echo "CHANGELOG fold verified for ${VERSION}"
 
   release-latest:
     name: Update "latest" prerelease
@@ -630,6 +683,17 @@ jobs:
     # Only publish a GitHub Release on a version tag — master/PR builds just
     # upload installer artifacts (above) without cutting a release.
     if: startsWith(github.ref, 'refs/tags/v')
+    # S-win-031 / windows-031: the same uncancellable-publisher law the
+    # release-latest job above learned the hard way (WIN-15/WIN-S13). The
+    # workflow-level `cancel-in-progress: true` reached into this job, so a
+    # force-pushed/recreated tag cancelled an in-flight publish mid-
+    # action-gh-release — assets uploaded, tag body or CHANGELOG fold
+    # unposted: the half-published state version-check exists to detect from
+    # the other side. The group keys on the ref so concurrent publishes of
+    # DIFFERENT tags never queue behind each other.
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

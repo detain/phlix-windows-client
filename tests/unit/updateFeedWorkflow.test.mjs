@@ -167,3 +167,29 @@ describe('package.json carries the config-level feed contracts', () => {
     expect(pkg.build.appx?.electronUpdaterAware ?? false).toBe(false);
   });
 });
+
+/* ─── S-win-031 / windows-052 rider: the channel stamp never reaches the tag lane ─
+ * windows-052 gave the ROLLING channel a `-latest` artifact-name stamp so a
+ * rolling installer and a tag installer of the same package.json version can
+ * no longer share one filename. That stamp is a CI-side override keyed on the
+ * ref — the tag lane must render byte-ident to the package.json template
+ * above, or the NAME LAW (feed url == stored asset == updater request path)
+ * breaks for exactly the channel the updater consumes. Parsed, not prose.
+ */
+describe('the rolling channel stamp cannot rot the tag-lane name law', () => {
+  it('the nsis packaging override renders the package.json template verbatim when the stamp is empty', () => {
+    const doc = load(buildYml);
+    const step = doc.jobs.build.steps.find((s) => s.name === 'Package NSIS installer');
+    expect(step, 'build job must keep the named NSIS packaging step').toBeTruthy();
+    const m = /-c\.nsis\.artifactName="([^"]+)"/.exec(step.run);
+    expect(m, 'nsis packaging runs through an explicit artifactName override (channel stamp)').toBeTruthy();
+    const render = (s) =>
+      s
+        .replace(/\\\$/g, '$') // bash hands electron-builder its macros unescaped
+        .replace('${productName}', pkg.build.productName)
+        .replace('${version}', pkg.version)
+        .replace('${ext}', 'exe');
+    const tagRendering = render(m[1].replace('${STAMP}', '')); // tag lane: empty stamp
+    expect(tagRendering, 'tag lane must equal the template rendered').toBe(render(pkg.build.nsis.artifactName));
+  });
+});

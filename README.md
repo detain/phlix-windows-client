@@ -82,13 +82,15 @@ Pick the asset that fits:
 
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
-| **`Phlix-Setup-1.0.0.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
-| **`Phlix.1.0.0.appx`** | APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
+| **`Phlix-Setup-1.0.0-latest.exe`** ([direct download](https://github.com/detain/phlix-windows-client/releases/download/latest/Phlix-Setup-1.0.0-latest.exe)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
+| **`Phlix.1.0.0-latest.appx`** | APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
 | **`SHA256SUMS.txt`** | SHA-256 hashes of the two installers you download | you want to verify the download (optional) |
 
-Filenames carry the `package.json` version (currently `1.0.0`) and are re-uploaded on each
-green master push (the gate mechanism is disclosed above), so always take them from the release
-page rather than bookmarking an old link.
+Filenames carry the `package.json` version (currently `1.0.0`) plus a channel stamp —
+rolling builds from `master` end in `-latest`, while a `v*.*.*` tag release carries the
+plain versioned name — and are re-uploaded on each green master push (the gate mechanism
+is disclosed above), so always take them from the release page rather than bookmarking an
+old link.
 
 **Running the installer:** double-click the downloaded `.exe` and follow the wizard — it
 installs inside your Windows profile (no admin prompt; you choose the folder) and adds a
@@ -106,7 +108,7 @@ the file is malicious, and there is no "verified publisher" here. To proceed saf
 
    ```powershell
    $expected = (Select-String -Path .\SHA256SUMS.txt -Pattern 'Phlix-Setup\S*\.exe$').Line.Split(' ')[0]
-   (Get-FileHash .\Phlix-Setup-1.0.0.exe -Algorithm SHA256).Hash.ToLower() -eq $expected
+   (Get-FileHash .\Phlix-Setup-1.0.0-latest.exe -Algorithm SHA256).Hash.ToLower() -eq $expected
    ```
 
    `True` means the bytes match. The pattern is end-anchored on `.exe` because the checksum
@@ -117,7 +119,7 @@ the file is malicious, and there is no "verified publisher" here. To proceed saf
    snippet above absorbs: `Get-FileHash` prints UPPERCASE hex while `SHA256SUMS.txt` is
    lowercase — the digits must agree, not the case (that is what `.ToLower()` normalizes);
    and the installer's line in `SHA256SUMS.txt` is keyed by its staging path,
-   `nsis/Phlix-Setup-1.0.0.exe` — the file name itself is identical to the asset you
+   `nsis/Phlix-Setup-1.0.0-latest.exe` — the file name itself is identical to the asset you
    downloaded (the `nsis/` prefix is the only addition).
 2. In the SmartScreen dialog, click the small **"More info"** link.
 3. Click **"Run anyway"**.
