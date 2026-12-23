@@ -345,6 +345,97 @@ describe('shell:renderer-error (S-windows-08 real main handler)', () => {
     forward({ sender }, { ...sampleFault, message: 'flood-119' }); // still cached -> suppressed
     expect(faultLines().length).toBe(after + 1);
   });
+
+  // windows-005 (S-win-006): the caps above bound LENGTH; this bounds CONTENT.
+  // A forwarded fault's source is a URL (event.filename on the error leg,
+  // window.location.href on the rejection leg) and its message can name a
+  // fetch target — either can carry a signed media URL or a live one-time
+  // invite token, and this handler is the one place in the shell that writes
+  // renderer-supplied strings into the persisted electron-log file. The
+  // one-time-token law (redactDeepLinkUrl: query/fragment drop, invite-segment
+  // replacement) now runs on both fields before log.error.
+  it('windows-005 RED-FIRST: a signed media URL as fault source logs no raw sig', () => {
+    const sender = mainSender();
+    const before = faultLines().length;
+    forward({ sender }, {
+      kind: 'error',
+      message: 'MediaError: decode failed',
+      source: 'https://media.example.com/stream/42.mp4?sig=RAW-SIG-DO-NOT-LOG&expires=99999',
+      lineno: 11,
+      colno: 2
+    });
+    const lines = faultLines();
+    expect(lines).toHaveLength(before + 1);
+    const line = lines[lines.length - 1]!;
+    expect(line).not.toContain('RAW-SIG-DO-NOT-LOG');
+    expect(line).not.toContain('expires=99999');
+    // The diagnostic value survives: the host and the asset path still name
+    // what broke, in the deep-link redaction form.
+    expect(line).toContain('https://media.example.com/stream/42.mp4:11:2');
+  });
+
+  it('windows-005 RED-FIRST: an /accept-invite/<token> source logs no raw token', () => {
+    const sender = mainSender();
+    const before = faultLines().length;
+    // The rejection leg sends window.location.href — a cold-linked invite
+    // page that throws mid-redeem puts the one-time token in this line.
+    forward({ sender }, {
+      kind: 'rejection',
+      message: 'Error: redeem failed',
+      source: 'https://hub.example.com/app/accept-invite/ONETIME-TOKEN-XYZ',
+      lineno: 0,
+      colno: 0
+    });
+    const lines = faultLines();
+    expect(lines).toHaveLength(before + 1);
+    const line = lines[lines.length - 1]!;
+    expect(line).not.toContain('ONETIME-TOKEN-XYZ');
+    expect(line).toContain('/app/accept-invite/[redacted]');
+  });
+
+  it('windows-005 RED-FIRST: a signed URL embedded in the MESSAGE logs no raw sig', () => {
+    const sender = mainSender();
+    const before = faultLines().length;
+    forward({ sender }, {
+      kind: 'error',
+      message: 'TypeError: Failed to fetch https://media.example.com/x.mp4?sig=MSG-SIG-DO-NOT-LOG',
+      source: 'app:///assets/main.js',
+      lineno: 5,
+      colno: 6
+    });
+    const lines = faultLines();
+    expect(lines).toHaveLength(before + 1);
+    const line = lines[lines.length - 1]!;
+    expect(line).not.toContain('MSG-SIG-DO-NOT-LOG');
+    expect(line).toContain('TypeError: Failed to fetch https://media.example.com/x.mp4');
+    // The benign source keeps its exact identity — redaction is not deletion.
+    expect(line).toContain('app:///assets/main.js:5:6');
+  });
+
+  it('windows-005: the fingerprint keys the REDACTED fields, so a rotating-sig retry loop cannot flood the log', () => {
+    const sender = mainSender();
+    const before = faultLines().length;
+    forward({ sender }, {
+      kind: 'error',
+      message: 'MediaError: retry loop fault',
+      source: 'https://media.example.com/stream/42.mp4?sig=A',
+      lineno: 77,
+      colno: 7
+    });
+    // Same fault retried with a fresh signature: identical after redaction,
+    // so dedup owns it — one line, not one per rotation.
+    forward({ sender }, {
+      kind: 'error',
+      message: 'MediaError: retry loop fault',
+      source: 'https://media.example.com/stream/42.mp4?sig=B',
+      lineno: 77,
+      colno: 7
+    });
+    expect(faultLines()).toHaveLength(before + 1);
+    const line = faultLines()[faultLines().length - 1]!;
+    expect(line).not.toContain('sig=A');
+    expect(line).not.toContain('sig=B');
+  });
 });
 
 describe('renderer + preload install (S-windows-08 source pins)', () => {

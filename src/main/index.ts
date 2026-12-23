@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { isPathSafe } from './pathUtils';
-import { validateExternalUrl, validateNavigationUrl, isFetchableApiBase, summarizeUrlForLog, scrubErrorForLog, isOwnDocument } from './urlValidator';
+import { validateExternalUrl, validateNavigationUrl, isFetchableApiBase, summarizeUrlForLog, scrubErrorForLog, redactUrlsInText, isOwnDocument } from './urlValidator';
 import { detectHubShapedBase, MIN_SERVER_VERSION, probeServerVersion, type ServerVersionCheck } from './versionCheck';
 import {
   parseDeepLinkUrl,
@@ -2235,12 +2235,25 @@ ipcMain.on('shell:renderer-error', (event, report: { kind?: unknown; message?: u
     log.warn('[ipc] shell:renderer-error refused (m5 report-shape law)');
     return;
   }
-  const boundedMessage = message.length > RENDERER_ERROR_MESSAGE_CAP
-    ? `${message.slice(0, RENDERER_ERROR_MESSAGE_CAP)}…[truncated]`
-    : message;
-  const boundedSource = source.length > RENDERER_ERROR_SOURCE_CAP
-    ? `${source.slice(0, RENDERER_ERROR_SOURCE_CAP)}…[truncated]`
-    : source;
+  // windows-005 (S-win-006): the caps above bound the LENGTH of what lands
+  // in the log file; this bounds its CONTENT. A forwarded fault's source is
+  // a URL (event.filename, or window.location.href on the rejection leg) and
+  // its message can embed one (a failed fetch names its target) — either can
+  // carry a signed media URL or a live one-time invite token, the exact
+  // payload class redactDeepLinkUrl exists for (one-time-token law). The
+  // redaction SSOT runs on both fields before log.error: query/fragment
+  // dropped, invite tail replaced, prose and the script identity preserved.
+  const boundedMessage = redactUrlsInText(
+    message.length > RENDERER_ERROR_MESSAGE_CAP
+      ? `${message.slice(0, RENDERER_ERROR_MESSAGE_CAP)}…[truncated]`
+      : message,
+    redactDeepLinkUrl
+  );
+  const boundedSource = redactDeepLinkUrl(
+    source.length > RENDERER_ERROR_SOURCE_CAP
+      ? `${source.slice(0, RENDERER_ERROR_SOURCE_CAP)}…[truncated]`
+      : source
+  );
   if (!rendererErrorShouldLog(`${kind}|${boundedMessage}|${boundedSource}|${lineno}|${colno}`)) {
     return;
   }

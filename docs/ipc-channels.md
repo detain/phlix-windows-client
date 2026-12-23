@@ -30,13 +30,13 @@ retired wrapper left behind both redden the suite.
 | `app:set-server-url` | invoke | `string` | `boolean` | `ipcMain.handle` (1848) | `setServerUrl` | `src/renderer/main.ts:883` |
 | `app:check-server-version` | invoke | `{ apiBase: string }` | `ServerVersionCheck` | `ipcMain.handle` (1868) | `checkServerVersion` | `src/renderer/main.ts:705, 836, 853` |
 | `app:get-device-id` | invoke | none | `string` | `ipcMain.handle` (1935) | `getDeviceId` | `src/renderer/main.ts:640` |  |
-| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2410) | `showNotification` | `src/renderer/main.ts:724, 849, 993` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
-| `theme:set-launch-background` | invoke | `string` (validated `#rgb`/`#rrggbb`) | `boolean` | `ipcMain.handle` (2439) | `setLaunchBackground` | `src/renderer/launchThemeReporter.ts:22` (WIN-52: active theme `--bg` mirrored for the next launch's BrowserWindow backgroundColor) |
-| `gpu:get-disable-hardware-acceleration` | invoke | none | `boolean` | `ipcMain.handle` (2451) | `getDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
-| `gpu:set-disable-hardware-acceleration` | invoke | `boolean` | `void` | `ipcMain.handle` (2459) | `setDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
-| `gpu:get-feature-status` | invoke | none | `GPUFeatureStatus` | `ipcMain.handle` (2470) | `getGpuFeatureStatus` | Not directly called by renderer; preload-only |
-| `update:check-for-updates` | invoke | none | `UpdateState` | `ipcMain.handle` (2491) | `checkForUpdates` | Not directly called by renderer; preload-only |
-| `update:get-status` | invoke | none | `UpdateState` | `ipcMain.handle` (2521) | `getUpdateStatus` | Not directly called by renderer; preload-only |
+| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2423) | `showNotification` | `src/renderer/main.ts:724, 849, 993` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
+| `theme:set-launch-background` | invoke | `string` (validated `#rgb`/`#rrggbb`) | `boolean` | `ipcMain.handle` (2452) | `setLaunchBackground` | `src/renderer/launchThemeReporter.ts:22` (WIN-52: active theme `--bg` mirrored for the next launch's BrowserWindow backgroundColor) |
+| `gpu:get-disable-hardware-acceleration` | invoke | none | `boolean` | `ipcMain.handle` (2464) | `getDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
+| `gpu:set-disable-hardware-acceleration` | invoke | `boolean` | `void` | `ipcMain.handle` (2472) | `setDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
+| `gpu:get-feature-status` | invoke | none | `GPUFeatureStatus` | `ipcMain.handle` (2483) | `getGpuFeatureStatus` | Not directly called by renderer; preload-only |
+| `update:check-for-updates` | invoke | none | `UpdateState` | `ipcMain.handle` (2504) | `checkForUpdates` | Not directly called by renderer; preload-only |
+| `update:get-status` | invoke | none | `UpdateState` | `ipcMain.handle` (2534) | `getUpdateStatus` | Not directly called by renderer; preload-only |
 | `thumbar:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2125) | `updateThumbar` | `src/renderer/electronBridge.ts:161, 362` |
 | `playback:progress` | send | `{ current: number; total: number }` | — | `ipcMain.on` (2134) | `setPlaybackProgress` | `src/renderer/electronBridge.ts:176, 188, 363, 389, 398` |
 | `power:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2174) | `updatePowerBlocker` | `src/renderer/electronBridge.ts:162, 365, 424` |
@@ -53,7 +53,7 @@ retired wrapper left behind both redden the suite.
 | `media-rewind` | push | none | — | `webContents.send` (1013, 1422) | `onMediaRewind` | `src/renderer/electronBridge.ts:385` |
 | `media-forward` | push | none | — | `webContents.send` (1025, 1423) | `onMediaForward` | `src/renderer/electronBridge.ts:394` |
 | `open-settings` | push | none | — | `webContents.send` (1646) | `onOpenSettings` | `src/renderer/electronBridge.ts:403` |
-| `power:resume` | push | — | — | `webContents.send` (2842) | `onPowerResume` | `src/renderer/electronBridge.ts:423` (phlix-windows-006 / S-windows-04: the bridge subscribes — on wake it re-derives media truth with `player.playing && hasPlayableMedia(player)` and re-asserts the display-sleep blocker through the validated `power:update` send; a ghost `playing` flag with no media loaded can no longer re-arm the blocker, and main dropped its blind `ensurePowerBlocker(true)` re-arm) |
+| `power:resume` | push | — | — | `webContents.send` (2855) | `onPowerResume` | `src/renderer/electronBridge.ts:423` (phlix-windows-006 / S-windows-04: the bridge subscribes — on wake it re-derives media truth with `player.playing && hasPlayableMedia(player)` and re-asserts the display-sleep blocker through the validated `power:update` send; a ghost `playing` flag with no media loaded can no longer re-arm the blocker, and main dropped its blind `ensurePowerBlocker(true)` re-arm) |
 
 ## Behavioral Tests
 

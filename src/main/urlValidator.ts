@@ -37,6 +37,21 @@ export function summarizeUrlForLog(url: string): string {
  */
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>)[\]]+/gi;
 
+/**
+ * windows-005 (review phlix-windows-client windows-005 / S-win-006): the
+ * URL-shaped scan of `URL_IN_TEXT` (the one m20 applies inside
+ * `scrubErrorForLog`) exposed as a combinator, so a caller can choose the
+ * redaction FORM. The SCAN is the law (what counts as URL-shaped text
+ * reaching a log); the form is policy — scheme+host for the global fault
+ * handlers (m20), the structure-preserving deep-link redaction for the
+ * renderer-error arm, which must keep naming the script that broke while
+ * never naming the sig or the invite token riding in its URL. Only
+ * URL-shaped spans are rewritten; prose around them survives.
+ */
+export function redactUrlsInText(text: string, redact: (url: string) => string): string {
+  return text.replace(URL_IN_TEXT, (match) => redact(match));
+}
+
 export function scrubErrorForLog(error: unknown): string {
   const describe = (value: unknown): string => {
     if (value instanceof Error) {

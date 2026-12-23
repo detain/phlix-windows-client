@@ -13,7 +13,8 @@ vi.mock('electron-log', () => ({
 }));
 
 import log from 'electron-log';
-import { validateExternalUrl, validateNavigationUrl, summarizeUrlForLog } from '../../src/main/urlValidator';
+import { validateExternalUrl, validateNavigationUrl, summarizeUrlForLog, scrubErrorForLog, redactUrlsInText } from '../../src/main/urlValidator';
+import { redactDeepLinkUrl } from '../../src/main/deepLinkValidator';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -83,5 +84,38 @@ describe('M-WINDOWS-44: log summaries carry no raw rejected input', () => {
     // Forbidden shape: a BARE interpolation of the variable (property
     // accesses like ${absoluteFilePath.length} stay allowed).
     expect(line).not.toMatch(/\$\{absoluteFilePath\}/);
+  });
+
+  it('windows-005: redactUrlsInText is scrubErrorForLog\'s scan, with the redaction FORM as policy', () => {
+    // The combinator the renderer-error arm composes; the scan law is shared
+    // (same URL_IN_TEXT), the form is the caller's. Prose survives, only
+    // URL-shaped spans are rewritten.
+    expect(redactUrlsInText('fetch failed https://media.example.com/stream/1.mp4?sig=RAW-SIG-DO-NOT-LOG after retry', (u) => summarizeUrlForLog(u)))
+      .toBe('fetch failed https://media.example.com after retry');
+    expect(redactUrlsInText('no urls in this prose', (u) => summarizeUrlForLog(u))).toBe('no urls in this prose');
+    // The invite form, composed the way index.ts composes it.
+    expect(redactUrlsInText('at https://hub.example.com/app/accept-invite/ONETIME-TOKEN-XYZ', redactDeepLinkUrl))
+      .toBe('at https://hub.example.com/app/accept-invite/[redacted]');
+    // scrubErrorForLog (m20) keeps its scheme+host form unchanged — the
+    // combinator is a refactor of the scan, not a policy change there.
+    expect(scrubErrorForLog(new Error('boom https://media.example.com/x?sig=S')))
+      .toContain('https://media.example.com');
+  });
+
+  it('windows-005: the renderer-error arm runs both fields through the SSOT before log.error', () => {
+    const main = readFileSync(resolve(__dirname, '../../src/main/index.ts'), 'utf-8');
+    const idx = main.indexOf("ipcMain.on('shell:renderer-error'");
+    expect(idx).toBeGreaterThan(-1);
+    const arm = main.slice(idx, main.indexOf('log.error(`[renderer-error]', idx));
+    // The bounded fields are BUILT through the redaction SSOT — source in
+    // redactDeepLinkUrl form (whole-string), message in the scan combinator.
+    expect(arm).toMatch(/const boundedMessage = redactUrlsInText\(/);
+    expect(arm).toMatch(/const boundedSource = redactDeepLinkUrl\(/);
+    expect(arm).toMatch(/,\s*\n\s*redactDeepLinkUrl\s*\n\s*\);/);
+    // And the raw fields never reach log.error: only the bounded (redacted)
+    // pair rides the line and the fingerprint.
+    const logLine = main.slice(main.indexOf('log.error(`[renderer-error]', idx));
+    expect(logLine.slice(0, 200)).toMatch(/\$\{boundedSource\}:\$\{lineno\}:\$\{colno\} \$\{boundedMessage\}/);
+    expect(logLine.slice(0, 200)).not.toMatch(/\$\{source\}|\$\{message\}/);
   });
 });
