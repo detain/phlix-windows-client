@@ -61,6 +61,13 @@ declare global {
       /** Returns a stable, per-install device identifier. Generated once and persisted to electron-store. */
       getDeviceId: () => Promise<string>;
       /**
+       * S-win-051 (windows-073): the shell's process.platform, stamped by the
+       * preload. boot() derives deviceName/deviceType from it so a Linux
+       * dev/CI boot registers a truthful device row. Optional: a bridge-less
+       * boot has no stamp and keeps the packaged Windows posture.
+       */
+      platform?: string;
+      /**
        * M-WINDOWS-11: read a decrypted value from the main-process DPAPI vault
        * (secrets.json). Null when absent, undecryptable, or rejected. Sync by
        * contract — mirrors @phlix/ui's synchronous TokenStore.

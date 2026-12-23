@@ -170,8 +170,10 @@ src/renderer/
    `window.electronAPI` is undefined (plain browser dev), it falls back to a per-session
    `browser-<uuid>` with a console warning, no hub, and `VITE_PHLIX_SERVER_URL` for the server URL.
 2. `resolveAppConfig({ hub, serverUrl, envUrl })` → `{ app, apiBase }`.
-3. `buildPhlixHeaders({ deviceId, deviceName: 'Phlix for Windows', deviceType: 'windows' })`
-   (`@phlix/contracts`) — no token/sessionId; `@phlix/ui`'s ApiClient owns auth.
+3. `buildPhlixHeaders({ deviceId, ...deviceIdentity(api?.platform) })` (`@phlix/contracts`) —
+   the name/type pair is derived from the preload's `platform` stamp (windows-073): `win32` or a
+   bridge-less boot keeps `'Phlix for Windows'`/`'windows'`, any other platform reports its own.
+   No token/sessionId; `@phlix/ui`'s ApiClient owns auth.
 4. `createPhlixApp(bootConfig)`. The shipped config carries `app`, `apiBase`,
    `requireConnection: true`, an `onConnectionChange` mirror (persists the URL into the
    Electron store and keeps the SyncPlay socket hint in lock-step), `menu` +

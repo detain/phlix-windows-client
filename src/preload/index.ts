@@ -213,6 +213,13 @@ const electronApiSurface = {
   /** Returns a persistent, per-install device identifier. See main process handler for details. */
   getDeviceId: () => ipcRenderer.invoke('app:get-device-id'),
 
+  // S-win-051 (windows-073): the platform stamp boot() derives the device
+  // identity from. A sandboxed renderer has no `process` of its own, so the
+  // preload's process.platform is the sanctioned read — same static-value
+  // class as the trust gate's argv/isMainFrame reads, not an IPC wrapper:
+  // the shell's platform never changes at runtime.
+  platform: process.platform,
+
   // M-WINDOWS-11: DPAPI token vault (secrets.json, main-side safeStorage custody).
   // SYNCHRONOUS by design — @phlix/ui's TokenStore contract is sync; the async
   // alternative (invoke) would force an upstream interface change. Senders other

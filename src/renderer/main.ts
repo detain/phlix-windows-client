@@ -21,6 +21,7 @@ import {
   ServerDetailPage
 } from '@phlix/ui';
 import { buildPhlixHeaders } from '@phlix/contracts';
+import type { DeviceType } from '@phlix/contracts';
 import '@phlix/ui/style.css';
 import '@phlix/ui/fonts.css';
 import { resolveAppConfig } from './resolveConfig';
@@ -592,6 +593,30 @@ function renderIncompatibleServerScreen(
   retryButton.focus();
 }
 
+/**
+ * windows-073 (S-win-051): device identity derived from the platform stamp the
+ * preload carries, replacing the hardcoded Windows pair that made every Linux
+ * dev/CI boot register a mislabeled device row on the server. The packaged
+ * Windows shape is kept byte-for-byte ('Phlix for Windows' / 'windows'); a
+ * non-win32 Electron boot reports its real platform. An absent stamp — the
+ * bridge-less browser-dev boot, and every pre-S-win-051 test mock — keeps the
+ * packaged posture: that leg is a dev context, never a packaged registry row.
+ * The returned deviceType deliberately outruns the contracts DeviceType union
+ * (the five shipped device classes): the server's custody law keys on the
+ * header's PRESENCE, not on a closed member list (contracts headers.d.ts), so
+ * a truthful 'linux' dev row is custody-safe; the union widens upstream.
+ */
+export function deviceIdentity(platform: string | undefined): {
+  deviceName: string;
+  deviceType: string;
+} {
+  if (platform === undefined || platform === 'win32') {
+    return { deviceName: 'Phlix for Windows', deviceType: 'windows' };
+  }
+  const label = platform.charAt(0).toUpperCase() + platform.slice(1);
+  return { deviceName: `Phlix for ${label}`, deviceType: platform };
+}
+
 export async function boot(): Promise<void> {
   const api = window.electronAPI;
 
@@ -706,10 +731,13 @@ export async function boot(): Promise<void> {
     }
   }
 
+  // windows-073 (S-win-051): computed from the preload's process.platform
+  // stamp at boot — see deviceIdentity's docblock for the packaged/dev posture.
+  const identity = deviceIdentity(api?.platform);
   const deviceHeaders = buildPhlixHeaders({
     deviceId,
-    deviceName: 'Phlix for Windows',
-    deviceType: 'windows'
+    deviceName: identity.deviceName,
+    deviceType: identity.deviceType as DeviceType
   });
 
   const isHub = appMode === 'hub';

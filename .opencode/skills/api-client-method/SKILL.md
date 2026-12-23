@@ -21,9 +21,11 @@ Every one of those coordinates is a phantom: `src/renderer/utils/api.ts`,
   and bump the pin (`github:detain/phlix-ui#v0.99.13` in `package.json`), per
   the upstream-first convention (AGENTS.md Conventions; `docs/decisions/004-no-local-ui.md`).
 - **Device identity** is injected once at boot: `buildPhlixHeaders({ deviceId,
-  deviceName: 'Phlix for Windows', deviceType: 'windows' })` from
+  ...deviceIdentity(api?.platform) })` from
   `@phlix/contracts` → passed as `deviceHeaders` into `createPhlixApp(config)`
-  in `src/renderer/main.ts`. No token/sessionId is passed through it.
+  in `src/renderer/main.ts`. The name/type pair comes from the preload's
+  `platform` stamp (windows-073): `win32`/bridge-less keeps `'Phlix for
+  Windows'`/`'windows'`. No token/sessionId is passed through it.
 - **apiBase** is resolved by the pure `resolveAppConfig({ hub, serverUrl, envUrl })`
   in `src/renderer/resolveConfig.ts` (hub vs direct server; empty base is the law —
   with `requireConnection: true` it routes to the shared Connect screen instead of
