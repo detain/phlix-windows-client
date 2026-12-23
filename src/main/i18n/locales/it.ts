@@ -99,7 +99,9 @@ export const it = {
     loadTitle: 'Impossibile caricare la pagina',
     loadBody: 'Phlix non ha potuto caricare {url}.',
     hubTitle: "Questo indirizzo è un Phlix Hub",
-    hubBody: "La modalità hub non è ancora disponibile sul desktop. Inserisci invece l’indirizzo del tuo server Phlix."
+    hubBody: "La modalità hub non è ancora disponibile sul desktop. Inserisci invece l’indirizzo del tuo server Phlix.",
+    downloadTitle: 'Download bloccato',
+    downloadBody: 'Phlix ha annullato un download da {url} perché quell’indirizzo non appartiene a nessuno dei tuoi server.'
   },
   appError: {
     forbiddenTitle: 'Accesso non consentito',

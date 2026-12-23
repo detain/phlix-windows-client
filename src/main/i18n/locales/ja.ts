@@ -96,7 +96,9 @@ export const ja = {
     loadTitle: 'ページを読み込めませんでした',
     loadBody: 'Phlix は {url} を読み込めませんでした。',
     hubTitle: 'このアドレスは Phlix Hub です',
-    hubBody: 'デスクトップでのハブモードはまだ利用できません。代わりに Phlix サーバーのアドレスを入力してください。'
+    hubBody: 'デスクトップでのハブモードはまだ利用できません。代わりに Phlix サーバーのアドレスを入力してください。',
+    downloadTitle: 'ダウンロードをブロックしました',
+    downloadBody: '{url} からのダウンロードは、このアドレスがあなたのサーバーではないため中止されました。'
   },
   appError: {
     forbiddenTitle: 'アクセスが許可されていません',

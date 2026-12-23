@@ -88,3 +88,37 @@ export function createToastThrottle(options: ToastThrottleOptions): (nowMs: numb
     return true;
   };
 }
+
+/** Gate returned by `createToastBudgets`: spends one grant of a named class. */
+export type ToastBudgetGate<T extends string> = (surface: T, nowMs: number) => boolean;
+
+/**
+ * windows-040 (review phlix-windows-client, S-win-023): per-surface toast
+ * budgets. One shared `createToastThrottle` window across every throttled
+ * surface let a burst on ANY producer silence the others — 8 updater toasts
+ * could mute a security notice. This registry gives each named class its own
+ * bounded sliding window (each arm is the same injected-clock throttle), so
+ * cross-talk starvation is structurally impossible: spending a grant on one
+ * class can never consume another's.
+ *
+ * An unregistered class FAILS CLOSED (no grant, no throw): the class union is
+ * compile-checked at every call site, so reaching the gate with a name the
+ * registry never declared means the call site and the budget table drifted —
+ * silence beats an unbounded surface or a crash on the toast path.
+ */
+export function createToastBudgets<T extends string>(
+  specs: Readonly<Record<T, ToastThrottleOptions>>
+): ToastBudgetGate<T> {
+  const budgets = new Map<string, (nowMs: number) => boolean>();
+  for (const surface of Object.keys(specs) as T[]) {
+    budgets.set(surface, createToastThrottle(specs[surface]));
+  }
+
+  return (surface: T, nowMs: number): boolean => {
+    const budget = budgets.get(surface);
+    if (!budget) {
+      return false;
+    }
+    return budget(nowMs);
+  };
+}

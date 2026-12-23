@@ -110,7 +110,13 @@ export const en = {
     loadTitle: 'Page failed to load',
     loadBody: 'Phlix could not load {url}.',
     hubTitle: 'This address is a Phlix Hub',
-    hubBody: 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.'
+    hubBody: 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.',
+    // windows-070 (S-win-023) addition (born in the catalog, M-WINDOWS-12
+    // precedent): the m14 default-deny law keeps cancelling untrusted-origin
+    // downloads, but the cancel was log-only — the click looked dead. {url}
+    // carries only the scheme+host summary; the redaction law binds the CALLER.
+    downloadTitle: 'Download blocked',
+    downloadBody: 'Phlix cancelled a download from {url} because that address is not one of your servers.'
   },
   // S-windows-22 (phlix-windows-025): the app:// error documents — EN values
   // byte-identical to the literals they replace (the extraction law the

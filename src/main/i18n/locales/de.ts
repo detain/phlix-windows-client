@@ -98,7 +98,9 @@ export const de = {
     loadTitle: 'Seite konnte nicht geladen werden',
     loadBody: 'Phlix konnte {url} nicht laden.',
     hubTitle: 'Diese Adresse ist ein Phlix-Hub',
-    hubBody: 'Der Hub-Modus ist auf dem Desktop noch nicht verfügbar. Geben Sie stattdessen die Adresse Ihres Phlix-Servers ein.'
+    hubBody: 'Der Hub-Modus ist auf dem Desktop noch nicht verfügbar. Geben Sie stattdessen die Adresse Ihres Phlix-Servers ein.',
+    downloadTitle: 'Download blockiert',
+    downloadBody: 'Phlix hat einen Download von {url} abgebrochen, weil diese Adresse nicht zu Ihren Servern gehört.'
   },
   appError: {
     forbiddenTitle: 'Zugriff nicht erlaubt',

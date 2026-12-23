@@ -30,7 +30,7 @@ import {
   DEFAULT_HEIGHT,
   type WindowBounds
 } from './windowBounds';
-import { validateNotificationText, createToastThrottle } from './notificationGuard';
+import { validateNotificationText, createToastThrottle, createToastBudgets } from './notificationGuard';
 import { installPermissionGuard, isLoopbackHostname } from './permissionGuard';
 import { trayTooltipFor } from './trayTooltip';
 import { createSecretCustody } from './secretStore';
@@ -855,9 +855,16 @@ function createWindow(): void {
     ): void;
   };
   downloadEmitter.on('will-download', (event, item) => {
-    if (!downloadUrlTrusted(item.getURL())) {
+    const url = item.getURL();
+    if (!downloadUrlTrusted(url)) {
       event.preventDefault();
       log.warn('[downloads] cancelled a download from an untrusted origin (m14 default-deny)');
+      // windows-070 (S-win-023): the cancel was log-only — the click looked
+      // dead. Same redaction law as the warn above (M-WINDOWS-44): the hint
+      // names the scheme+host summary, never the raw URL, and rides its OWN
+      // quiet budget so a retried click cannot toast-spam.
+      const summary = summarizeUrlForLog(url);
+      notifyUser(t('net.downloadTitle'), t('net.downloadBody', { url: summary }), { budget: 'blocked-download' });
     }
   });
 
@@ -912,7 +919,7 @@ function createWindow(): void {
       crashRecoveryDialog();
       return;
     }
-    notifyUser(t('net.loadTitle'), t('net.loadBody', { url: summary }), { throttle: true });
+    notifyUser(t('net.loadTitle'), t('net.loadBody', { url: summary }), { budget: 'net-load' });
   });
 
   // M11 (review crossfe #2): the preload law asserts "the SPA never runs
@@ -1107,7 +1114,7 @@ export function handleUpdateDownloaded(info: { version: string }): void {
   // W4.7/M-WINDOWS-40: pref-gated install prompt — user chooses when to
   // restart; the click wiring shares the menu row's install path.
   notifyUser(t('updater.readyTitle'), t('updater.readyBody', { version: info.version }), {
-    throttle: false,
+    budget: 'updater',
     onClick: installDownloadedUpdate
   });
 }
@@ -1143,7 +1150,9 @@ function setupAutoUpdater(): void {
     // is the user-facing surface.
 
     // M-WINDOWS-40: through notifyUser, so the notificationsEnabled opt-out
-    // (and payload law) govern this origin too. Unthrottled: trusted, rare.
+    // (and payload law) govern this origin too. Its own updater budget
+    // (windows-040): trusted and rare, but never sharing a window with the
+    // renderer path — in either starvation direction.
     if (wasManualCheck) {
       // WIN-8: the dialog fallback (notifications opted out) gets its own
       // body + a real Download button instead of the toast's "Click to download".
@@ -1157,7 +1166,7 @@ function setupAutoUpdater(): void {
       });
     } else {
       notifyUser(t('updater.availableTitle'), t('updater.availableBody', { version: info.version }), {
-        throttle: false,
+        budget: 'updater',
         onClick: () => {
           autoUpdater.downloadUpdate();
           updateState.status = 'downloading';
@@ -1187,7 +1196,8 @@ function setupAutoUpdater(): void {
 
     if (manualUpdateCheckPending) {
       manualUpdateCheckPending = false;
-      // M-WINDOWS-40: pref-gated like every other origin (unthrottled reply).
+      // M-WINDOWS-40: pref-gated like every other origin (own-updater-budget
+      // reply since windows-040).
       // MW-112: the reply is owed to a user who asked, so a refused toast
       // (opt-out / unsupported) falls through to the modal answer.
       answerManualCheck(t('updater.notAvailableTitle'), t('updater.notAvailableBody', { version: app.getVersion() }));
@@ -1908,7 +1918,7 @@ ipcMain.handle('app:check-server-version', async (event, { apiBase }: { apiBase:
     await detectHubShapedBase(persisted, probe.systemInfo)
   ) {
     log.warn('[ipc] app:check-server-version: base is hub-shaped — desktop hub mode is not enterable (M7)');
-    notifyUser(t('net.hubTitle'), t('net.hubBody'), { throttle: true });
+    notifyUser(t('net.hubTitle'), t('net.hubBody'), { budget: 'hub' });
   }
   return result;
 });
@@ -2224,11 +2234,45 @@ ipcMain.on('shell:renderer-error', (event, report: { kind?: unknown; message?: u
 // path (e.g. '/app/settings'); anything else fails parseDeepLinkUrl's internal
 // /app gate and surfaces as a rejection dialog instead of a silent no-op.
 //
-// M-WINDOWS-33: 8 toasts per minute is generous against every legitimate
-// producer (the updater flow emits at most one per terminal event) and
-// collapses a sustained hostile stream. The clock is injected (Date.now here,
-// a fake in tests) so the window edges are unit-deterministic.
-const allowNotificationToast = createToastThrottle({ limit: 8, windowMs: 60_000 });
+// M-WINDOWS-33: the clock is injected (Date.now here, a fake in tests) so
+// the window edges are unit-deterministic.
+//
+// windows-040 (S-win-023): what used to be ONE 8/min window shared by every
+// throttled surface is now a per-surface budget registry. The shared cap
+// made cross-talk starvation a feature: a burst of 8 updater toasts silenced
+// a security notice for the rest of the minute (and vice versa — the deep-
+// link reject path already had to carry its own dialog budget for exactly
+// this reason). Each class keeps its own bounded window; the renderer-facing
+// class keeps the M-WINDOWS-33 numbers verbatim (8/min collapses a sustained
+// hostile stream while passing every legitimate producer), and the trusted
+// main-side origins get generous-but-bounded windows so no surface is ever
+// unthrottled again.
+// windows-070: the m14 blocked-download hint. A held click can be retried
+// rapidly, so this is the quietest window by design — enough to answer a
+// genuine click, far too little to toast-spam.
+const NOTIFICATION_TOAST_BUDGETS = {
+  // Renderer-driven toasts via the notification:show IPC (M-WINDOWS-33 law).
+  renderer: { limit: 8, windowMs: 60_000 },
+  // Security-relevant TLS refusal (M10): bounded, but never starved by
+  // another surface — this is the class the finding names.
+  'cert-error': { limit: 8, windowMs: 60_000 },
+  // autoUpdater arms (M-WINDOWS-40): previously unthrottled "trusted, rare"
+  // origins — windows-040 showed the other direction is real too, so they
+  // now draw on their OWN window instead of sharing (or escaping) one.
+  // 30/min is the MW-121 "far past legitimate rate" idiom and stays far
+  // past the one-per-terminal-event legitimate flow.
+  updater: { limit: 30, windowMs: 60_000 },
+  // Main-side load failures (m7(b)) and the hub-address gate (M7): same
+  // rationale as cert-error — their own window, never a renderer grant.
+  'net-load': { limit: 8, windowMs: 60_000 },
+  hub: { limit: 8, windowMs: 60_000 },
+  'blocked-download': { limit: 2, windowMs: 60_000 }
+} as const;
+
+/** One throttled toast surface — a key of the budget table above. */
+type NotificationToastBudget = keyof typeof NOTIFICATION_TOAST_BUDGETS;
+
+const allowNotificationToast = createToastBudgets(NOTIFICATION_TOAST_BUDGETS);
 
 /**
  * M-WINDOWS-40 (review windows__gameux m6): the single toast surface this
@@ -2238,19 +2282,22 @@ const allowNotificationToast = createToastThrottle({ limit: 8, windowMs: 60_000 
  * was silently ignored by exactly the loudest messages the app sends.
  * Every origin now funnels through the same gate order:
  *   platform support -> user preference -> payload validation (M-WINDOWS-33
- *   reject-not-truncate caps) -> rate limit (renderer path only) -> show.
+ *   reject-not-truncate caps) -> per-surface rate limit (windows-040 budget
+ *   class) -> show.
  *
- * The throttle deliberately guards only the renderer-facing IPC path: the
- * updater arms are trusted, low-rate origins, and a malicious renderer
- * cannot drive autoUpdater events, so cross-talk starvation is not a
- * vector. Payloads are `unknown` at this boundary for the same reason the
- * M-WINDOWS-33 law exists: callers are boundaries, not authorities.
- * Returns whether the toast was shown (the notification:show contract).
+ * windows-040: the rate limit is no longer one shared window — every call
+ * site declares its OWN budget class, so a flood on one surface can never
+ * mute another (the finding: 8 updater toasts used to silence a security
+ * notice). No origin escapes a budget any more; the trusted updater arms
+ * simply draw on a window nobody else shares. Payloads are `unknown` at this
+ * boundary for the same reason the M-WINDOWS-33 law exists: callers are
+ * boundaries, not authorities. Returns whether the toast was shown (the
+ * notification:show contract).
  */
 function notifyUser(
   title: unknown,
   body: unknown,
-  options: { onClick?: () => void; throttle: boolean }
+  options: { onClick?: () => void; budget: NotificationToastBudget }
 ): boolean {
   if (!Notification.isSupported()) {
     log.warn('[notification] Notifications not supported on this platform');
@@ -2265,8 +2312,8 @@ function notifyUser(
     log.warn(`[notification] Rejected payload: ${text.reason}`);
     return false;
   }
-  if (options.throttle && !allowNotificationToast(Date.now())) {
-    log.warn('[notification] Toast rate limit reached — dropped');
+  if (!allowNotificationToast(options.budget, Date.now())) {
+    log.warn(`[notification] Toast rate limit reached (${options.budget}) — dropped`);
     return false;
   }
   // The inner block shadows the `title`/`body` parameter names on purpose:
@@ -2313,7 +2360,7 @@ function answerManualCheck(
   onClick?: () => void,
   dialogCopy?: { body: string; downloadLabel: string; laterLabel: string }
 ): void {
-  if (notifyUser(title, body, { throttle: false, onClick })) return;
+  if (notifyUser(title, body, { budget: 'updater', onClick })) return;
   const text = validateNotificationText(title, dialogCopy ? dialogCopy.body : body);
   if (!text.ok) {
     log.warn(`[updater] Manual-check reply dropped invalid payload: ${text.reason}`);
@@ -2358,7 +2405,7 @@ ipcMain.handle('notification:show', (event, raw: { title?: unknown; body?: unkno
   // strings; junk clickActions now simply mean "click restores the window".
   const routeTo = typeof clickAction === 'string' && clickAction.length > 0 ? clickAction : null;
   return notifyUser(raw?.title, raw?.body, {
-    throttle: true,
+    budget: 'renderer',
     onClick: () => {
       // M-WINDOWS-03: a notification click is a re-entry surface too — the
       // window may be hidden-to-tray or minimized, not merely unfocused.
@@ -2753,7 +2800,7 @@ app.whenReady().then(() => {
     callback(false);
     const summary = summarizeUrlForLog(url);
     log.warn(`[net] TLS certificate rejected for ${summary}: ${error}`);
-    notifyUser(t('net.tlsTitle'), t('net.tlsBody', { url: summary }), { throttle: true });
+    notifyUser(t('net.tlsTitle'), t('net.tlsBody', { url: summary }), { budget: 'cert-error' });
   });
 
   // M8 (review batch 10) / S-windows-04 (phlix-windows-006): powerMonitor is

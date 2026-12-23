@@ -141,6 +141,11 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   // M7 (batch 10): hub-shaped base named at the version gate.
   'net.hubTitle': 'This address is a Phlix Hub',
   'net.hubBody': 'Desktop hub mode is not available yet — enter the address of your Phlix server instead.',
+  // S-win-023 (windows-070) addition (born in the catalog, M-WINDOWS-12
+  // precedent): the visible blocked-download hint. {url} carries only the
+  // scheme+host summary — the redaction law binds the CALLER.
+  'net.downloadTitle': 'Download blocked',
+  'net.downloadBody': 'Phlix cancelled a download from {url} because that address is not one of your servers.',
   // S-windows-22 additions (findings phlix-windows-024 / phlix-windows-025):
   // the English 'unknown' sentinel the too-old dialog interpolated into a
   // localized detail line, and the app:// error-document copy. The eight

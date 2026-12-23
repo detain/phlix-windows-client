@@ -14,7 +14,8 @@ import {
   MAX_NOTIFICATION_TITLE_LENGTH,
   MAX_NOTIFICATION_BODY_LENGTH,
   validateNotificationText,
-  createToastThrottle
+  createToastThrottle,
+  createToastBudgets
 } from '../../src/main/notificationGuard';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -91,6 +92,50 @@ describe('createToastThrottle (M-WINDOWS-33)', () => {
   });
 });
 
+describe('createToastBudgets (windows-040, S-win-023)', () => {
+  // The finding: cert-error, updater, deep-link-reject and every other
+  // throttled surface drew grants from ONE shared window, so a burst on any
+  // one of them could silence the others — including the security notices.
+  // The cure is a registry of INDEPENDENT bounded windows; this is its pure
+  // behavioral law (the wiring pins below prove index.ts consults it).
+  it('spending one class never consumes another class grants', () => {
+    const allow = createToastBudgets({
+      'cert-error': { limit: 8, windowMs: 60_000 },
+      updater: { limit: 8, windowMs: 60_000 }
+    });
+    // The acceptance shape: a burst of 8 updater toasts fills the UPDATER
+    // window — the security class must still answer true on the same tick.
+    for (let i = 0; i < 8; i += 1) {
+      expect(allow('updater', 1_000)).toBe(true);
+    }
+    expect(allow('updater', 1_000)).toBe(false); // updater window is now full
+    expect(allow('cert-error', 1_000)).toBe(true); // independent — unaffected
+  });
+
+  it('each class keeps its own window edges (no shared refill, no shared expiry)', () => {
+    const allow = createToastBudgets({
+      renderer: { limit: 2, windowMs: 10_000 },
+      'blocked-download': { limit: 1, windowMs: 5_000 }
+    });
+    expect(allow('renderer', 0)).toBe(true);
+    expect(allow('renderer', 1_000)).toBe(true);
+    expect(allow('renderer', 2_000)).toBe(false);
+    expect(allow('blocked-download', 2_000)).toBe(true); // untouched by renderer spends
+    expect(allow('blocked-download', 3_000)).toBe(false); // its OWN 1-grant window is full
+    expect(allow('blocked-download', 6_999)).toBe(false); // own 5s edge not reached (grant at 2000)
+    expect(allow('blocked-download', 7_000)).toBe(true); // own 5s edge refills it
+    expect(allow('renderer', 10_000)).toBe(true); // own 10s edge refills it
+  });
+
+  it('an unregistered class fails closed (no toast), never a crash and never a grant', () => {
+    const allow = createToastBudgets({ hub: { limit: 1, windowMs: 1_000 } });
+    expect(allow('hub', 0)).toBe(true);
+    expect(allow('hub', 0)).toBe(false);
+    // @ts-expect-error — deliberately outside the typed class union
+    expect(allow('nonexistent-surface', 0)).toBe(false);
+  });
+});
+
 describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', () => {
   // M-WINDOWS-40 moved the construction path into the single notifyUser
   // gate (the three autoUpdater arms previously bypassed the pref). The
@@ -122,19 +167,21 @@ describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', (
     const handlerStart = mainSource.indexOf("ipcMain.handle('notification:show'");
     expect(handlerStart).toBeGreaterThan(-1);
     const handlerSlice = mainSource.slice(handlerStart, handlerStart + 1600); // m4/m6 guards grew the handler body
-    expect(handlerSlice).toMatch(/return notifyUser\(raw\?\.title, raw\?\.body, \{\s*throttle: true,/);
+    // windows-040 rotation: the boolean flag became a declared class — the
+    // renderer-facing path keeps the M-WINDOWS-33 budget, now as ITS OWN.
+    expect(handlerSlice).toMatch(/return notifyUser\(raw\?\.title, raw\?\.body, \{\s*budget: 'renderer',/);
     // The click extras stay handler-local (the deep-link prefix contract).
     // m6: the routed value is the typeof-string-validated clickAction.
     expect(handlerSlice).toMatch(/handleDeepLinkUrl\(`phlix:\/\/internal\$\{routeTo\}`\)/);
   });
 
-  it('every autoUpdater arm routes through notifyUser, unthrottled but pref-gated', () => {
+  it('every autoUpdater arm routes through notifyUser, on its own budget, pref-gated', () => {
     // S-windows-03 (phlix-windows-011) rotation: the update-downloaded arm's
     // body moved into the exported handleUpdateDownloaded (declared ABOVE the
     // arms, delegated at registration). The slice now starts at that
     // definition so the pipeline law keeps its teeth — stripping notifyUser
-    // (or throttle:false) from the extracted handler reddens this pin exactly
-    // as it did when the call sat inline.
+    // (or the windows-040 budget:'updater' class) from the extracted handler
+    // reddens this pin exactly as it did when the call sat inline.
     const updaterArms = mainSource.slice(
       mainSource.indexOf('export function handleUpdateDownloaded'),
       mainSource.indexOf("autoUpdater.on('error'")
@@ -153,8 +200,60 @@ describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', (
     expect(manualReplies.length).toBe(2);
     // No raw construction survives in any updater arm (M-WINDOWS-40).
     expect(updaterArms).not.toMatch(/new Notification\(/);
-    // Trusted low-rate origins must not share the renderer flood budget.
-    // (Both direct calls carry it; the dialog fallback is outside any budget.)
-    expect((updaterArms.match(/throttle: false/g) || []).length).toBe(2);
+    // windows-040 rotation: the trusted origins no longer opt OUT of every
+    // budget — they draw on their OWN bounded window ('updater'), so neither
+    // direction of cross-talk is possible: a renderer flood cannot mute them
+    // and they cannot mute anyone. (Both direct calls carry it; the dialog
+    // fallback is outside any budget.)
+    expect((updaterArms.match(/budget: 'updater'/g) || []).length).toBe(2);
+  });
+});
+
+describe('per-surface toast budget wiring (windows-040)', () => {
+  it('the registry gives every user-facing toast class its own bounded window', () => {
+    const registryStart = mainSource.indexOf('const NOTIFICATION_TOAST_BUDGETS = {');
+    expect(registryStart).toBeGreaterThan(-1);
+    const registry = mainSource.slice(registryStart, mainSource.indexOf('\n} as const;', registryStart) + 11);
+    // The four classes the finding + acceptance name — each declared with its
+    // OWN windowed entry, plus the two other throttled surfaces the shared
+    // cap used to cover. The hostile-stream renderer class keeps the
+    // M-WINDOWS-33 numbers verbatim.
+    expect(registry).toMatch(/renderer: \{ limit: 8, windowMs: 60_000 \}/);
+    expect(registry).toMatch(/'cert-error': \{ limit: 8, windowMs: 60_000 \}/);
+    expect(registry).toMatch(/updater: \{ limit: 30, windowMs: 60_000 \}/);
+    expect(registry).toMatch(/'net-load': \{ limit: 8, windowMs: 60_000 \}/);
+    expect(registry).toMatch(/hub: \{ limit: 8, windowMs: 60_000 \}/);
+    expect(registry).toMatch(/'blocked-download': \{ limit: 2, windowMs: 60_000 \}/);
+  });
+
+  it('notifyUser spends the CALLER-DECLARED class budget, not a shared one', () => {
+    const fnStart = mainSource.indexOf('function notifyUser(');
+    const gateAt = mainSource.indexOf('allowNotificationToast(options.budget, Date.now())', fnStart);
+    const constructAt = mainSource.indexOf('new Notification(', fnStart);
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(gateAt).toBeLessThan(constructAt);
+  });
+
+  it('no call site still passes a boolean throttle flag (the shared-cap shape is dead)', () => {
+    // A leftover `throttle: true|false` would mean a surface bypassing the
+    // per-class registry — exactly the windows-040 bug re-opening.
+    expect(mainSource).not.toMatch(/throttle: (true|false)/);
+  });
+});
+
+describe('m14 blocked-download hint (windows-070)', () => {
+  it('the will-download listener keeps preventDefault and names the blocked origin', () => {
+    const listenerStart = mainSource.indexOf("downloadEmitter.on('will-download'");
+    expect(listenerStart).toBeGreaterThan(-1);
+    const listener = mainSource.slice(listenerStart, mainSource.indexOf('\n  });', listenerStart));
+    const preventAt = listener.indexOf('event.preventDefault()');
+    const hintAt = listener.indexOf("notifyUser(t('net.downloadTitle')");
+    expect(preventAt).toBeGreaterThan(-1);
+    expect(hintAt).toBeGreaterThan(preventAt); // denial first, diagnosis second
+    expect(listener).toMatch(/budget: 'blocked-download'/);
+    // M-WINDOWS-44 governs the TOAST too: the hint carries the scheme+host
+    // summary, never the raw URL (a path may carry a token).
+    expect(listener).toContain('summarizeUrlForLog(url)');
+    expect(listener).not.toMatch(/downloadBody', \{ url \}/);
   });
 });
