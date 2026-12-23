@@ -75,3 +75,50 @@ describe('static boot splash (M-WINDOWS-01)', () => {
     expect(smoke).toMatch(/#boot-splash.*detached/s);
   });
 });
+
+// S-win-014 (review windows-012): the pre-JS splash is only the FIRST paint.
+// boot() used to await the version gate serially before anything else
+// existed, so on a slow/unreachable saved server the window held nothing but
+// this static splash for up to the full 5s timeout. The cure keeps the gate
+// (enforcement unchanged — main.test.ts pins the verdict paths) and moves the
+// RENDERING: boot() pins the locale, mounts the boot shell (which retires the
+// splash and shows the localized 'checking server…' status), and only THEN
+// awaits the verdict. Pins here are static order guards; the behavioral
+// deferred-promise proof lives in main.test.ts.
+describe('boot shell before the version gate (S-win-014)', () => {
+  it('boot() mounts the shell BEFORE awaiting the gate verdict', () => {
+    const mountAt = mainTs.indexOf('mountBootShell(');
+    const gateAt = mainTs.indexOf('await checkVersion()');
+    expect(mountAt, 'boot() must mount the shell').toBeGreaterThan(-1);
+    expect(gateAt, 'the serial gate await is still there (enforcement law)').toBeGreaterThan(-1);
+    expect(mountAt, 'shell paint must precede the gate await').toBeLessThan(gateAt);
+  });
+
+  it('the locale pass precedes the shell mount — the status label is localized, not English-by-accident', () => {
+    const localeAt = mainTs.indexOf('setWindowLocale(locale)');
+    const shellAt = mainTs.indexOf('mountBootShell(');
+    expect(localeAt).toBeGreaterThan(-1);
+    expect(localeAt, 'catalog pinned before tWin reads it').toBeLessThan(shellAt);
+    // The shell's label is the catalog key, never a hardcoded string.
+    expect(mainTs.slice(shellAt, shellAt + 60)).toContain("tWin('boot.checkingServer')");
+  });
+
+  it('every window owner retires the shell: Vue mount, incompatible screen, boot-failure panel', () => {
+    // Three call sites + the import — a fourth surface that forgot to retire
+    // the fixed overlay would cover it forever (same law as the splash).
+    expect(mainTs.match(/removeBootShell\(\)/g)?.length ?? 0).toBe(3);
+    // The mount-site retirement sits with the splash removal (same task).
+    const mountIdx = mainTs.indexOf("app.mount('#phlix-app')");
+    expect(mountIdx).toBeGreaterThan(-1);
+    const between = mainTs.slice(mountIdx, mountIdx + 400);
+    expect(between).toMatch(/getElementById\('boot-splash'\)[\s\S]*\.remove\(\);\s*\n\s*(\/\/[^\n]*\n\s*)*removeBootShell\(\)/);
+  });
+
+  it('the gate verdict still blocks the app UI (enforcement law pin survives the reorder)', () => {
+    // The early-return arm must still render the incompatible screen — the
+    // reorder moved WHEN the shell paints, never WHAT a refusal does.
+    const gate = mainTs.match(/if \(!versionCheck\.compatible\) \{([\s\S]*?)\n {4}\}/);
+    expect(gate, 'version-gate block shape changed — re-check the enforcement pin').not.toBeNull();
+    expect(gate![1]).toContain('renderIncompatibleServerScreen(versionCheck');
+  });
+});

@@ -59,7 +59,11 @@ export const WIN_EN = {
     failTitle: 'Phlix could not start',
     failMessage: 'The application failed to load what it needs to open. Secure storage may be unavailable, or the installation damaged. Trying again often helps; otherwise reinstall Phlix for Windows.',
     failRetry: 'Try again',
-    checking: 'Checking…'
+    checking: 'Checking…',
+    // S-win-014 (windows-012): the boot shell's pre-verdict status line —
+    // visible prose (unlike the pre-JS splash), rendered before the version
+    // gate resolves.
+    checkingServer: 'Checking server…'
   },
   // M-WINDOWS-11 (review windows__casualgamer m11): the player-overlay surface
   // (SleepTimer + PiPButton) shipped hardcoded English while everything else

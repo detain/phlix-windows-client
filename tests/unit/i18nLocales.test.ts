@@ -531,12 +531,12 @@ describe.skipIf(!SIBLING_PRESENT)(
 // ---------------------------------------------------------------------------
 
 describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leaks', () => {
-  it('every locale table has EXACTLY the 44 English keys — 17 nav + 12 boot + 3 deeplink + 12 overlay (both directions)', () => {
+  it('every locale table has EXACTLY the 45 English keys — 17 nav + 13 boot + 3 deeplink + 12 overlay (both directions)', () => {
     const reference = keySet(WIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(WIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_WIN.size).toBe(44);
+    expect(EN_WIN.size).toBe(45);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {
@@ -616,7 +616,13 @@ describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leak
     // No pin site may bypass the seam by assigning documentElement.lang itself
     // (two writers drift); the seam is the only writer.
     expect(mainSrc).not.toMatch(/documentElement\.lang\s*=/);
-    expect(mainSrc.match(/setWindowLocale\(/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    // S-win-014 (windows-012): the census is 3 honest sites — the boot pass
+    // (now hoisted ABOVE the version gate so the pre-verdict shell can carry
+    // a localized label), the connection-recheck arm, and the boot-failure
+    // panel. The incompatible-server early return's own pin folded into the
+    // hoisted pass; bootSplash.test.ts pins the new order (locale pass before
+    // shell mount) so the pass can never drift back under the gate.
+    expect(mainSrc.match(/setWindowLocale\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
     expect(readFileSync(join(HERE, '../../', 'src/renderer/index.html'), 'utf8')).toMatch(/<html lang="en">/);
   });
 

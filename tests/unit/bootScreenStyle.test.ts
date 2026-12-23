@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  BOOT_SHELL_ID,
   RECOVERY_BUTTON_CLASS,
   applyFailureScreenContainer,
+  mountBootShell,
+  removeBootShell,
   setRecoveryBusy,
   styleRecoveryButton
 } from '@/bootScreenStyle';
@@ -51,5 +54,57 @@ describe('bootScreenStyle (WIN-22/WIN-23)', () => {
     expect(b.getAttribute('style')).toContain('background:#1a1a2e');
     expect(b.getAttribute('style')).toContain('position:fixed');
     expect(a.getAttribute('style')).not.toContain('position:fixed');
+  });
+});
+
+// S-win-014 (review windows-012): the JS-mounted boot shell — the pre-verdict
+// surface boot() paints BEFORE awaiting the version gate, so a slow server
+// shows the shell + localized 'checking server…' status instead of the
+// static splash alone. These pins hold the chrome contract; the ordering
+// (shell before gate, retirement at every window owner) is pinned
+// statically in bootSplash.test.ts and behaviorally in main.test.ts.
+describe('boot shell (S-win-014)', () => {
+  it('mounts a role=status region carrying the handed label as a body sibling of #phlix-app', () => {
+    const app = document.createElement('div');
+    app.id = 'phlix-app';
+    document.body.appendChild(app);
+    const shell = mountBootShell('Checking server…');
+    expect(shell).not.toBeNull();
+    expect(shell!.id).toBe(BOOT_SHELL_ID);
+    expect(shell!.getAttribute('role')).toBe('status');
+    expect(shell!.getAttribute('aria-label')).toBe('Checking server…');
+    expect(shell!.textContent).toContain('Checking server…');
+    // Sibling of (never inside) the mount point — the smoke leg treats
+    // children of #phlix-app as the "renderer booted" proof.
+    expect(shell!.parentElement).toBe(document.body);
+    expect(app.children.length).toBe(0);
+  });
+
+  it('retires the pre-JS splash in the same call — the window never shows an empty frame between them', () => {
+    const splash = document.createElement('div');
+    splash.id = 'boot-splash';
+    document.body.appendChild(splash);
+    mountBootShell('Checking server…');
+    expect(document.getElementById('boot-splash'), 'splash must yield to the shell').toBeNull();
+    expect(document.getElementById(BOOT_SHELL_ID)).not.toBeNull();
+  });
+
+  it('is idempotent by element id — re-boots (Retry/Change-server) never stack shells', () => {
+    expect(mountBootShell('Checking server…')).not.toBeNull();
+    expect(mountBootShell('Checking server…'), 'second mount must no-op').toBeNull();
+    expect(document.querySelectorAll(`#${BOOT_SHELL_ID}`).length).toBe(1);
+  });
+
+  it('removeBootShell retires it and no-ops when no shell is mounted (browser-dev boots)', () => {
+    expect(() => removeBootShell()).not.toThrow();
+    mountBootShell('x');
+    removeBootShell();
+    expect(document.getElementById(BOOT_SHELL_ID)).toBeNull();
+  });
+
+  it('the handed label reaches the DOM as text only — never parsed as HTML', () => {
+    const shell = mountBootShell('<img src=x onerror="steal()">');
+    expect(shell!.querySelector('img')).toBeNull();
+    expect(shell!.textContent).toContain('onerror');
   });
 });

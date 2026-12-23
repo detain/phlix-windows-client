@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import * as path from 'path';
 import log from 'electron-log';
+import { BOOT_SHELL_ID, removeBootShell } from '@/bootScreenStyle';
 
 // --- Module mocks -----------------------------------------------------------
 // CSS side-effect imports are meaningless under jsdom — stub them out.
@@ -538,6 +539,98 @@ describe('boot (renderer entry)', () => {
     // to mount is straight-line. Restated: NO silent-return arm exists
     // outside the rendered one — the retry-failure branch above cannot
     // return early either (it re-renders or re-runs boot()).
+  });
+
+  // ---------------------------------------------------------------------------
+  // S-win-014 (review windows-012): the shell mounts BEFORE the gate resolves.
+  // The finding: boot() awaited the version check serially before any UI
+  // existed — worst case 5s of nothing but the static pre-JS splash on a
+  // slow/unreachable server. The gate stays law (the enforcement pins above
+  // are untouched); the cure is rendering order. Both pins drive the gate
+  // with a DEFERRED promise the test controls (phlix-windows-021 causality
+  // law — zero wall-clock sleeps): while the verdict is pending the shell +
+  // its 'checking server…' status must already be in the DOM and the app
+  // must NOT have mounted; when it settles, the verdict applies exactly as
+  // it always did — compatible completes the mount, incompatible still
+  // blocks the app UI and hands the window to the persistent screen.
+  // ---------------------------------------------------------------------------
+
+  /** api whose gate answer is a promise only the test can release. */
+  function makeDeferredGateApi() {
+    let releaseGate!: (verdict: unknown) => void;
+    const gate = new Promise<unknown>((resolve) => {
+      releaseGate = resolve;
+    });
+    return {
+      releaseGate,
+      api: {
+        hubGetConfig: vi.fn(async () => ({
+          hubUrl: 'https://hub.example.com',
+          activeServerId: null,
+          connectionMode: 'hub'
+        })),
+        getDeviceId: vi.fn(async () => 'device-shell'),
+        getServerUrl: vi.fn(async () => null),
+        checkServerVersion: vi.fn(() => gate)
+      }
+    };
+  }
+
+  it('S-win-014: with the gate pending, the shell + checking-server status render first; a compatible verdict then completes the mount', async () => {
+    const { releaseGate, api } = makeDeferredGateApi();
+    setElectronApi(api);
+    removeBootShell(); // determinism: no leaked shell from an earlier boot()
+    const mod = await import('@/main');
+    const container = document.createElement('div');
+    container.id = 'phlix-app';
+    document.body.appendChild(container);
+    try {
+      const bootPromise = mod.boot();
+      // The shell mounts in the same synchronous task that starts the gate
+      // await; waitFor only lets the config-IPC microtasks land.
+      await vi.waitFor(() =>
+        expect(document.getElementById(BOOT_SHELL_ID), 'the shell must paint while the verdict is pending').not.toBeNull()
+      );
+      expect(document.getElementById(BOOT_SHELL_ID)!.textContent).toContain('Checking server…');
+      expect(api.checkServerVersion).toHaveBeenCalled();
+      expect(mountSpy, 'the app must NOT mount before the verdict').not.toHaveBeenCalled();
+
+      releaseGate(OK_VERDICT);
+      await bootPromise;
+      expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
+      expect(document.getElementById(BOOT_SHELL_ID), 'the mount retires the shell in the same task').toBeNull();
+    } finally {
+      container.remove();
+      removeBootShell();
+    }
+  });
+
+  it('S-win-014: an incompatible verdict still blocks the app UI — the shell hands the window to the screen with zero gap', async () => {
+    const { releaseGate, api } = makeDeferredGateApi();
+    setElectronApi(api);
+    removeBootShell();
+    const mod = await import('@/main');
+    const container = document.createElement('div');
+    container.id = 'phlix-app';
+    document.body.appendChild(container);
+    try {
+      const bootPromise = mod.boot();
+      await vi.waitFor(() => expect(document.getElementById(BOOT_SHELL_ID)).not.toBeNull());
+      // Still pending: nothing app-shaped exists yet.
+      expect(createPhlixApp).not.toHaveBeenCalled();
+
+      releaseGate(TOO_OLD);
+      await bootPromise;
+      // Enforcement law holds across the reorder: blocked means blocked.
+      expect(createPhlixApp, 'no Vue app over a server we refuse to talk to').not.toHaveBeenCalled();
+      expect(mountSpy).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alert"]'), 'the screen owns the window').not.toBeNull();
+      expect(container.textContent).toContain('1.0.7');
+      expect(document.getElementById(BOOT_SHELL_ID), 'the screen retires the shell in the same task').toBeNull();
+    } finally {
+      container.remove();
+      removeBootShell();
+    }
   });
 
   it('uses the persisted direct server URL when hub is not configured', async () => {

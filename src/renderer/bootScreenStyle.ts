@@ -15,6 +15,9 @@ export const RECOVERY_BUTTON_CLASS = 'phlix-recovery-btn';
 /** S-windows-06: element id the plaintext-custody notice is deduplicated by. */
 export const CUSTODY_NOTICE_ID = 'phlix-custody-notice';
 
+/** S-win-014 (windows-012): element id the pre-gate boot shell is deduplicated by. */
+export const BOOT_SHELL_ID = 'phlix-boot-shell';
+
 /**
  * S-windows-06 (APPSEC R-002): fixed literal — the i18n catalogs live
  * outside this module's lock set, and the bootScreenStyle contract admits
@@ -130,4 +133,64 @@ export function mountPlaintextCustodyNotice(doc: Document = document): HTMLEleme
 
   doc.body.appendChild(bar);
   return bar;
+}
+
+/**
+ * S-win-014 (review windows-012): the JS-mounted boot shell — the pre-verdict
+ * surface boot() paints BEFORE it awaits the version gate, so a slow or
+ * unreachable server shows the shell and its localized 'checking server…'
+ * status instead of the static splash alone (worst case ~5s while the gate sat
+ * unresolved). It is a SIBLING of #phlix-app (never inside — the smoke leg
+ * treats children of the mount point as the "renderer booted" proof), and it
+ * retires in the same synchronous task that hands the window to its successor
+ * (the Vue mount, the incompatible-server screen or the boot-failure panel),
+ * so there is no visible-regression window between shell and verdict surface.
+ *
+ * Idempotent BY ELEMENT ID like the custody notice: re-boots (Retry /
+ * Change-server) never stack copies. The localized status line is a caller-
+ * handed catalog label (this module admits only fixed literals and those);
+ * everything else is fixed chrome. `doc` is injectable so the surface is
+ * pinned in a node-environment test without a DOM library.
+ */
+export function mountBootShell(statusLabel: string, doc: Document = document): HTMLElement | null {
+  if (doc.getElementById(BOOT_SHELL_ID)) {
+    return null; // a copy is already on screen — re-boots never stack shells
+  }
+  // The shell replaces the pre-JS splash the moment it lands — same task, so
+  // the paint order never shows an empty frame between the two.
+  doc.getElementById('boot-splash')?.remove();
+
+  const shell = doc.createElement('div');
+  shell.id = BOOT_SHELL_ID;
+  shell.setAttribute('role', 'status');
+  shell.setAttribute('aria-label', statusLabel);
+  shell.setAttribute('style', [
+    'position:fixed', 'inset:0', 'z-index:1',
+    'display:flex', 'flex-direction:column', 'align-items:center', 'justify-content:center', 'gap:18px',
+    'background:var(--launch-bg, #1a1a2e)', 'color:#e8e8f0',
+    'font-family:system-ui,-apple-system,"Segoe UI",sans-serif', 'text-align:center'
+  ].join(';') + ';');
+
+  const wordmark = doc.createElement('span');
+  wordmark.textContent = 'Phlix';
+  wordmark.setAttribute('style', 'font-size:26px;font-weight:600;letter-spacing:0.06em;');
+  shell.appendChild(wordmark);
+
+  const status = doc.createElement('span');
+  status.setAttribute('style', 'font-size:14px;opacity:0.85;');
+  status.textContent = statusLabel;
+  shell.appendChild(status);
+
+  doc.body.appendChild(shell);
+  return shell;
+}
+
+/**
+ * S-win-014: retire the boot shell. Call from EVERY surface that takes
+ * ownership of the window (Vue mount, incompatible screen, boot-failure
+ * panel) — the shell is a fixed overlay and would otherwise cover its
+ * successor. No-op when the shell never mounted (browser-dev boots).
+ */
+export function removeBootShell(doc: Document = document): void {
+  doc.getElementById(BOOT_SHELL_ID)?.remove();
 }

@@ -54,7 +54,8 @@ export const WIN_DE = {
     failTitle: 'Phlix konnte nicht starten',
     failMessage: 'Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix for Windows neu installieren.',
     failRetry: 'Erneut versuchen',
-    checking: 'Prüfe…'
+    checking: 'Prüfe…',
+    checkingServer: 'Server wird geprüft…'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

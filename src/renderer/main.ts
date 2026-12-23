@@ -34,7 +34,7 @@ import type { WindowOwnMessageKey } from './i18n/windows-own';
 import log from 'electron-log';
 import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
-import { applyFailureScreenContainer, mountPlaintextCustodyNotice, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
+import { applyFailureScreenContainer, mountBootShell, mountPlaintextCustodyNotice, removeBootShell, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
 import { startLaunchThemeReporter } from './launchThemeReporter';
 import {
   SafeStorageTokenStore,
@@ -428,6 +428,9 @@ function renderIncompatibleServerScreen(
   // will retire the pre-JS boot splash — remove it here or it covers the
   // incompatibility message forever.
   document.getElementById('boot-splash')?.remove();
+  // S-win-014: same law, same synchronous task, for the boot shell this
+  // screen replaces (it mounted before the version gate awaited here).
+  removeBootShell();
   document.title = tWin('boot.incompatibleTitle');
   applyFailureScreenContainer(container);
 
@@ -683,6 +686,23 @@ export async function boot(): Promise<void> {
     }
   }
 
+  // i18n: resolve the locale (VITE_PHLIX_LOCALE → navigator.language → 'en') and
+  // hand @phlix/ui only the client's override map for it. Undefined means
+  // "nothing to override" — the key is omitted so ui renders its English
+  // defaults untouched (byte-identical to every pre-seam build).
+  // S-win-014 (windows-012): this block MOVED — it now runs BEFORE the version
+  // gate because the pre-verdict boot shell carries a localized status label,
+  // and tWin() reads the catalog pinned here. Same seam, same values, earlier.
+  const locale = resolveLocale();
+  const messages = messagesForLocale(locale);
+  // Same tag drives the windows-own nav catalog (buildMenu labels the ui seam
+  // cannot reach) BEFORE the menu is assembled below.
+  const windowLocale = setWindowLocale(locale);
+  log.info(`[Boot] UI locale: ${locale}${messages ? ' (client message overrides applied)' : ''}`);
+  if (windowLocale !== 'en') {
+    log.info(`[Boot] Windows-own nav catalog: ${windowLocale}`);
+  }
+
   // W7.6: Enforce minimum server version (1.1.0) before mounting the renderer.
   // Design decision, UNCHANGED by M-WINDOWS-02: fail-open for unknown servers.
   // Pre-1.1.0 servers that don't implement the root /system/info endpoint may
@@ -698,7 +718,19 @@ export async function boot(): Promise<void> {
   // version gate"). A hung address no longer pays for the detector's serial
   // re-probe storm (was up to ~10-15s); the /health hub confirmation runs
   // only for hosts that already ANSWERED /system/info without a usable route.
+  //
+  // S-win-014 (review windows-012): the shell paints FIRST, then the verdict
+  // applies. The await above is law (M-WINDOWS-16: enforcement IS the serial
+  // check) — what used to be self-inflicted was the rendering: on a slow or
+  // unreachable saved server the window held nothing but the static pre-JS
+  // splash (brand + spinner, zero prose) for up to the full 5s timeout. The
+  // localized boot shell now mounts synchronously before the await, and every
+  // surface that takes ownership of the window (the Vue mount, the
+  // incompatible-server screen, the boot-failure panel) retires it in the
+  // SAME synchronous task — so there is no visible-regression window between
+  // shell and verdict surface.
   if (api) {
+    mountBootShell(tWin('boot.checkingServer'));
     // M-WINDOWS-16: the SAME closure serves the initial gate and every Retry
     // click — one check, one policy (src/main/versionCheck.ts stays the SSOT;
     // retry changes rendering, never verdicts).
@@ -717,9 +749,9 @@ export async function boot(): Promise<void> {
       // showNotification is pref-gated, payload-capped and rate-limited
       // main-side (M-WINDOWS-33/40); this boot path is its consumer, which
       // is exactly the orphan-class answer this batch's inventory pins.
-      // The regular setWindowLocale below never runs on this early-return
-      // path, so pin the locale here before tWin reads it.
-      setWindowLocale(resolveLocale());
+      // (S-win-014: the locale pin this arm used to carry lived here because
+      // the regular pass ran BELOW the gate; the pass moved above it, so the
+      // catalog is already pinned when tWin reads below.)
       try {
         void api.showNotification?.(tWin('boot.incompatibleTitle'), tWin('boot.incompatibleIntro'));
       } catch (err) {
@@ -741,20 +773,6 @@ export async function boot(): Promise<void> {
   });
 
   const isHub = appMode === 'hub';
-
-  // i18n: resolve the locale (VITE_PHLIX_LOCALE → navigator.language → 'en') and
-  // hand @phlix/ui only the client's override map for it. Undefined means
-  // "nothing to override" — the key is omitted so ui renders its English
-  // defaults untouched (byte-identical to every pre-seam build).
-  const locale = resolveLocale();
-  const messages = messagesForLocale(locale);
-  // Same tag drives the windows-own nav catalog (buildMenu labels the ui seam
-  // cannot reach) BEFORE the menu is assembled below.
-  const windowLocale = setWindowLocale(locale);
-  log.info(`[Boot] UI locale: ${locale}${messages ? ' (client message overrides applied)' : ''}`);
-  if (windowLocale !== 'en') {
-    log.info(`[Boot] Windows-own nav catalog: ${windowLocale}`);
-  }
 
   // M-WINDOWS-04 rider, second leg (tag-wave C4, @phlix/ui v0.99.12): the
   // SyncPlay socket hint. Server mode ONLY — in hub mode the same wsUrl seam
@@ -941,7 +959,9 @@ export async function boot(): Promise<void> {
   // M-WINDOWS-01: Vue owns the window now — retire the pre-JS boot splash.
   // S-windows-07: first act after the mount (bootSplash.test.ts pins this
   // window at 400 chars; unrelated wiring had crept the removal past it).
+  // S-win-014: the boot shell retires in the same task.
   document.getElementById('boot-splash')?.remove();
+  removeBootShell();
 
   // WIN-52: mirror the active theme's --bg to main for next launch's window chrome.
   // phlix-windows-040: the returned unsubscribe is registered in the renderer
@@ -1064,6 +1084,9 @@ export function renderBootFailure(): void {
   // exactly as the incompatible-server early-return does.
   setWindowLocale(resolveLocale());
   document.getElementById('boot-splash')?.remove();
+  // S-win-014: a boot that died AT the gate await leaves the shell mounted —
+  // this panel owns the window now and retires it in the same task.
+  removeBootShell();
   if (document.getElementById('boot-failure')) return; // already surfaced
   const panel = document.createElement('div');
   panel.id = 'boot-failure';
