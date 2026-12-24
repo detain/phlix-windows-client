@@ -123,12 +123,17 @@ jobs:
 
   # S-windows-31: this job is the former test.yml `test` job — the full matrix
   # test suite (ubuntu + Windows) with the coverage leg. The old ubuntu-only
-  # duplicate is gone: one vitest run per OS per push, not two.
+  # workflow duplicate is gone. windows-066 / S-win-047 rotated the duplicate
+  # that survived inside THIS job: the bare `npm test` step and the
+  # ubuntu-only `npm test -- --coverage` step collapsed into ONE coverage run
+  # that both OS legs execute — ubuntu pays the suite once, not twice, and
+  # the vitest lines:85 threshold now fires on the Windows leg too.
   test:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     # M-WINDOWS-25: bounded jobs. Windows npm ci (Electron download) + build +
-    # two test passes + coverage historically lands near 15 min; 30 is headroom.
+    # one test pass with coverage historically lands near 15 min; 30 is
+    # headroom. (windows-066: the second bare pass is gone, the ceiling stays.)
     timeout-minutes: 30
 
     strategy:
@@ -180,19 +185,21 @@ jobs:
       - name: Build app
         run: npm run build
 
-      - name: Run tests
-        run: npm test
-
+      # windows-066 / S-win-047: ONE suite run per leg, with coverage, on
+      # BOTH OS legs. The old shape ran bare `npm test` everywhere and then
+      # re-ran the entire suite under --coverage on the ubuntu leg only —
+      # double cost where the matrix already runs two OSes, and the
+      # thresholds block in vitest.config.mts could never fire on Windows.
       - name: Run tests with coverage
         run: npm test -- --coverage
-        # NOTE: this MUST be matrix.os, not runner.os. `runner.os` evaluates to
-        # Linux/Windows/macOS and can NEVER equal 'ubuntu-26.04', so the old
-        # runner.os condition was always false and these steps never ran once.
-        if: matrix.os == 'ubuntu-26.04' && matrix.node-version == '24.x'
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        # NOTE: matrix.os, not runner.os — see the coverage step above.
+        # NOTE: this MUST be matrix.os, not runner.os. `runner.os` evaluates to
+        # Linux/Windows/macOS and can NEVER equal 'ubuntu-26.04', so a
+        # runner.os condition was always false and these uploads never ran
+        # once. The uploads stay ubuntu-only (one lcov.info is enough); the
+        # coverage RUN itself above is deliberately ungated (both legs).
         if: matrix.os == 'ubuntu-26.04' && matrix.node-version == '24.x'
         with:
           files: ./coverage/lcov.info

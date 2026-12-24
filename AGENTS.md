@@ -78,7 +78,7 @@ The page VIEWS and base routing come from `createPhlixApp` (`@phlix/ui`'s router
 ## TypeScript configs
 
 - `tsconfig.json` — renderer; `extends @vue/tsconfig/tsconfig.dom.json`; `module: ESNext`, `moduleResolution: bundler`, `noEmit: true`, `lib: [ES2020, DOM, DOM.Iterable]`, `jsx: "preserve"` + `jsxImportSource: "vue"` (the pair the local `.tsx` overlay components compile with — never strip it). Renderer typecheck via `vue-tsc --noEmit`.
-- `tsconfig.main.json` — main + preload; `module: CommonJS`, `target: ES2020`, `outDir: dist`, `composite: true`. Referenced from `tsconfig.json`.
+- `tsconfig.main.json` — main + preload; `module: CommonJS`, `target: ES2024` (the Electron 45 / Node 24 runtime), `outDir: dist`, `composite: true`. Referenced from `tsconfig.json`.
 
 ## Build & packaging
 

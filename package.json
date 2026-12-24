@@ -87,7 +87,13 @@
     "files": [
       "dist/**",
       "!dist/**/*.d.ts",
-      "build/**",
+      "build/icon.ico",
+      "build/icon.png",
+      "build/thumbar-previous.png",
+      "build/thumbar-play.png",
+      "build/thumbar-pause.png",
+      "build/thumbar-next.png",
+      "build/appx/**",
       "package.json"
     ],
     "asar": true,

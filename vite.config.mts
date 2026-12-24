@@ -17,7 +17,13 @@ export default defineConfig({
   build: {
     outDir: '../../dist/renderer',
     emptyOutDir: true,
-    sourcemap: false,
+    // windows-066 / S-win-047: 'hidden' emits the .map files (they ride the
+    // asar via build.files' dist/** entry) WITHOUT a sourceMappingURL comment
+    // in the bundle. The forwarded renderer faults (shell:renderer-error)
+    // carry lineno/colno of the SHIPPED file — with maps shipped alongside,
+    // those coordinates stay reproducible to source, while devtools never
+    // fetches them and the served JS leaks no source paths.
+    sourcemap: 'hidden',
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'src/renderer/index.html')

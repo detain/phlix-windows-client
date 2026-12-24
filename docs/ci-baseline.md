@@ -150,7 +150,7 @@ Master-only: the retired main/develop trigger entries could never fire in this m
 
 - **lint** (ubuntu-26.04): `npm ci` → `npm run lint`
 - **typecheck** (ubuntu-26.04): `npm ci` → build main project → `vue-tsc --noEmit` → `tsc -p tsconfig.main.json --noEmit` → `vue-tsc --noEmit -p tsconfig.test.json`
-- **test** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → `npm run build` → `npm test` → `npm test -- --coverage` + Codecov/Codacy upload on the ubuntu leg (uploads are best-effort by the documented token posture)
+- **test** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → `npm run build` → `npm test -- --coverage` on BOTH legs (windows-066 / S-win-047: one suite run per leg — the old bare `npm test` + ubuntu-only coverage re-run doubled the matrix cost) + Codecov/Codacy upload on the ubuntu leg (uploads are best-effort by the documented token posture)
 - **smoke** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → Playwright install → `npm run build` → `npm run smoke` (with xvfb-run on Linux)
 - **audit** (ubuntu-26.04): `node scripts/audit-gate.mjs` — the allow-list hard gate; its only list source is the `ALLOWED_ADVISORIES` constant in the script
 - **build** (windows-2025, needs: [lint, typecheck, test, smoke, audit]): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` → `npm run build:electron` → electron-builder (NSIS x64 + APPX x64/ARM64 legs)
