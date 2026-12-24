@@ -91,8 +91,11 @@ describe('PlayerSupplement', () => {
     });
     await nextTick();
 
-    // Should render the overlay controls
-    expect(wrapper.find('.sleep-timer-mock').exists()).toBe(true);
+    // S-win-013: jsdom reports no PiP support, so the vendored PiP button
+    // cannot render and the local PiPButton fallback shows. The local
+    // SleepTimer is gated off unconditionally (the vendored one always renders).
+    // Should render the PiP fallback control only.
+    expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
     expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
   });
 
@@ -123,7 +126,8 @@ describe('PlayerSupplement', () => {
     await nextTick();
 
     // Overlay should appear immediately without any timer delay
-    expect(wrapper.find('.sleep-timer-mock').exists()).toBe(true);
+    // (S-win-013: the local SleepTimer is gated off; the PiP fallback renders).
+    expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
     expect(setIntervalSpy).not.toHaveBeenCalled();
   });
 
@@ -181,7 +185,8 @@ describe('PlayerSupplement', () => {
     await mockRouter.push('/app/player/321');
     const wrapper = mount(PlayerSupplement, { global: { stubs: { teleport: true }, plugins: [mockRouter] } });
     // no nextTick, no afterEach callback fired
-    expect(wrapper.find('.sleep-timer-mock').exists()).toBe(true);
+    // (S-win-013: the local SleepTimer is gated off; the PiP fallback renders).
+    expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
   });
 
   it('WIN-51: fades after 3s pointer idle, reveals on move, focus summons', async () => {
@@ -218,6 +223,56 @@ describe('PlayerSupplement', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // S-win-013: reconcile the local SleepTimer/PiP overlays with the vendored
+  // player's OWN controls. Evidence, @phlix/ui v1.1.1
+  // dist/PlayerPage-CruPMnW3.js: the vendored SleepTimer renders
+  // UNCONDITIONALLY inside .player__controls (:3325) and the vendored PiP
+  // button renders iff document.pictureInPictureEnabled === true (:3360,
+  // seeded :3049). Where that machinery renders, the local duplicate must
+  // stay gated off so exactly one control set shows.
+  describe('S-win-013 vendored sleep/PiP reconciliation gate', () => {
+    const setPiPSupported = (supported: boolean) => {
+      Object.defineProperty(document, 'pictureInPictureEnabled', {
+        value: supported,
+        configurable: true
+      });
+    };
+
+    afterEach(() => {
+      delete (document as Document & { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
+    });
+
+    it('gates the local SleepTimer off on the player route (the vendored one always renders)', async () => {
+      await mockRouter.push('/app/player/123');
+      const wrapper = mount(PlayerSupplement, {
+        global: { stubs: { teleport: true }, plugins: [mockRouter] }
+      });
+      await nextTick();
+      expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
+    });
+
+    it('renders nothing locally where the vendored PiP button also renders (PiP-capable runtime)', async () => {
+      setPiPSupported(true);
+      await mockRouter.push('/app/player/123');
+      const wrapper = mount(PlayerSupplement, {
+        global: { stubs: { teleport: true }, plugins: [mockRouter] }
+      });
+      await nextTick();
+      expect(wrapper.html()).toBe('');
+    });
+
+    it('keeps the local PiPButton only where the vendored PiP cannot render (PiP-less runtime)', async () => {
+      setPiPSupported(false);
+      await mockRouter.push('/app/player/123');
+      const wrapper = mount(PlayerSupplement, {
+        global: { stubs: { teleport: true }, plugins: [mockRouter] }
+      });
+      await nextTick();
+      expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
+      expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
+    });
   });
 
   // WIN-S7: a clicked button retains focus after the pointer leaves; that

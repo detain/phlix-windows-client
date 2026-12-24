@@ -1,10 +1,14 @@
 /**
  * PlayerSupplement — unified overlay panel for player UX features.
  *
- * Renders SleepTimer and PiPButton as overlays on top of the @phlix/ui
- * player when the player is active. Detects active playback via the player
- * URL route and usePlayerStore state. Skip-intro is handled by @phlix/ui's
- * own PlayerPage SkipButton which sources markers from /media/{id}/markers.
+ * S-win-013 reconciliation: the vendored @phlix/ui player (v1.1.1 PlayerPage
+ * chunk) ships its OWN sleep + PiP controls, so this panel no longer duplicates
+ * them. The local SleepTimer is gated off entirely (the vendored one always
+ * renders); the local PiPButton is kept only as a fallback for a PiP-less
+ * runtime where the vendored button cannot render — so exactly one control set
+ * shows. Detects active playback via the player route. Skip-intro is handled by
+ * @phlix/ui's own PlayerPage SkipButton which sources markers from
+ * /media/{id}/markers.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -12,7 +16,6 @@
 import { defineComponent, ref, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { getOverlayRouter } from '../overlayShared';
-import SleepTimer from './SleepTimer';
 import PiPButton from './PiPButton';
 
 /**
@@ -25,6 +28,19 @@ const PLAYER_ROUTE_NAME = 'player';
 
 /** WIN-51: pointer-idle delay before the overlay column fades out. */
 export const OVERLAY_IDLE_MS = 3000;
+
+/**
+ * S-win-013: the vendored player renders its own PiP button only when
+ * `document.pictureInPictureEnabled` is true (v1.1.1 PlayerPage chunk :3360,
+ * seeded :3049). Re-anchor on re-pin: a chunk that stops gating on this flag
+ * means the local PiPButton fallback must be revisited too.
+ */
+function vendoredPipRenders(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled === true
+  );
+}
 
 /**
  * PlayerSupplement is a Vue component that renders all P3-S4 player overlays.
@@ -47,10 +63,15 @@ const PlayerSupplement = defineComponent({
     }) ?? (() => {});
 
     // WIN-51: the column sits above the player; during fullscreen / TV playback
-    // it must not linger over the picture. The vendored player exposes no public
-    // control-visibility seam, so fade after OVERLAY_IDLE_MS of pointer idle, reveal on
-    // pointer/touch movement, and keyboard focus summons it. Timer is a one-shot
-    // setTimeout (never setInterval).
+    // it must not linger over the picture, so it fades after OVERLAY_IDLE_MS of
+    // pointer idle, reveals on pointer/touch movement, and keyboard focus summons
+    // it. Timer is a one-shot setTimeout (never setInterval).
+    //
+    // S-win-013 evidence (re-anchor on re-pin): @phlix/ui v1.1.1
+    // dist/PlayerPage-CruPMnW3.js exposes NO public control-visibility seam
+    // (0 `expose(` / `renderSlot` calls) but ships its own sleep + PiP controls
+    // (14 sleep-token + 13 pip/pictureInPicture hits) — so the local duplicates
+    // are gated off in the render below rather than layered over the vendored set.
     const visible = ref(true);
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let hasFocus = false;
@@ -119,9 +140,17 @@ const PlayerSupplement = defineComponent({
     return () => {
       if (!active.value) return null;
 
+      // S-win-013: exactly one control set renders. The vendored player
+      // (v1.1.1 PlayerPage chunk) renders its own SleepTimer unconditionally
+      // inside .player__controls (:3325), so the local SleepTimer is never
+      // shown; and its PiP button renders whenever PiP is supported (:3360),
+      // so the local PiPButton survives only as a PiP-less-runtime fallback.
+      // Where the vendored controls cover the runtime, nothing local renders.
+      if (vendoredPipRenders()) return null;
+
       return (
         <>
-          {/* Bottom-right controls: Sleep Timer + PiP */}
+          {/* Bottom-right control: PiP fallback (sleep is always vendored). */}
           <div
             style={{
               position: 'fixed',
@@ -138,7 +167,6 @@ const PlayerSupplement = defineComponent({
             onFocusin={onFocusIn}
             onFocusout={onFocusOut}
           >
-            <SleepTimer />
             <PiPButton />
           </div>
         </>
