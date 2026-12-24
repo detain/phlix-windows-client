@@ -493,11 +493,12 @@ test('packaged asar boot smoke test', async () => {
     });
 
     // ── 6. CSP violations sampled ACROSS A RELOAD ───────────────────────────
-    // The dev-entry leg attaches its console listener after the document has
-    // already committed, so it can never see a boot-parse violation
-    // (phlix-windows-022). Here the listener exists before the navigation, so
-    // a policy that the archived bundle cannot satisfy under asar reddens this
-    // leg instead of shipping.
+    // windows-022 (S-win-040) gave the dev-entry leg the same shape: its
+    // console listener is installed at CDP-handle time and a document-start
+    // securitypolicyviolation collector is wired before the navigation, so
+    // both legs now cover parse + first bundle eval — this one under the
+    // PACKAGED layout, where a policy the archived bundle cannot satisfy
+    // reddens here instead of shipping.
     const consoleViolations: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;

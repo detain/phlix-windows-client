@@ -287,7 +287,16 @@ Coverage uses `@vitest/coverage-v8`; all source including `src/main/**` and `src
 The two Playwright smoke specs are the only suite that needs a real Electron
 runtime rather than a vitest environment at all. `boot.spec.ts` is the fast dev-entry leg
 (`electron dist/main/index.js` with `PHLIX_FORCE_PRODUCTION=1` — an UNPACKAGED process).
-`asarBoot.spec.ts` (S-win-036 / phlix-windows-018) boots the artifact's own executable from
+Since windows-022 (S-win-040) that leg takes its CSP sample across a fresh `app://`
+reload with the policed listeners installed BEFORE the navigation (console relay at
+CDP-handle time + a document-start `securitypolicyviolation` collector wired through
+`Page.addScriptToEvaluateOnNewDocument`, whose own coverage record is asserted from
+inside the page), and it drives live IPC through the window: the four `vault:*` sendSync
+channels round-trip through the real bridge, and one `media-play-pause` push — fired
+main-side over the Node inspector, since its senders are the native tray/menu/thumbar
+surfaces — answers back through the real reply channels and is read as
+`powerSaveBlocker` posture. `asarBoot.spec.ts` (S-win-036 / phlix-windows-018) boots the
+artifact's own executable from
 an unpacked directory named by `PHLIX_PACKAGED_DIR`, so it proves the shipped layout the
 dev-entry leg cannot: the entry resolving inside `resources/app.asar`, the preload reached by
 `__dirname/../preload` from inside the archive, the `app://` handler streaming the renderer
