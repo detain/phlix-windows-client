@@ -2909,7 +2909,12 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
-      corsEnabled: true
+      corsEnabled: true,
+      // phlix-windows-046 (S-win-009): without `stream` Chromium buffers the
+      // handler's full body before handing it to the page, so media/subtitle
+      // fetches could never do HTTP Range partial loads. With it — and the
+      // handler's 206 support below — app:// behaves like http for seeking.
+      stream: true
     }
   }
 ]);
@@ -2929,12 +2934,17 @@ export const PROD_BOOT_URL = 'app://-/app/';
 /**
  * Handles app:// protocol requests in production.
  *
- * Maps URLs like app://-/app/servers -> dist/renderer/servers (or index.html if not found).
- * The bare prefix '/app' (no trailing slash) is served index.html, exactly like a
+ * Maps URLs like app://-/app/servers -> dist/renderer/servers.
+ * The bare '/app' (no trailing slash) is served index.html, exactly like a
  * real web server redirects/routes '/app' to the SPA root.
  * Provides path traversal protection by resolving the requested path against
  * RENDERER_DIST_DIR and verifying the result is within that directory.
- * Falls back to index.html for SPA routing (HTML5 history fallback).
+ * Falls back to index.html for EXTENSIONLESS paths only (HTML5 history
+ * fallback). phlix-windows-008 (S-win-009): a missing file request WITH an
+ * extension 404s honestly — serving index.html 200 for a dead chunk renamed
+ * the SPA into a null module import (Vue mounted an empty shell with no
+ * diagnostic), and the fallback's only honest customer is the router.
+ * Range requests over served files answer 206 (phlix-windows-046).
  */
 // M11 (review crossfe #2): frame-ancestors cannot ride the <meta> CSP in
 // index.html (Electron ignores it for framing directives), so every app://
@@ -2972,6 +2982,69 @@ export function appErrorDocument(title: string, detail: string): string {
   );
 }
 
+// phlix-windows-008 (S-win-009): the ETag used to be a fresh sha1 over the
+// full file body on EVERY request — hot assets are served per lazy route per
+// boot, so the browser process paid an O(size) hash each time for a value
+// that only changes when the bytes do. The cache keys the digest on
+// (absolute path, mtimeMs): a rehash happens exactly once per edit, and a
+// content-hashed Vite filename never changes its bytes in place anyway. The
+// map is capped (oldest-inserted eviction) so a long-lived session touching
+// many distinct files cannot grow main's memory without bound.
+const APP_ETAG_CACHE_MAX = 64;
+const appEtagCache = new Map<string, { mtimeMs: number; etag: string }>();
+
+/**
+ * sha1 ETag for `bytes` at `filePath`, computed once per (path, mtime).
+ * A null mtime (stat raced away, or a mocked fs in tests) is honest but
+ * uncached: the digest is still byte-derived, just recomputed next time.
+ */
+function appEtagFor(filePath: string, bytes: Buffer, mtimeMs: number | null): string {
+  if (mtimeMs !== null) {
+    const cached = appEtagCache.get(filePath);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.etag;
+  }
+  const etag = `"${createHash('sha1').update(bytes).digest('hex')}"`;
+  if (mtimeMs !== null) {
+    if (appEtagCache.size >= APP_ETAG_CACHE_MAX) {
+      const oldest = appEtagCache.keys().next().value;
+      if (oldest !== undefined) appEtagCache.delete(oldest);
+    }
+    appEtagCache.set(filePath, { mtimeMs, etag });
+  }
+  return etag;
+}
+
+/**
+ * phlix-windows-046 (S-win-009): single-range parser for the handler's 206
+ * arm. Accepts `bytes=start-end`, `bytes=start-` and the suffix form
+ * `bytes=-N`; anything else (malformed, multi-range — clients that need
+ * multipart/byteranges fall back to full-body reads) returns null and the
+ * handler answers a plain 200, which is the RFC-7233 "MAY ignore Range"
+ * posture. An unsatisfiable start likewise serves 200 rather than 416 —
+ * over app:// a 416 teaches nothing a retry could fix.
+ */
+export function parseByteRange(header: string | null, size: number): { start: number; end: number } | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return null;
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (rawStart === '' && rawEnd === '') return null;
+  let start: number;
+  let end: number;
+  if (rawStart === '') {
+    const suffix = Number.parseInt(rawEnd, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(size - suffix, 0);
+    end = size - 1;
+  } else {
+    start = Number.parseInt(rawStart, 10);
+    end = rawEnd === '' ? size - 1 : Math.min(Number.parseInt(rawEnd, 10), size - 1);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) return null;
+  return { start, end };
+}
+
 /**
  * m7(c)+M11: error responses as app:// documents — text/html so the branded
  * body renders, and the framing CSP on refusals too (an error document is
@@ -2997,10 +3070,12 @@ export function setupAppProtocolHandler(): void {
   // synchronous disk I/O ON THE BROWSER-PROCESS MAIN LOOP: every cold boot,
   // lazy chunk and SPA route navigation paid main-loop time, and a slow or
   // network-mapped disk could stutter menus, drag and the tray outright.
-  // Semantics are byte-identical: a missing file request still serves the
-  // SPA-fallback index.html with the same warn wording, a missing index
-  // still 404s, and any other read error still 500s — the ENOENT-vs-other
-  // classification replaces the existsSync probe that carried the same split.
+  // Semantics were byte-identical at the split (a missing file request served
+  // the SPA-fallback index.html, a missing index 404ed, any other read error
+  // 500ed — the ENOENT-vs-other classification replaces the existsSync probe
+  // that carried the same split); phlix-windows-008 (S-win-009) later moved
+  // the ENOENT arm to an honest 404 for extension-bearing misses, keeping the
+  // fallback extensionless-only where the router actually needs it.
   // fs.promises (not net.fetch) deliberately: no new native fetch seam in the
   // test-mock surface (M8-batch-10 law) and exact errno control.
   protocol.handle('app', async (request) => {
@@ -3032,12 +3107,29 @@ export function setupAppProtocolHandler(): void {
     const isFileRequest = /\.\w+$/.test(routingPath);
 
     if (!isFileRequest) {
-      // SPA route - serve index.html
+      // SPA route - serve index.html.
+      // phlix-windows-008 (S-win-009): the boot document now carries honest
+      // cache validators — 'no-cache' (revalidate every use, never a stale
+      // shell after a deploy) with a byte-derived ETag so the revalidation
+      // has something to compare against. Before this the document shipped
+      // no validators at all while the WIN-40 comment claimed the ETag path
+      // made revalidation work — for the document that claim was false.
       const indexPath = path.join(RENDERER_DIST_DIR, 'index.html');
       try {
         const indexContent = await fs.promises.readFile(indexPath);
+        let indexMtime: number | null = null;
+        try {
+          indexMtime = (await fs.promises.stat(indexPath)).mtimeMs;
+        } catch {
+          indexMtime = null;
+        }
         return new Response(indexContent, {
-          headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': APP_FRAME_CSP }
+          headers: {
+            'Content-Type': 'text/html',
+            'Content-Security-Policy': APP_FRAME_CSP,
+            'Cache-Control': 'no-cache',
+            ETag: appEtagFor(indexPath, indexContent, indexMtime)
+          }
         });
       } catch (err) {
         log.error(`[app protocol] Failed to serve index.html: ${err}`);
@@ -3085,36 +3177,58 @@ export function setupAppProtocolHandler(): void {
         '.ico': 'image/x-icon'
       };
       const contentType = mimeTypes[ext] || 'application/octet-stream';
-      return new Response(fileContent, {
-        headers: {
-          'Content-Type': contentType,
-          'Content-Security-Policy': APP_FRAME_CSP,
-          // WIN-40: Vite emits content-hashed filenames under assets/ — safe to
-          // cache forever; ETag from the bytes lets revalidation 304 anyway.
-          ...(relativePath.startsWith('assets/')
-            ? {
-                'Cache-Control': 'public, max-age=31536000, immutable',
-                ETag: `"${createHash('sha1').update(fileContent).digest('hex')}"`
-              }
-            : {})
-        }
-      });
+      // phlix-windows-008 (S-win-009): mtime rides the ETag cache key. A stat
+      // that fails (the file raced away between read and stat, or a test-mock
+      // surface with no such path) is not a reason to refuse the bytes we
+      // already hold — it just means this digest is uncached.
+      let mtimeMs: number | null = null;
+      try {
+        mtimeMs = (await fs.promises.stat(absoluteFilePath)).mtimeMs;
+      } catch {
+        mtimeMs = null;
+      }
+      const cacheHeaders: Record<string, string> = relativePath.startsWith('assets/')
+        ? {
+            // WIN-40: Vite emits content-hashed filenames under assets/ — safe
+            // to cache forever; the byte-derived ETag (windows-008: computed
+            // once per path+mtime, not once per request) lets revalidation 304.
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            ETag: appEtagFor(absoluteFilePath, fileContent, mtimeMs)
+          }
+        : {};
+      const headers: Record<string, string> = {
+        'Content-Type': contentType,
+        'Content-Security-Policy': APP_FRAME_CSP,
+        // phlix-windows-046 (S-win-009): the handler honors Range with a 206
+        // below; advertising it is what lets media/subtitle fetches over
+        // app:// do partial loads instead of pulling the whole body.
+        'Accept-Ranges': 'bytes',
+        ...cacheHeaders
+      };
+      const range = parseByteRange(request.headers?.get('range') ?? null, fileContent.length);
+      if (range) {
+        return new Response(fileContent.subarray(range.start, range.end + 1), {
+          status: 206,
+          headers: {
+            ...headers,
+            'Content-Range': `bytes ${range.start}-${range.end}/${fileContent.length}`
+          }
+        });
+      }
+      return new Response(fileContent, { headers });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         // phlix-windows-012 (M-WINDOWS-44 redaction law): the sibling
         // refusals above log shape only (segment[:8] + length); this arm
         // leaked the full absolute path on every SPA fallback.
-        log.warn(`[app protocol] File not found: ${path.basename(absoluteFilePath).slice(0, 8)} (length ${absoluteFilePath.length}), serving index.html`);
-        // SPA fallback for missing files (e.g., missing asset that was namespaced)
-        try {
-          const indexContent = await fs.promises.readFile(path.join(RENDERER_DIST_DIR, 'index.html'));
-          return new Response(indexContent, {
-            headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': APP_FRAME_CSP }
-          });
-        } catch (fallbackErr) {
-          log.error(`[app protocol] Failed to serve index.html: ${fallbackErr}`);
-          return appError(404);
-        }
+        // phlix-windows-008 (S-win-009): an extension-bearing miss answers an
+        // honest 404. The old silent index.html 200 turned a renamed or
+        // deploy-mismatched chunk into a poisoned module script — Vue mounted
+        // a null import and the user got a dead shell with no diagnostic.
+        // The SPA fallback lives on exactly where the router needs it: the
+        // extensionless arm above.
+        log.warn(`[app protocol] File not found: ${path.basename(absoluteFilePath).slice(0, 8)} (length ${absoluteFilePath.length}), answering 404`);
+        return appError(404);
       }
       log.error(`[app protocol] Failed to read file ${absoluteFilePath}: ${err}`);
       return appError(500);

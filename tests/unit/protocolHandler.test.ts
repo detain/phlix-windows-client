@@ -232,11 +232,24 @@ describe('app:// protocol handler path resolution', () => {
       expect(text).toContain('<!DOCTYPE html>'); // index.html should be valid HTML
     });
 
-    it('serves index.html when file not found (fallback)', async () => {
+    // S-win-009 (phlix-windows-008) pin flip: this pin used to DEMAND the
+    // silent index.html 200 for a missing extension-bearing file — the exact
+    // poisoned-module-script the finding indicts (a renamed chunk came back
+    // as HTML, Vue mounted a null import, dead shell, no diagnostic). The
+    // law is flipped: honest 404 for extension-bearing misses; the SPA
+    // fallback survives exactly where the router needs it — extensionless.
+    it('404s a missing file WITH an extension (windows-008 flip: no silent HTML)', async () => {
       const handler = getAppHandler();
       expect(handler).toBeDefined();
-      // A file that doesn't exist should fall back to index.html
       const response = await handler!({ url: 'app://-/app/assets/nonexistent-file.js' });
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Content-Type')).toContain('text/html');
+    });
+
+    it('keeps the index.html fallback for extensionless SPA routes (windows-008 rider)', async () => {
+      const handler = getAppHandler();
+      expect(handler).toBeDefined();
+      const response = await handler!({ url: 'app://-/app/servers/deep/route' });
       expect(response.status).toBe(200);
       const text = await response.text();
       expect(text).toContain('<!DOCTYPE html>');
