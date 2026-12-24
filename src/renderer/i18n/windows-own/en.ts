@@ -71,6 +71,12 @@ export const WIN_EN = {
     // literals and CALLER-HANDED catalog labels, so boot() reads these two
     // through tWin() and hands them to mountPlaintextCustodyNotice.
     custodyNotice: 'OS credential storage unavailable — saved sign-ins are stored unencrypted on this machine',
+    // S-win-028 (windows-069): the seal-REFUSAL disclosure — custody is live
+    // but main refused to seal this session's rows, so it survives in renderer
+    // memory only. Same bar as custodyNotice (one id, never stacked); the
+    // wording differs because the cause differs: nothing is stored unencrypted
+    // on disk here — the session simply is not persisted at all.
+    sealRefusalNotice: 'Sign-in could not be saved securely on this device — this session will not survive a restart',
     custodyDismiss: 'Dismiss'
   },
   // M-WINDOWS-11 (review windows__casualgamer m11): the player-overlay surface

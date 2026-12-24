@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import * as path from 'path';
 import log from 'electron-log';
-import { BOOT_SHELL_ID, removeBootShell } from '@/bootScreenStyle';
+import { BOOT_SHELL_ID, CUSTODY_NOTICE_ID, removeBootShell } from '@/bootScreenStyle';
+import { WIN_EN } from '@/i18n/windows-own/en';
 
 // --- Module mocks -----------------------------------------------------------
 // CSS side-effect imports are meaningless under jsdom — stub them out.
@@ -1461,6 +1462,113 @@ describe('M4 vault token custody wiring (boot)', () => {
 
     const cfg = (createPhlixApp.mock.calls as any).at(-1)?.[0] as Record<string, unknown>;
     expect(cfg).not.toHaveProperty('tokenStore');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-028 (windows-069): the vault seal-refusal (in-memory fallback) used
+// to be observable (inMemoryFallbackKeys) but had NO UI consumer — the user
+// kept a working session that silently would not survive restart. boot() now
+// mounts the one-time custody bar when the marker is non-empty, both for
+// refusals the fold/reseat already saw and for live-session refusals through
+// the store's onSealRefusal seam. Red on the parent: no notice mounts.
+// ---------------------------------------------------------------------------
+describe('seal-refusal boot notice (windows-069 / S-win-028)', () => {
+  function makeNoticeApi(failSeal: boolean) {
+    const sealed = new Map<string, string>();
+    const api = {
+      hubGetConfig: vi.fn(async () => ({ hubUrl: null, activeServerId: null, connectionMode: 'server' })),
+      getDeviceId: vi.fn(async () => 'device-notice'),
+      getServerUrl: vi.fn(async () => 'http://srv.example:8096'),
+      checkServerVersion: vi.fn(async () => ({ compatible: true, serverVersion: '2.0.0', minimumVersion: '1.1.0' })),
+      setServerUrl: vi.fn(async () => true),
+      vaultGet: (k: string) => sealed.get(k) ?? null,
+      vaultSet: (k: string, v: string) => {
+        if ((api as unknown as { failSeal: boolean }).failSeal) return false; // toggleable refusal arm
+        sealed.set(k, v);
+        return true;
+      },
+      vaultDelete: (k: string) => {
+        sealed.delete(k);
+        return true;
+      },
+      vaultIsAvailable: () => true, // the AVAILABILITY bar stays silent — any bar here is the SEAL one
+      failSeal
+    };
+    return { api, sealed };
+  }
+
+  function noticeBar(): HTMLElement | null {
+    return document.getElementById(CUSTODY_NOTICE_ID);
+  }
+
+  beforeEach(() => {
+    noticeBar()?.remove(); // one test's disclosure never leaks into the next
+  });
+
+  afterEach(() => {
+    noticeBar()?.remove();
+  });
+
+  it('stubbed seal refusal → the one-time notice names the session loss, never a value', async () => {
+    const { api } = makeNoticeApi(true);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    const bar = noticeBar();
+    expect(bar, 'refused custody must surface the one-time notice').not.toBeNull();
+    // The copy is the ACTIVE-locale catalog label (boot pins 'en' here), and
+    // it says what the finding says: this session will not survive restart.
+    expect(bar!.textContent).toContain(WIN_EN.boot.sealRefusalNotice);
+    expect(bar!.textContent).not.toContain(WIN_EN.boot.custodyNotice); // refusal copy, not availability copy
+    expect(bar!.getAttribute('role')).toBe('status');
+    // Redaction law: the bar never carries token material.
+    expect(bar!.textContent).not.toContain('PLAIN-ACCESS');
+  });
+
+  it('sealed custody → no notice (the healthy path stays quiet)', async () => {
+    const { api, sealed } = makeNoticeApi(false);
+    sealed.set('ui.access_token', 'SEALED-ACCESS');
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    expect(noticeBar()).toBeNull();
+  });
+
+  it('the bar is one-time: a re-boot over a still-refusing vault never stacks copies', async () => {
+    const { api } = makeNoticeApi(true);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+    await mod.boot(); // Retry/Change-server re-boots share the element id
+
+    expect([...document.querySelectorAll(`#${CUSTODY_NOTICE_ID}`)]).toHaveLength(1);
+  });
+
+  it('a LIVE-session refusal (after boot) surfaces through the observer seam', async () => {
+    const { api } = makeNoticeApi(false);
+    setElectronApi(api);
+
+    const mod = await import('@/main');
+    await mod.boot();
+    expect(noticeBar()).toBeNull(); // clean boot: quiet
+
+    // Mid-session main starts refusing (rotated token write, oversized row):
+    (api as unknown as { failSeal: boolean }).failSeal = true;
+    const cfg = (createPhlixApp.mock.calls as any).at(-1)?.[0] as {
+      tokenStore: { setAccessToken: (t: string) => void };
+    };
+    cfg.tokenStore.setAccessToken('LEAKCANARY.rotated.tok');
+
+    const bar = noticeBar();
+    expect(bar, 'a refusal the store survives must reach the user, not just the log').not.toBeNull();
+    expect(bar!.textContent).toContain(WIN_EN.boot.sealRefusalNotice);
+    expect(bar!.textContent).not.toContain('LEAKCANARY.rotated.tok'); // key names only, never values
   });
 });
 

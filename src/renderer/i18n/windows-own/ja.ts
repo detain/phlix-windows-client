@@ -53,6 +53,8 @@ export const WIN_JA = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'OS の資格情報ストレージが利用できないため、保存されたサインインはこのマシンで暗号化されずに格納されます',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'サインインをこのマシン上で安全に保存できませんでした — このセッションは再起動後も維持されません',
     custodyDismiss: '閉じる'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

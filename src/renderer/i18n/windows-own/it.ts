@@ -62,6 +62,8 @@ export const WIN_IT = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'L’archivio delle credenziali di sistema non è disponibile — gli accessi salvati sono memorizzati senza crittografia su questo computer.',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'L’accesso non è stato salvato in modo sicuro su questo computer — questa sessione non sopravvivrà a un riavvio.',
     custodyDismiss: 'Chiudi'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

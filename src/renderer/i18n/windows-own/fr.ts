@@ -61,6 +61,8 @@ export const WIN_FR = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'Le stockage des identifiants par le système est indisponible — les sessions enregistrées sont conservées non chiffrées sur cet ordinateur.',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'La session n’a pas pu être enregistrée en toute sécurité sur cet appareil — elle ne survivra pas à un redémarrage.',
     custodyDismiss: 'Ignorer'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

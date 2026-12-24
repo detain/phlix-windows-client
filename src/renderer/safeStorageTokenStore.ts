@@ -96,6 +96,14 @@ export class SafeStorageTokenStore implements TokenStore {
    * session only — `inMemoryFallbackKeys()` is the observable marker.
    */
   private readonly unconfirmed = new Set<string>();
+  /**
+   * S-win-028 (windows-069): seal-refusal observers. The 047 marker made
+   * unsealed custody OBSERVABLE but nothing read it — a user kept a working
+   * session that silently would not survive restart. `onSealRefusal()` is the
+   * seam boot() consumes to mount the one-time notice; listeners get the
+   * post-refusal fallback-key snapshot (names only — redaction law).
+   */
+  private readonly sealListeners = new Set<(keys: string[]) => void>();
 
   /**
    * @param electronAPI injectable for tests; defaults to the live
@@ -155,7 +163,7 @@ export class SafeStorageTokenStore implements TokenStore {
     if (sealed) {
       this.unconfirmed.delete(key);
     } else {
-      this.unconfirmed.add(key);
+      this.markUnsealed(key);
       log.warn(`[vault] sealed write refused for "${key}" — value stays in renderer memory this session (unsealed custody); no value logged`);
     }
     return sealed;
@@ -180,7 +188,7 @@ export class SafeStorageTokenStore implements TokenStore {
       this.unconfirmed.delete(key);
     } else {
       this.memo.set(key, null);
-      this.unconfirmed.add(key);
+      this.markUnsealed(key);
       log.warn(`[vault] sealed delete refused for "${key}" — row tombstoned in this session (custody copy unconfirmed deleted); no value logged`);
     }
     return deleted;
@@ -190,9 +198,48 @@ export class SafeStorageTokenStore implements TokenStore {
    * Keys whose latest sealed operation main refused — values under renderer
    * memory custody only, this session. Empty in the healthy path; the pin
    * surface for phlix-windows-047 ("never silent success" means observable).
+   * S-win-028 (windows-069): observable is not OBSERVED — this marker used to
+   * have no UI consumer. `onSealRefusal()` is the seam boot() mounts the
+   * one-time notice through.
    */
   inMemoryFallbackKeys(): string[] {
     return [...this.unconfirmed];
+  }
+
+  /**
+   * S-win-028 (windows-069): register a seal-refusal observer, called with
+   * the post-refusal fallback-key snapshot whenever the unsealed SET GROWS
+   * (a repeat refusal of an already-listed key stays quiet — the disclosure
+   * tracks the set, not the traffic). Returns an unsubscribe handle.
+   * Snapshots carry KEY NAMES only (redaction law).
+   */
+  onSealRefusal(listener: (keys: string[]) => void): () => void {
+    this.sealListeners.add(listener);
+    return () => {
+      this.sealListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Add `key` to the unsealed marker and, when that GREW the set, hand every
+   * observer the fresh snapshot. A throwing listener is swallowed with a
+   * key-name-only warn: the notice seam is presentation, and a broken
+   * presentation must never corrupt the custody bookkeeping beside it.
+   */
+  private markUnsealed(key: string): void {
+    const grew = !this.unconfirmed.has(key);
+    this.unconfirmed.add(key);
+    if (!grew) {
+      return;
+    }
+    const snapshot = [...this.unconfirmed];
+    for (const listener of [...this.sealListeners]) {
+      try {
+        listener(snapshot);
+      } catch (err) {
+        log.warn(`[vault] seal-refusal listener failed while disclosing "${key}" — notice seam is fail-soft; no value logged:`, err);
+      }
+    }
   }
 
   /**

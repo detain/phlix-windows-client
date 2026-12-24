@@ -61,6 +61,8 @@ export const WIN_PT_BR = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'O armazenamento de credenciais do sistema está indisponível — as sessões salvas ficam armazenadas sem criptografia neste computador.',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'A sessão não pôde ser salva com segurança neste computador — ela não sobreviverá a uma reinicialização.',
     custodyDismiss: 'Descartar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

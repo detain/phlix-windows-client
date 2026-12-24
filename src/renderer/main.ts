@@ -861,6 +861,28 @@ export async function boot(): Promise<void> {
     // extra leg here: it persists setServerUrl('') and re-runs boot(), and
     // this call against the empty base is exactly that flush.
     tokenStore.reseatToBase(apiBase);
+    // S-win-028 (windows-069): unsealed custody must reach the USER, not just
+    // the log. A seal the fold/reseat above refused (or one main refuses later
+    // in the session — a rotated token, an oversized row) leaves the value in
+    // renderer memory only: the session works but will not survive a restart.
+    // That is exactly what inMemoryFallbackKeys() made observable and nothing
+    // read. The disclosure reuses the S-windows-06 custody bar — idempotent by
+    // element id, so this can never stack a second copy over the
+    // vault-unavailable notice above, and one custody disclosure is one bar.
+    // Copy is catalog copy in every locale (S-win-022 law), Dismiss label
+    // shared with the availability disclosure. Fail-toward-disclosure: the
+    // check reads the marker, never a guess.
+    const discloseUnsealedCustody = (): void => {
+      if (tokenStore.inMemoryFallbackKeys().length === 0) {
+        return;
+      }
+      log.warn('[Boot] vault seal refused — session custody is in-memory only and will not survive restart; showing the one-time notice');
+      mountPlaintextCustodyNotice(tWin('boot.sealRefusalNotice'), tWin('boot.custodyDismiss'));
+    };
+    discloseUnsealedCustody();
+    // Live-session refusals land through the observer seam; the bar's id
+    // dedup keeps this one-time no matter how often the set grows.
+    tokenStore.onSealRefusal(discloseUnsealedCustody);
   }
 
   // MW-110 [review windows__casualgamer 1 — card w14/L4]: the gate above can

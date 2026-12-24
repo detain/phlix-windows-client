@@ -315,3 +315,126 @@ describe('refused sealed operations are never silent success (phlix-windows-047)
     expect(loggedSoFar()).not.toContain('secret-sue');
   });
 });
+
+// ---------------------------------------------------------------------------
+// S-win-028 (windows-069): the 047 marker had NO UI consumer — the user kept
+// a working session on refused custody that silently would not survive a
+// restart. The store gains an observer seam (onSealRefusal) so boot() can
+// mount the one-time notice; these pins prove the seam's laws. Red on the
+// parent: onSealRefusal does not exist.
+// ---------------------------------------------------------------------------
+describe('seal-refusal observer seam (windows-069 / S-win-028)', () => {
+  it('a refused sealed WRITE fires the listener with the post-refusal fallback-key snapshot', () => {
+    const { api } = makeVaultBridge();
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setAccessToken('session.tok');
+
+    expect(seen).toEqual([[VAULT_KEY_ACCESS_TOKEN]]);
+    // The snapshot is the marker itself — same content law, never values.
+    expect(JSON.stringify(seen)).not.toContain('session.tok');
+  });
+
+  it('a refused sealed DELETE fires it too (a row custody may still hold is the same disclosure)', () => {
+    const { api } = makeVaultBridge();
+    (api as unknown as { vaultDelete: (k: string) => boolean }).vaultDelete = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setUser(null); // routes through sealedDelete(VAULT_KEY_USER)
+
+    expect(seen).toEqual([[VAULT_KEY_USER]]);
+  });
+
+  it('a THROWING bridge fires it the same as a false answer', () => {
+    const { api } = makeVaultBridge();
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => {
+      throw new Error('ipc blew up');
+    });
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setRefreshToken('throw.session.tok');
+
+    expect(seen).toEqual([[VAULT_KEY_REFRESH_TOKEN]]);
+  });
+
+  it('sealed successes never fire the listener (healthy custody stays silent)', () => {
+    const { api } = makeVaultBridge();
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setAccessToken('sealed.tok');
+    store.setRefreshToken('sealed.refresh');
+    store.setUser({ id: 'u1' });
+    store.setUser(null);
+
+    expect(seen).toEqual([]);
+  });
+
+  it('repeated refusals of the SAME key fire once — the disclosure tracks the set GROWING', () => {
+    const { api } = makeVaultBridge();
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setAccessToken('a1');
+    store.setAccessToken('a2'); // same key refused again — set did not grow
+
+    expect(seen).toHaveLength(1);
+  });
+
+  it('a later refusal of a DIFFERENT key fires with the cumulative snapshot', () => {
+    const { api } = makeVaultBridge();
+    let refuseWrites = true;
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => !refuseWrites);
+    (api as unknown as { vaultDelete: (k: string) => boolean }).vaultDelete = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    const seen: string[][] = [];
+    store.onSealRefusal((keys) => seen.push(keys));
+
+    store.setAccessToken('a');
+    refuseWrites = false;
+    store.setUser(null); // refused delete — user joins the set
+
+    expect(seen).toHaveLength(2);
+    expect([...seen[1]].sort()).toEqual([VAULT_KEY_ACCESS_TOKEN, VAULT_KEY_USER].sort());
+  });
+
+  it('the unsubscribe handle stops delivery', () => {
+    const { api } = makeVaultBridge();
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    let fired = 0;
+    const off = store.onSealRefusal(() => {
+      fired += 1;
+    });
+
+    store.setAccessToken('a');
+    expect(fired).toBe(1);
+    off();
+    store.setRefreshToken('r');
+    expect(fired).toBe(1);
+  });
+
+  it('a THROWING listener cannot corrupt custody — the refusal path stays whole', () => {
+    const { rows, api } = makeVaultBridge();
+    (api as unknown as { vaultSet: (k: string, v: string) => boolean }).vaultSet = vi.fn(() => false);
+    const store = new SafeStorageTokenStore(api);
+    store.onSealRefusal(() => {
+      throw new Error('UI seam blew up');
+    });
+
+    expect(() => store.setAccessToken('still.works')).not.toThrow();
+    expect(store.getAccessToken()).toBe('still.works'); // session fallback intact
+    expect(store.inMemoryFallbackKeys()).toContain(VAULT_KEY_ACCESS_TOKEN); // marker intact
+    expect(rows.has(VAULT_KEY_ACCESS_TOKEN)).toBe(false); // and no custody row was faked
+  });
+});

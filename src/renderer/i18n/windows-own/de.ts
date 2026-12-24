@@ -59,6 +59,8 @@ export const WIN_DE = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'Der Anmeldespeicher des Betriebssystems ist nicht verfügbar — gespeicherte Anmeldungen werden auf diesem Gerät unverschlüsselt gespeichert.',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'Die Anmeldung konnte auf diesem Gerät nicht sicher gespeichert werden — diese Sitzung übersteht keinen Neustart.',
     custodyDismiss: 'Verwerfen'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

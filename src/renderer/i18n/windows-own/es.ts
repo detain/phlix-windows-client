@@ -58,6 +58,8 @@ export const WIN_ES = {
     // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
     // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
     custodyNotice: 'El almacenamiento de credenciales del sistema no está disponible — las sesiones guardadas se almacenan sin cifrar en este equipo.',
+    // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
+    sealRefusalNotice: 'No se pudo guardar la sesión de forma segura en este equipo — esta sesión no sobrevivirá a un reinicio.',
     custodyDismiss: 'Descartar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
