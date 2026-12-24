@@ -38,12 +38,12 @@ describe('M-WINDOWS-16: background throttling off for the session window', () =>
 });
 
 describe('M-WINDOWS-18: will-navigate uses the navigation law', () => {
-  it('the handler calls validateNavigationUrl, not the external-only guard', () => {
-    const idx = main.indexOf("on('will-navigate'");
-    expect(idx).toBeGreaterThan(-1);
-    const slice = main.slice(idx, idx + 400);
-    expect(slice).toMatch('validateNavigationUrl(url)');
-  });
+  // S-win-039 (phlix-windows-021): the registration pin ("the handler calls
+  // validateNavigationUrl") is RETIRED here — tests/unit/windowEventReplay
+  // .test.ts boots the real main module and replays the live will-navigate
+  // arm with fabricated events (escape schemes refused, app:// + http(s)
+  // admitted, malformed denied), which convicts the body, not just the
+  // registration call.
   it('setWindowOpenHandler keeps the external-only law (popups never self-navigate)', () => {
     const idx = main.indexOf('setWindowOpenHandler');
     expect(main.slice(idx, idx + 300)).toMatch('validateExternalUrl(url)');

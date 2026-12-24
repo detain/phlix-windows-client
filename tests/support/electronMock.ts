@@ -39,6 +39,15 @@
  * must supply the whole `new`-able itself (vitest@5: `new X()` cannot come
  * from mockReturnValue).
  *
+ * RECORD-AND-REPLAY (S-win-039 / phlix-windows-021): the default
+ * BrowserWindow fake backs its window-level and webContents-level
+ * on/once/off with a per-event listener registry (createMockEventRegistry)
+ * and exposes `dispatch(event, ...args)` + `listenerCount(event)` on both
+ * scopes — a spec can boot src/main/index.ts against the shared mock and
+ * REPLAY the registered arms with fabricated events instead of only
+ * asserting registration. on/once/off stay vi.fn-backed, so call-shape
+ * assertions written against the old registration-only mocks keep working.
+ *
  * Every call to createElectronMock() builds FRESH mocks — after
  * `vi.resetModules()` a re-run of the factory gives the next graph its own
  * instances; the hoisted recorder arrays a test file passes in are its own
@@ -49,6 +58,77 @@ import { vi } from 'vitest';
 /** Real Electron: dialog.showMessageBox resolves to MessageBoxReturnValue
  *  ({ response, checkboxChecked }); response 0 = first button. */
 const messageBoxResult = () => ({ response: 0, checkboxChecked: false });
+
+/** A listener as a spec hands it to on/once/off. */
+type MockEventListener = (...args: unknown[]) => unknown;
+
+/**
+ * S-win-039 (phlix-windows-021): per-event listener registry backing the
+ * default BrowserWindow fake's window-level and webContents-level
+ * on/once/off. Registration alone could never convict a guard BODY — a spec
+ * registers handlers and the old mocks dropped them on the floor; replay
+ * fires what production actually wired. Real-Electron semantics kept:
+ *  - on appends (multiple listeners per event fire in registration order),
+ *  - once listeners run at most one time and self-remove,
+ *  - off removes the exact listener (or every listener of the event when
+ *    called with no listener, per Node's EventEmitter.removeListener/off
+ *    surface as Electron documents it),
+ *  - dispatch returns the LAST listener's return value — Electron's own
+ *    event emitters do not consume return values; the boolean matters only
+ *    for the veto-shaped arms a spec asserts on.
+ * on/once/off stay vi.fn-backed so call-shape assertions
+ * (toHaveBeenCalledWith('close', expect.any(Function))) keep working; the
+ * registry is what makes the recorded function DRIVABLE.
+ */
+export function createMockEventRegistry() {
+  const listeners = new Map<string, MockEventListener[]>();
+  // once() stores a self-removing wrapper; off(event, original) must find it,
+  // so keep the original → wrapper link (real EventEmitter removes by the
+  // listener the spec handed in, not by an internal shell).
+  const onceWrappers = new WeakMap<MockEventListener, MockEventListener>();
+  const add = (event: string, listener: MockEventListener): void => {
+    const list = listeners.get(event) ?? [];
+    list.push(listener);
+    listeners.set(event, list);
+  };
+  const remove = (event: string, listener?: MockEventListener): void => {
+    if (!listener) {
+      listeners.delete(event);
+      return;
+    }
+    const target = onceWrappers.get(listener) ?? listener;
+    const list = listeners.get(event);
+    if (!list) return;
+    const at = list.indexOf(target);
+    if (at >= 0) list.splice(at, 1);
+    if (list.length === 0) listeners.delete(event);
+  };
+  const once = vi.fn((event: string, listener: MockEventListener) => {
+    // Wrapper self-removes before running, so a listener that re-registers
+    // during dispatch is not fired twice by the same dispatch.
+    const wrapper: MockEventListener = (...args: unknown[]) => {
+      remove(event, wrapper);
+      return listener(...args);
+    };
+    onceWrappers.set(listener, wrapper);
+    add(event, wrapper);
+  });
+  const dispatch = (event: string, ...args: unknown[]): unknown => {
+    // Snapshot: a listener that off()s during dispatch must not shift the
+    // array under the walk (Node's EventEmitter copies the handler list).
+    const list = [...(listeners.get(event) ?? [])];
+    let last: unknown;
+    for (const listener of list) last = listener(...args);
+    return last;
+  };
+  return {
+    on: vi.fn((event: string, listener: MockEventListener) => add(event, listener)),
+    once,
+    off: vi.fn((event: string, listener?: MockEventListener) => remove(event, listener)),
+    dispatch,
+    listenerCount: (event: string): number => listeners.get(event)?.length ?? 0
+  };
+}
 
 /** Real Electron app.getPath target for tests — a plain temp dir. */
 export const MOCK_APP_PATH = '/tmp';
@@ -77,7 +157,13 @@ const defaultMockMembers = (): Record<string, unknown> => ({
   },
   // vitest@5: `mockReturnValue` is rejected when the mock is called with `new`
   // ("Use mockImplementation with a function/class instead"). Same stub shape.
+  // S-win-039 (phlix-windows-021): the window-level and webContents-level
+  // emitters are per-event registries (see createMockEventRegistry) — specs
+  // replay registered arms with fabricated events instead of only pinning
+  // registration. dispatch/listenerCount ride both scopes.
   BrowserWindow: vi.fn().mockImplementation(function () {
+    const winEvents = createMockEventRegistry();
+    const wcEvents = createMockEventRegistry();
     return {
       loadURL: vi.fn(),
       loadFile: vi.fn(),
@@ -92,14 +178,24 @@ const defaultMockMembers = (): Record<string, unknown> => ({
       isMaximized: vi.fn().mockReturnValue(false),
       setProgressBar: vi.fn(),
       setThumbarButtons: vi.fn(),
+      setTitle: vi.fn(),
+      getBounds: vi.fn().mockReturnValue({ x: 0, y: 0, width: 1280, height: 870 }),
       webContents: {
         send: vi.fn(),
         setWindowOpenHandler: vi.fn(),
-        on: vi.fn(),
-        openDevTools: vi.fn()
+        openDevTools: vi.fn(),
+        getURL: vi.fn().mockReturnValue(''),
+        on: wcEvents.on,
+        once: wcEvents.once,
+        off: wcEvents.off,
+        dispatch: wcEvents.dispatch,
+        listenerCount: wcEvents.listenerCount
       },
-      on: vi.fn(),
-      once: vi.fn()
+      on: winEvents.on,
+      once: winEvents.once,
+      off: winEvents.off,
+      dispatch: winEvents.dispatch,
+      listenerCount: winEvents.listenerCount
     };
   }),
   Menu: {

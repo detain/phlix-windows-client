@@ -188,12 +188,13 @@ describe('MW-120 wiring (static pins — the unit law alone cannot see registrat
     expect(source).toMatch(/\n {4}title: 'Phlix',/);
   });
 
-  it('createWindow registers the provenance gate on page-title-updated, reading the live document URL', () => {
-    expect(source).toMatch(
-      /webContents\.on\('page-title-updated', \(event\) => \{\s*enforceTitleProvenance\(event, mainWindow\?\.webContents\.getURL\(\) \?\? ''\);/
-    );
-  });
-
+  // S-win-039 (phlix-windows-021): the registration pin here ("createWindow
+  // registers the provenance gate on page-title-updated, reading the live
+  // document URL") is RETIRED — tests/unit/windowEventReplay.test.ts boots
+  // the real main module and replays the live page-title-updated arm
+  // (own document passes, foreign denied + indicator, empty fails closed),
+  // which proves the registration AND that the registered body reads the
+  // live URL correctly.
   it('the navigation allowlist law stays documented at the gate, not silently split', () => {
     // The narrowing-rejection rationale must live next to the shipped cure,
     // or a future reader "fixes" the allowlist the register rejected fixing.
@@ -303,20 +304,16 @@ describe('foreignChromeTitle (S-windows-20)', () => {
 describe('S-windows-20 wiring (static pins — unit laws alone cannot see registration)', () => {
   const source = readFileSync(path.resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8');
 
+  // S-win-039 (phlix-windows-021): the two registration pins that lived
+  // here — the title-event arm's indicator line and the did-navigate
+  // chrome-label line — are RETIRED: tests/unit/windowEventReplay.test.ts
+  // replays both live arms with fabricated events (foreign title denied +
+  // origin-only indicator asserted, committed foreign nav labels, own nav
+  // restores 'Phlix'), superseding what the source-text regexes could only
+  // pin as shape. The context-menu trim pin below stays — replay does not
+  // cover that arm.
   it('the context-menu trim classifies the frame URL through the single own-document law', () => {
     expect(source).toMatch(/params\.frameURL && !isOwnDocument\(params\.frameURL, isDev\)/);
     expect(source).toMatch(/return \[\{ role: 'copy' \}, \{ role: 'paste' \}\];/);
-  });
-
-  it('the title-event arm asserts the indicator after the untouched MW-120 gate line', () => {
-    expect(source).toMatch(
-      /enforceTitleProvenance\(event, mainWindow\?\.webContents\.getURL\(\) \?\? ''\);\s*applyChromeTitle\(foreignChromeTitle\(mainWindow\?\.webContents\.getURL\(\) \?\? ''\)\);/
-    );
-  });
-
-  it('committed navigations arm the chrome label (static-title foreign docs included) and own navs restore the identity', () => {
-    expect(source).toMatch(
-      /webContents\.on\('did-navigate', \(_event, url\) => \{\s*applyChromeTitle\(isOwnDocument\(url, isDev\) \? 'Phlix' : foreignChromeTitle\(url\)\);/
-    );
   });
 });
