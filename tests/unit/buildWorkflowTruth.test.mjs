@@ -40,7 +40,9 @@ describe('build.yml pipeline truth (M-WINDOWS-27)', () => {
   it('checksum steps are nullglob fail-loud and never print "No artifacts found"', () => {
     expect(wf).not.toMatch(/No artifacts found/);
     const nullglobCount = (wf.match(/shopt -s nullglob/g) || []).length;
-    expect(nullglobCount).toBe(4); // build-leg per-target + release-latest checksum + release-latest replace (WIN-S13) + release-job SHA256SUMS (M13/D2)
+    // windows-001 (S-win-001) rotation 4→5: the appx feed belt follows the
+    // same discipline — nullglob array, fail loud on an empty leg.
+    expect(nullglobCount).toBe(5); // build-leg per-target + appx-feed belt (windows-001) + release-latest checksum + release-latest replace (WIN-S13) + release-job SHA256SUMS (M13/D2)
     // the never-produced .nupkg pattern must not survive in a checksum step
     expect(wf).not.toMatch(/sha256sum[^|\n]*\.nupkg/);
     // both steps refuse to write an empty/misleading integrity file

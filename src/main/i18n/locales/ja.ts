@@ -62,6 +62,8 @@ export const ja = {
     notAvailableBody: 'Phlix {version} はすでに最新バージョンです。',
     checkFailedTitle: '更新の確認に失敗しました',
     checkFailedBody: '現在、Phlix は更新を確認できませんでした。しばらくしてからもう一度お試しください。',
+    storeManagedTitle: '更新は Microsoft Store が管理します',
+    storeManagedBody: 'Phlix は Microsoft Store からインストールされたため、更新は Store が自動的に配信します。更新を確認するには Store アプリを開いてください。',
     readyTitle: '更新の準備完了',
     readyBody: 'Phlix {version} のダウンロードが完了しました。再起動して適用してください。'
   },

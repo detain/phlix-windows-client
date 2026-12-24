@@ -40,10 +40,11 @@
  *     neutered arm walk free.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { spawnSync } from 'child_process';
+import * as zlib from 'node:zlib';
 import { load } from 'js-yaml';
 
 const root = resolve(__dirname, '../..');
@@ -307,5 +308,116 @@ describe('CHANGELOG fold arm in version-check (S-win-031 / windows-055)', () => 
   it('a sibling version heading cannot answer the tag', () => {
     const res = runFold('# Changelog\n\n## [10.0.0] — 2026-01-01\n\n## [1.0.05] — 2026-01-01\n', '1.0.0');
     expect(res.status, `10.0.0/1.0.05 must not satisfy 1.0.0: ${res.stdout}${res.stderr}`).not.toBe(0);
+  });
+});
+
+/* ─── windows-001 / S-win-001: the appx feed belt has teeth ───────────────────
+ * A Store package must never ship app-update.yml — that manifest is
+ * electron-updater's GitHub-feed self-update, which under MSIX identity is
+ * certification-requirement 10.2.5 territory (and quitAndInstall against the
+ * container is unsound). The property is invocation-dependent, so the belt
+ * reads the archive. Like the CHANGELOG fold above, this EXECUTES the
+ * extracted step body against planted fixtures — a text-match-only pin would
+ * let a neutered belt (`|| true`, or an assertion that never opens the zip)
+ * walk free.
+ */
+describe('appx feed belt in the build job (windows-001 / S-win-001)', () => {
+  const steps = doc.jobs.build.steps;
+  const belt = steps.find((s) => /appx-no-feed|no updater feed/i.test(String(s.name)));
+
+  it('the build job carries the belt step, fail-loud, unneutered, off the nsis leg', () => {
+    expect(belt, 'build job must gain the appx feed belt (windows-001)').toBeTruthy();
+    expect(belt.if, 'the nsis leg ships the feed BY DESIGN — the belt is appx-only').toBe("matrix.target != 'nsis'");
+    expect(belt.shell).toBe('bash');
+    expect(belt.run).toContain('scripts/assert-appx-no-feed.mjs');
+    expect(belt.run).toContain('::error::');
+    expect(belt.run).not.toContain('|| true');
+    expect(belt).not.toHaveProperty('continue-on-error');
+  });
+
+  /** Minimal STORED-entry zip: the belt only reads the central directory. */
+  function buildZip(entries) {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const [name, text] of entries) {
+      const nameBuf = Buffer.from(name, 'utf8');
+      const body = Buffer.from(text, 'utf8');
+      const crc = Number(zlib.crc32(body)) >>> 0;
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt16LE(20, 4);
+      local.writeUInt16LE(0, 8); // method: stored
+      local.writeUInt32LE(crc, 14);
+      local.writeUInt32LE(body.length, 18);
+      local.writeUInt32LE(body.length, 22);
+      local.writeUInt16LE(nameBuf.length, 26);
+      locals.push(Buffer.concat([local, nameBuf, body]));
+      const cen = Buffer.alloc(46);
+      cen.writeUInt32LE(0x02014b50, 0);
+      cen.writeUInt16LE(20, 4);
+      cen.writeUInt16LE(20, 6);
+      cen.writeUInt32LE(crc, 16);
+      cen.writeUInt32LE(body.length, 20);
+      cen.writeUInt32LE(body.length, 24);
+      cen.writeUInt16LE(nameBuf.length, 28);
+      cen.writeUInt32LE(offset, 42);
+      centrals.push(Buffer.concat([cen, nameBuf]));
+      offset += 30 + nameBuf.length + body.length;
+    }
+    const central = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(central.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, central, eocd]);
+  }
+
+  function runBelt(zips) {
+    const dir = mkdtempSync(join(tmpdir(), 'px-appx-belt-'));
+    try {
+      mkdirSync(join(dir, 'release'));
+      // The step body invokes the script by its repo-relative path — the
+      // fixture mirrors that layout so the EXECUTED belt is the shipped one.
+      mkdirSync(join(dir, 'scripts'));
+      copyFileSync(resolve(root, 'scripts/assert-appx-no-feed.mjs'), join(dir, 'scripts', 'assert-appx-no-feed.mjs'));
+      for (const [file, entries] of Object.entries(zips)) {
+        writeFileSync(join(dir, 'release', file), buildZip(entries));
+      }
+      return spawnSync('bash', ['-c', belt.run], { cwd: dir, encoding: 'utf-8' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('planted-dirty: an appx carrying app-update.yml reddens the belt', () => {
+    const res = runBelt({ 'Phlix 1.0.0.appx': [['Phlix/app-update.yml', 'provider: github\n'], ['AppxManifest.xml', '<x/>']] });
+    expect(res.status, `manifest-bearing package must fail: ${res.stdout}${res.stderr}`).not.toBe(0);
+    expect(res.stderr).toContain('app-update.yml');
+  });
+
+  it('planted-clean: a feedless appx passes, and a look-alike name cannot hide a manifest', () => {
+    const pass = runBelt({ 'Phlix 1.0.0.appx': [['Phlix/resources.pri', 'bytes'], ['AppxManifest.xml', '<x/>']] });
+    expect(pass.status, `feedless package must pass: ${pass.stdout}${pass.stderr}`).toBe(0);
+    // The belt matches the BASENAME, not a substring: app-update.yml.bak is
+    // not the manifest, and a nested app-update.yml IS.
+    const bak = runBelt({ 'Phlix 1.0.0.appx': [['Phlix/app-update.yml.bak', 'provider: github\n']] });
+    expect(bak.status, 'app-update.yml.bak is not the manifest').toBe(0);
+    const nested = runBelt({ 'Phlix 1.0.0.appx': [['deep/inside/app-update.yml', 'provider: github\n']] });
+    expect(nested.status, 'a nested manifest is still a manifest').not.toBe(0);
+  });
+
+  it('fail-loud posture: no .appx to inspect is a belt failure, not a silent pass', () => {
+    const res = runBelt({});
+    expect(res.status, 'an empty appx leg must redden the belt').not.toBe(0);
+    expect(res.stderr).toContain('::error::');
+  });
+
+  it('the belt script itself refuses an empty argument list', () => {
+    const res = spawnSync('node', [resolve(root, 'scripts/assert-appx-no-feed.mjs')], { encoding: 'utf-8' });
+    expect(res.status, 'no arguments is not a pass').not.toBe(0);
+    expect(res.stderr).toContain('ERROR:');
   });
 });

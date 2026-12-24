@@ -63,6 +63,8 @@ export const es = {
     notAvailableBody: 'Phlix {version} ya es la última versión.',
     checkFailedTitle: 'Error al buscar actualizaciones',
     checkFailedBody: 'Phlix no pudo buscar actualizaciones en este momento. Inténtalo de nuevo más tarde.',
+    storeManagedTitle: 'Las actualizaciones las gestiona Microsoft Store',
+    storeManagedBody: 'Phlix se instaló desde Microsoft Store, así que la tienda envía las actualizaciones automáticamente. Abre la aplicación de la tienda para comprobar si hay actualizaciones.',
     readyTitle: 'Actualización lista',
     readyBody: 'Phlix {version} se ha descargado. Reinicia para aplicar.'
   },

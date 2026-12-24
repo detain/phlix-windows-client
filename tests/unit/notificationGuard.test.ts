@@ -194,10 +194,13 @@ describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', (
     // always notifyUser (its dialog is the pref-off fallback, not a second
     // pipeline). The two automatic arms (available-automatic, ready) still
     // call notifyUser directly. No arm escapes the pipeline; law unchanged.
+    // windows-001 rotation 2→3: the Store-identity reply (reported by both
+    // manual-check entries under MSIX) rides answerManualCheck too — it is a
+    // user-request answer, not a new pipeline.
     const calls = updaterArms.match(/notifyUser\(/g) || [];
     expect(calls.length).toBe(2);
     const manualReplies = updaterArms.match(/answerManualCheck\(/g) || [];
-    expect(manualReplies.length).toBe(2);
+    expect(manualReplies.length).toBe(3);
     // No raw construction survives in any updater arm (M-WINDOWS-40).
     expect(updaterArms).not.toMatch(/new Notification\(/);
     // windows-040 rotation: the trusted origins no longer opt OUT of every

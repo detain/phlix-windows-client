@@ -1310,6 +1310,22 @@ export function handleUpdateDownloaded(info: { version: string }): void {
   });
 }
 
+/**
+ * windows-001 (S-win-001): the honest reply under MSIX package identity.
+ * A Store-installed Phlix has no GitHub updater feed (the appx carries no
+ * app-update.yml — CI-belted by scripts/assert-appx-no-feed.mjs) and
+ * quitAndInstall against a containerised install is unsound, so the Store —
+ * not this app — owns updates. Both manual-check entries (Help menu +
+ * update:check-for-updates IPC) answer with this instead of arming a check
+ * that could only ENOENT, and setupAutoUpdater skips all scheduling. Rides
+ * answerManualCheck like every other owed reply: toast first, modal fallback
+ * for the notifications-opted-out user (MW-112 law).
+ */
+function reportStoreManagedUpdates(): void {
+  log.info('[updater] Update check declined — Microsoft Store package identity owns updates (windows-001)');
+  answerManualCheck(t('updater.storeManagedTitle'), t('updater.storeManagedBody'));
+}
+
 // W4.9: Auto-updater — user-controlled update with notification on ready
 function setupAutoUpdater(): void {
   autoUpdater.logger = log;
@@ -1453,7 +1469,10 @@ function setupAutoUpdater(): void {
   // M-WINDOWS-23: automatic update checks are a packaged-install behavior.
   // In dev, electron-updater hunts the packaging-time app-update.yml every
   // tick and only ever ENOENTs; the menu/IPC manual paths stay open below.
-  if (app.isPackaged) {
+  // windows-001 (S-win-001): the gate is package identity, not packaging
+  // alone — a Store install has no feed to check and the Store owns updates,
+  // so BOTH the boot one-shot and the 6h periodic stay unscheduled there.
+  if (app.isPackaged && !hasMsixPackageIdentity()) {
     // W4.9: Check after a short delay — do not block first paint
     // phlix-windows-041: handle stored; cleared in before-quit.
     _initialUpdateCheckTimer = setTimeout(() => {
@@ -1865,6 +1884,13 @@ export function buildAppMenuTemplate(): Electron.MenuItemConstructorOptions[] {
             }] satisfies Electron.MenuItemConstructorOptions[])
           : []),
         { label: t('menu.checkForUpdates'), click: () => {
+          // windows-001 (S-win-001): identity gate FIRST — under MSIX the
+          // Store owns updates, so this row answers "managed by the Microsoft
+          // Store" and never arms a check (no pending flag, no 'checking').
+          if (hasMsixPackageIdentity()) {
+            reportStoreManagedUpdates();
+            return;
+          }
           if (updateState.status === 'downloading' || updateState.status === 'checking') return;
           // M-WINDOWS-12: remember the user asked — the check's terminal
           // updater event answers (not-available → "latest version" toast).
@@ -2835,6 +2861,13 @@ ipcMain.handle('update:check-for-updates', async (event) => {
   // directly and is unaffected.
   if (!senderTrusted(event)) {
     log.warn('[ipc] update:check-for-updates refused (m4 sender law)');
+    return { status: 'idle' as const };
+  }
+  // windows-001 (S-win-001): same identity gate as the menu row, and same
+  // position as the w10/L1 sender guard law — BEFORE any state mutation: a
+  // Store-managed install reports honestly and flips nothing.
+  if (hasMsixPackageIdentity()) {
+    reportStoreManagedUpdates();
     return { status: 'idle' as const };
   }
   if (updateState.status === 'downloading' || updateState.status === 'checking') {

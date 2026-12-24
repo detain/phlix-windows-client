@@ -620,6 +620,90 @@ describe('S-windows-28: handleUpdateDownloaded earns a real click→install on b
 });
 
 // ---------------------------------------------------------------------------
+// windows-001 (S-win-001): the auto-updater is gated on package identity.
+// A Store (MSIX) install has no app-update.yml feed and an unsound
+// quitAndInstall — the Store owns updates there. Both manual-check entries
+// (Help-menu row + update:check-for-updates IPC) must ANSWER "Updates are
+// managed by the Microsoft Store" and arm nothing: no checkForUpdates call,
+// no 'checking' state, no pending flag. The identity is observable through
+// process.execPath (hasMsixPackageIdentity's default argument), which is a
+// writable property in Node — the same proxy the S-windows-35 protocol gate
+// consults. Red on the parent: the copy key does not exist (t() throws) and
+// both entries run straight into checkForUpdates.
+// ---------------------------------------------------------------------------
+describe('windows-001: package identity gates both manual-check entries', () => {
+  const MSIX_EXEC = 'C:\\Program Files\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe';
+  const NSIS_EXEC = 'C:\\Program Files\\Phlix\\phlix-windows.exe';
+
+  /** Drive the state machine to a known idle so "no 'checking'" is observable. */
+  function settleIdle(): void {
+    handlers['checking-for-update']();
+    handlers['update-not-available']({ version: '1.0.0' });
+    expect(getUpdateStatus().status).toBe('idle');
+  }
+
+  it('Help-menu "Check for updates" under MSIX identity reports Store-managed and arms nothing', () => {
+    settleIdle();
+    mockNotification.mockClear();
+    mockAutoUpdater.checkForUpdates.mockClear();
+    const originalExec = process.execPath;
+    try {
+      process.execPath = MSIX_EXEC;
+      clickMenuCheckForUpdates();
+      expect(mockAutoUpdater.checkForUpdates).not.toHaveBeenCalled();
+      expect(mockNotification).toHaveBeenCalledTimes(1);
+      expect(mockNotification).toHaveBeenCalledWith({
+        title: tMain('updater.storeManagedTitle'),
+        body: tMain('updater.storeManagedBody')
+      });
+      // No 'checking' was entered and nothing leaked into the pending flag:
+      // a later automatic not-available must stay silent.
+      expect(getUpdateStatus().status).toBe('idle');
+      mockNotification.mockClear();
+      handlers['update-not-available']({ version: '1.0.0' });
+      expect(mockNotification).not.toHaveBeenCalled();
+    } finally {
+      process.execPath = originalExec;
+    }
+  });
+
+  it('update:check-for-updates IPC under MSIX identity answers the same and mutates no state', async () => {
+    settleIdle();
+    mockNotification.mockClear();
+    mockAutoUpdater.checkForUpdates.mockClear();
+    const originalExec = process.execPath;
+    try {
+      process.execPath = MSIX_EXEC;
+      const result = await ipcHandler('update:check-for-updates')(trustedSender());
+      expect(result).toEqual({ status: 'idle' });
+      expect(mockAutoUpdater.checkForUpdates).not.toHaveBeenCalled();
+      expect(mockNotification).toHaveBeenCalledTimes(1);
+      expect(mockNotification).toHaveBeenCalledWith({
+        title: tMain('updater.storeManagedTitle'),
+        body: tMain('updater.storeManagedBody')
+      });
+      expect(getUpdateStatus().status).toBe('idle');
+    } finally {
+      process.execPath = originalExec;
+    }
+  });
+
+  it('the NSIS path is unchanged: an identity-less install still arms the check', async () => {
+    settleIdle();
+    mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+    const originalExec = process.execPath;
+    try {
+      process.execPath = NSIS_EXEC;
+      await ipcHandler('update:check-for-updates')(trustedSender());
+      expect(mockAutoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    } finally {
+      process.execPath = originalExec;
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // S-windows-09: phlix-windows-042 (packaged build must not trust the dev vite
 // origin), phlix-windows-039 (About dialog sibling null-guard wiring),
 // phlix-windows-041 (the 5s boot update-check is stored and quit-cancelled).
@@ -699,6 +783,28 @@ describe('S-windows-09: update-check lifetime and packaged dev-trust', () => {
       vi.advanceTimersByTime(30000);
       expect(mockAutoUpdater.checkForUpdates).not.toHaveBeenCalled();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // windows-001 (S-win-001) scheduling arm: the packaged gate is package
+  // IDENTITY, not packaging alone. Under an APPX install path a packaged
+  // boot must never schedule the 5s one-shot (red on the parent, where the
+  // gate is app.isPackaged only and this timer fires).
+  it('packaged boot under MSIX identity schedules NO update check (fresh graph)', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    const originalExec = process.execPath;
+    try {
+      const { app } = await import('electron');
+      (app as unknown as { isPackaged: boolean }).isPackaged = true;
+      process.execPath = 'C:\\Program Files\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe';
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+      await import('../../src/main/index');
+      vi.advanceTimersByTime(6 * 60 * 60 * 1000 + 1000);
+      expect(mockAutoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    } finally {
+      process.execPath = originalExec;
       vi.useRealTimers();
     }
   });

@@ -66,6 +66,8 @@ export const pt_BR = {
     notAvailableBody: 'Phlix {version} já é a versão mais recente.',
     checkFailedTitle: 'Falha ao verificar atualizações',
     checkFailedBody: 'Phlix não pôde verificar atualizações agora. Tente novamente mais tarde.',
+    storeManagedTitle: 'As atualizações são gerenciadas pela Microsoft Store',
+    storeManagedBody: 'O Phlix foi instalado pela Microsoft Store, então a loja entrega as atualizações automaticamente. Abra o aplicativo da loja para verificar se há atualizações.',
     readyTitle: 'Atualização pronta',
     readyBody: 'Phlix {version} foi baixada. Reinicie para aplicar.'
   },

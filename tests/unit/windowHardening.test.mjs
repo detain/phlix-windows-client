@@ -61,9 +61,14 @@ describe('M-WINDOWS-19: protocol registration is one honest call', () => {
 });
 
 describe('M-WINDOWS-23: dev posture of the updater', () => {
-  it('automatic checks only arm when packaged', () => {
-    expect(main).toMatch(/if\s*\(app\.isPackaged\)\s*\{[^}]*setTimeout\([\s\S]{0,80}?autoUpdater\.checkForUpdates/s);
-    expect(main).toMatch(/if\s*\(app\.isPackaged\)\s*\{[\s\S]{0,600}?_updateCheckTimer = setInterval/);
+  it('automatic checks only arm when packaged — and never under Store identity (windows-001)', () => {
+    // windows-001 (S-win-001) rotation: the gate grew its second clause. An
+    // MSIX install has no feed to check (the appx carries no app-update.yml,
+    // CI-belted) and the Store owns updates, so BOTH the boot one-shot and
+    // the 6h periodic must stay unscheduled there — packaging alone no longer
+    // arms anything.
+    expect(main).toMatch(/if\s*\(app\.isPackaged && !hasMsixPackageIdentity\(\)\)\s*\{[^}]*setTimeout\([\s\S]{0,80}?autoUpdater\.checkForUpdates/s);
+    expect(main).toMatch(/if\s*\(app\.isPackaged && !hasMsixPackageIdentity\(\)\)\s*\{[\s\S]{0,600}?_updateCheckTimer = setInterval/);
   });
   it('the quiet classifier covers the dev failure mode (missing app-update.yml / ENOENT)', () => {
     const idx = main.indexOf("message.includes('net::ERR_')");

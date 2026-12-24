@@ -66,6 +66,11 @@ export const en = {
     // the visible answer a manual check earns from a non-offline failure.
     checkFailedTitle: 'Update Check Failed',
     checkFailedBody: 'Phlix could not check for updates right now. Try again later.',
+    // windows-001 (S-win-001) additions (born in the catalog, M-WINDOWS-12
+    // precedent): the honest answer under MSIX package identity — the Store
+    // owns updates there and the GitHub-feed updater never runs.
+    storeManagedTitle: 'Updates are managed by the Microsoft Store',
+    storeManagedBody: 'Phlix was installed from the Microsoft Store, so the Store delivers updates automatically. Open the Store app to check for updates.',
     readyTitle: 'Update Ready',
     readyBody: 'Phlix {version} has been downloaded. Restart to apply.'
   },

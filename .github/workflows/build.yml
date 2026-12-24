@@ -461,6 +461,24 @@ jobs:
           STAMP: ${{ steps.channel.outputs.STAMP }}
         run: npx electron-builder --win appx --arch arm64 --publish never -c.appx.artifactName="\${productName} \${version}${STAMP} \${arch}.\${ext}"
 
+      - name: Assert the Store package carries no updater feed
+        # windows-001 (S-win-001): the appx must never ship app-update.yml —
+        # that manifest is electron-updater's self-update feed, and a
+        # Store-installed client that self-updates outside Store control is
+        # certification-requirement 10.2.5 territory (with an unsound
+        # quitAndInstall against the container). The property is
+        # invocation-dependent, so the belt reads the ARCHIVE rather than the
+        # config: nullglob array, fail loud when the leg produced no package
+        # (the M-WINDOWS-27 checksum discipline) and when a manifest is found.
+        # The appx legs only — the nsis leg's installer MUST carry the feed.
+        if: matrix.target != 'nsis'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(release/*.appx)
+          if [ ${#packages[@]} -eq 0 ]; then echo "::error::appx-feed belt found no .appx to inspect" >&2; exit 1; fi
+          node scripts/assert-appx-no-feed.mjs "${packages[@]}"
+
       - name: Generate SHA256 checksums
         # sha256sum is available on windows-2025; output goes to release/
         # which is already gitignored so no cleanup needed.

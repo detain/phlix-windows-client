@@ -96,6 +96,10 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'updater.checkFailedBody': 'Phlix could not check for updates right now. Try again later.',
   'updater.readyTitle': 'Update Ready',
   'updater.readyBody': 'Phlix {version} has been downloaded. Restart to apply.',
+  // windows-001 (S-win-001) additions (born in the catalog, same precedent):
+  // the honest reply under MSIX package identity — the Store owns updates.
+  'updater.storeManagedTitle': 'Updates are managed by the Microsoft Store',
+  'updater.storeManagedBody': 'Phlix was installed from the Microsoft Store, so the Store delivers updates automatically. Open the Store app to check for updates.',
 
   'about.title': 'About Phlix',
   'about.message': 'Phlix for Windows',
