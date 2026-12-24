@@ -76,7 +76,11 @@ describe('M-WINDOWS-35: the shell installs no media-session handlers', () => {
   });
 
   it('live push producers survive (tray/menu/thumbar still drive the ui)', () => {
-    const main = read('src/main/index.ts');
+    // windows-024 (S-win-042): the thumbar/tray/menu click bodies moved to
+    // src/main/transportSurfaces.ts; the channel literals stay in index.ts's
+    // transportSenders. The law is that the four pushes EXIST — scan both
+    // files so the extraction (or a future move) cannot hide a dropped leg.
+    const main = read('src/main/index.ts') + read('src/main/transportSurfaces.ts');
     expect(main).toMatch(/send\('media-play-pause'\)/);
     expect(main).toMatch(/send\('media-rewind'\)/);
     expect(main).toMatch(/send\('media-stop'\)/);

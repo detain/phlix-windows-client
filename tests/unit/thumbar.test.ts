@@ -14,11 +14,20 @@
 import { describe, it, expect, vi, afterAll, type Mock } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { t } from '../../src/main/i18n';
+import { buildThumbarButtons, type ThumbarGlyphName } from '../../src/main/transportSurfaces';
 
 const PROJECT_ROOT = resolve(__dirname, '../..');
 
 const mainSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8');
 const preloadSource = readFileSync(resolve(PROJECT_ROOT, 'src/preload/index.ts'), 'utf-8');
+// windows-024 (S-win-042): the trio's shape and click bodies moved to the
+// invokable builder in src/main/transportSurfaces.ts so a spec can EXECUTE
+// them (see the S-win-042 describe at the bottom). The structural pins below
+// are demoted to era tripwires: they scan BOTH files and pin the law (a
+// three-button trio with per-leg glyphs), not the address (inline index.ts).
+const surfacesSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/transportSurfaces.ts'), 'utf-8');
+const transportSource = mainSource + '\n' + surfacesSource;
 
 describe('thumbar buttons (W4.5)', () => {
   it('setupThumbarButtons is exported from main/index.ts', () => {
@@ -38,7 +47,7 @@ describe('thumbar buttons (W4.5)', () => {
 
   it('thumbar buttons array has 3 entries: previous, play-pause, next', () => {
     // Should have three ThumbarButton entries in the buttons array
-    const buttonsDef = mainSource.match(/const buttons: ThumbarButton\[\] = \[[\s\S]*?\];/);
+    const buttonsDef = transportSource.match(/const buttons: ThumbarButton\[\] = \[[\s\S]*?\];/);
     expect(buttonsDef).not.toBeNull();
     // Count the tooltip entries to confirm 3 buttons
     const tooltips = (buttonsDef![0].match(/tooltip:/g) || []).length;
@@ -49,13 +58,17 @@ describe('thumbar buttons (W4.5)', () => {
   // glyphs, not three copies of one resized square. The shared-icon path is
   // demoted to the missing-asset fallback inside loadThumbarGlyph (the
   // createFromPath(iconPath)/build/icon.png legs above still hold there).
+  // windows-024 (S-win-042): the trio is built in transportSurfaces.ts and
+  // the glyph arrives through the injected `glyph` dep — the loader (and its
+  // fallback) stays in index.ts. The pin names the law: per-leg distinct
+  // glyphs, center switching with play state — not the call-site file.
   it('each button loads its own 16x16 transport glyph; the center switches with play state (MW-115)', () => {
     for (const glyph of ['thumbar-previous', 'thumbar-play', 'thumbar-pause', 'thumbar-next']) {
       expect(mainSource, `missing glyph file reference: ${glyph}.png`).toContain(`${glyph}.png`);
     }
-    expect(mainSource).toMatch(/icon:\s*loadThumbarGlyph\('thumbar-previous'\)/);
-    expect(mainSource).toMatch(/icon:\s*loadThumbarGlyph\(isPlaying \? 'thumbar-pause' : 'thumbar-play'\)/);
-    expect(mainSource).toMatch(/icon:\s*loadThumbarGlyph\('thumbar-next'\)/);
+    expect(surfacesSource).toMatch(/icon:\s*glyph\('thumbar-previous'\)/);
+    expect(surfacesSource).toMatch(/icon:\s*glyph\(state\.playing \? 'thumbar-pause' : 'thumbar-play'\)/);
+    expect(surfacesSource).toMatch(/icon:\s*glyph\('thumbar-next'\)/);
     // Robustness law: the loader keeps the resized-icon fallback — never a
     // crash on a missing asset.
     expect(mainSource).toMatch(/function loadThumbarGlyph[\s\S]*?createFromPath\(iconPath\)[\s\S]*?resize\(\{\s*width:\s*16,\s*height:\s*16\s*\}\)/);
@@ -613,6 +626,88 @@ describe('phlix-windows-048/054 — duplicate-report collapse + AUMID claim (run
     } finally {
       setPlatform(HOST_PLATFORM);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-024 (phlix-windows-client::S-win-042) — EXECUTE the click bodies.
+// Everything above this describe could only prove the trio's SHAPE: a regex
+// over index.ts text said "there is a button whose click sends media-rewind",
+// and a body that sent the wrong channel, or nothing, still passed. The
+// builder now lives in src/main/transportSurfaces.ts with its state, glyph
+// loader and transport senders injected as deps, so a spec can call it and
+// FIRE the bodies. Same pattern tests/unit/autoUpdater.test.ts established
+// for the updater arms: capture the handler, invoke it, assert the payload.
+// ---------------------------------------------------------------------------
+describe('S-win-042 — thumbar click bodies execute (invokable builder)', () => {
+  // A per-leg glyph identity so the icon wiring is observable, not just
+  // "something was passed".
+  function fakeGlyph(name: ThumbarGlyphName): Electron.NativeImage {
+    return { __glyph: name } as unknown as Electron.NativeImage;
+  }
+
+  function build(state: { live: boolean; seekable: boolean; playing: boolean }) {
+    const sends: string[] = [];
+    const senders = {
+      playPause: () => void sends.push('media-play-pause'),
+      stop: () => void sends.push('media-stop'),
+      rewind: () => void sends.push('media-rewind'),
+      forward: () => void sends.push('media-forward')
+    };
+    const buttons = buildThumbarButtons({ state, t, glyph: fakeGlyph, senders });
+    return { buttons, sends, senders };
+  }
+
+  it('every button click sends its OWN transport channel — no shared body', () => {
+    const { buttons, sends } = build({ live: true, seekable: true, playing: false });
+    expect(buttons).toHaveLength(3);
+    const [previous, center, next] = buttons;
+    previous!.click!();
+    expect(sends).toEqual(['media-rewind']);
+    center!.click!();
+    expect(sends).toEqual(['media-rewind', 'media-play-pause']);
+    next!.click!();
+    expect(sends).toEqual(['media-rewind', 'media-play-pause', 'media-forward']);
+    // The Stop channel belongs to the tray/menu rows (thumbar has no stop
+    // leg) — a body that reached for it would have shown up above.
+    expect(sends).not.toContain('media-stop');
+  });
+
+  it('tooltips and glyphs resolve per leg, and the center switches with play state', () => {
+    const idle = build({ live: true, seekable: true, playing: false }).buttons;
+    expect(idle.map((b) => b.tooltip)).toEqual([t('thumbar.previous'), t('thumbar.play'), t('thumbar.next')]);
+    expect((idle[1]!.icon as unknown as { __glyph: string }).__glyph).toBe('thumbar-play');
+    const playing = build({ live: true, seekable: true, playing: true }).buttons;
+    expect(playing[1]!.tooltip).toBe(t('thumbar.pause'));
+    expect((playing[1]!.icon as unknown as { __glyph: string }).__glyph).toBe('thumbar-pause');
+    // The seek legs keep their own glyphs whatever the center says (MW-115).
+    expect((playing[0]!.icon as unknown as { __glyph: string }).__glyph).toBe('thumbar-previous');
+    expect((playing[2]!.icon as unknown as { __glyph: string }).__glyph).toBe('thumbar-next');
+  });
+
+  it('MW-114 / windows-009 fix r1 flags: dead session greys all three, durationless live greys only the SEEK legs', () => {
+    const flagsOf = (state: { live: boolean; seekable: boolean; playing: boolean }) =>
+      build(state).buttons.map((b) => b.flags);
+    expect(flagsOf({ live: false, seekable: false, playing: false })).toEqual([
+      ['disabled'], ['disabled'], ['disabled']
+    ]);
+    // A live session with no timeline: the center arms, the seek legs must
+    // not lie (the renderer drops their presses — playerCanSeek).
+    expect(flagsOf({ live: true, seekable: false, playing: false })).toEqual([
+      ['disabled'], ['enabled'], ['disabled']
+    ]);
+    // A timeline appears: every leg arms.
+    expect(flagsOf({ live: true, seekable: true, playing: true })).toEqual([
+      ['enabled'], ['enabled'], ['enabled']
+    ]);
+  });
+
+  it('the flags follow the state snapshot, never a stale module mirror (fresh build per transition)', () => {
+    // Same senders, different snapshots — the builder is pure over its deps.
+    const first = build({ live: false, seekable: false, playing: false }).buttons[1]!.flags;
+    const second = build({ live: true, seekable: false, playing: false }).buttons[1]!.flags;
+    expect(first).toEqual(['disabled']);
+    expect(second).toEqual(['enabled']);
   });
 });
 

@@ -31,6 +31,11 @@ function extractStoreSetKeys(content: string): string[] {
 }
 
 const mainSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8');
+// windows-024 (S-win-042): the tray context menu template (its Quit row and
+// the two toggle rows) moved to the invokable builder in
+// src/main/transportSurfaces.ts; index.ts supplies the quit closure and the
+// View-menu twin. The laws below span both files — scan surfacesSource too.
+const surfacesSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/transportSurfaces.ts'), 'utf-8');
 
 describe('minimizeToTray persistence', () => {
   describe('isQuitting is a separate in-memory flag', () => {
@@ -45,8 +50,12 @@ describe('minimizeToTray persistence', () => {
 
     it('isQuitting is set to true only in tray Quit click and before-quit handler', () => {
       // isQuitting = true in tray Quit click (label now resolves via src/main/i18n —
-      // exact English value pinned by tests/unit/mainI18n.test.ts)
-      expect(mainSource).toMatch(/label:\s*t\(\s*['"]tray\.quit['"]\s*\)\s*,\s*click:\s*\(\)\s*=>\s*\{[^}]*isQuitting\s*=\s*true/s);
+      // exact English value pinned by tests/unit/mainI18n.test.ts).
+      // windows-024 (S-win-042): the row is built in transportSurfaces.ts and
+      // hands over to this file's `quit` closure, so the law is two links:
+      // the row's click is the injected quit, and quit sets the latch.
+      expect(surfacesSource).toMatch(/\{\s*label:\s*t\(\s*['"]tray\.quit['"]\s*\)\s*,\s*click:\s*quit\s*\}/);
+      expect(mainSource).toMatch(/quit:\s*\(\)\s*=>\s*\{[^}]*isQuitting\s*=\s*true/s);
 
       // isQuitting = true in before-quit
       expect(mainSource).toMatch(/app\.on\s*\(\s*['"]before-quit['"]\s*,\s*\(\)\s*=>\s*\{[^}]*isQuitting\s*=\s*true/s);
@@ -128,7 +137,12 @@ describe('minimizeToTray persistence', () => {
       expect(mainSource).toMatch(/makeToggleMenuItem\(\s*'minimizeToTray',\s*t\(\s*'tray\.minimizeToTray'\s*\)\s*\)/);
       expect(mainSource).toMatch(/function makeToggleMenuItem[\s\S]*?type:\s*'checkbox'/);
       // The builder must be used by BOTH surfaces (tray template + app menu).
-      expect(mainSource.match(/makeToggleMenuItem\(\s*'minimizeToTray'/g)!.length).toBe(2);
+      // windows-024 (S-win-042): the tray half now reaches it through the
+      // builder's injected `toggleItem` dep — count the two call shapes over
+      // the union, still exactly 2.
+      const trayLegs = (surfacesSource.match(/toggleItem\(\s*'minimizeToTray'/g) ?? []).length;
+      const appMenuLegs = (mainSource.match(/makeToggleMenuItem\(\s*'minimizeToTray'/g) ?? []).length;
+      expect(trayLegs + appMenuLegs).toBe(2);
     });
 
     it('checkbox click handler writes the new value back to store', () => {

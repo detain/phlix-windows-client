@@ -5,7 +5,7 @@
  */
 
 import { app, BrowserWindow, Menu, Tray, ipcMain, shell, nativeImage, dialog, protocol, screen, powerSaveBlocker, powerMonitor, Notification, safeStorage, session } from 'electron';
-import type { MessageBoxOptions, ThumbarButton } from 'electron';
+import type { MessageBoxOptions } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
@@ -36,6 +36,15 @@ import { devServerOrigins, PHLIX_DEV_ORIGINS_ARGV_PREFIX } from '../shared/loopb
 import { trayTooltipFor } from './trayTooltip';
 import { createSecretCustody, isVaultKeyAllowed } from './secretStore';
 import type { SettingsSink } from './secretStore';
+// windows-024 (S-win-042): the thumbar/tray/Playback click bodies live in
+// invokable builders here; this file keeps the Electron wiring (mirrors, the
+// win32 guards, the glyph loader, the transport senders, the restore probe).
+import {
+  buildThumbarButtons,
+  buildTrayMenuTemplate as buildTrayMenuTemplateSurface,
+  buildPlaybackMenuTemplate as buildPlaybackMenuTemplateSurface
+} from './transportSurfaces';
+import type { ThumbarGlyphName, TogglePrefsKey, TransportSenders, TransportSurfaceState } from './transportSurfaces';
 import log from 'electron-log';
 import Store from 'electron-store';
 import { autoUpdater } from 'electron-updater';
@@ -1175,14 +1184,17 @@ function createWindow(): void {
  * to the historical resized-app-icon path (and, failing that, the empty
  * placeholder), so a thin install degrades to the old look instead of dying.
  */
-const THUMBAR_GLYPH_FILES = {
+const THUMBAR_GLYPH_FILES: Record<ThumbarGlyphName, string> = {
   'thumbar-previous': 'thumbar-previous.png',
   'thumbar-play': 'thumbar-play.png',
   'thumbar-pause': 'thumbar-pause.png',
   'thumbar-next': 'thumbar-next.png'
-} as const;
+};
 
-type ThumbarGlyphName = keyof typeof THUMBAR_GLYPH_FILES;
+// windows-024 (S-win-042): ThumbarGlyphName is declared in
+// src/main/transportSurfaces.ts; typing the map Record<name, file> above is
+// the compile-time link — a glyph the builder names without a file (or a
+// stale file row) no longer type-checks.
 
 // WIN-39: decode once per glyph — the thumbar rebuilds on every play-state
 // flip, so the decoded NativeImage is memoized (the files never change at runtime).
@@ -1207,23 +1219,13 @@ function decodeThumbarGlyph(glyph: ThumbarGlyphName): Electron.NativeImage {
 }
 
 /**
- * Creates the taskbar thumbnail toolbar buttons (rewind | play-pause |
- * forward — M-WINDOWS-50 truth pass: the outer buttons are ±SEEK_STEP_SECONDS
- * seeks. Clicks send media-rewind/media-forward and the renderer resolves them
- * to player.seekBy(±SEEK_STEP_SECONDS) (src/renderer/electronBridge.ts); they
- * do NOT change tracks. SMTC previous/next are no longer registered by this
- * shell at all (M-WINDOWS-35: the second installer that fed those phantom
- * buttons was removed; playlist management lives in @phlix/ui and the
- * vendored store gates its own SMTC actions). MW-115
- * (review windows__gameux 6): the trio no longer renders three copies of one
- * resized app square — each button loads its own 16x16 media glyph from
- * build/ (previous/play/pause/next), the center one switching with the play
- * state; the old resized-icon path survives ONLY as the missing-asset
- * fallback inside loadThumbarGlyph. MW-114: all three grey out
- * (flags:['disabled']) while no media session is live; windows-009 fix r1
- * (review d23gw major): the two SEEK buttons additionally grey out over a
- * durationless live stream — the renderer drops their presses (playerCanSeek),
- * so the shell must not offer them.
+ * windows-024 (S-win-042): the trio's shape and click bodies now live in the
+ * invokable builder in src/main/transportSurfaces.ts (its click bodies are
+ * executed for real by tests/unit/thumbar.test.ts and
+ * tests/unit/menuTraySurfaces.test.ts); this is the thin Electron wiring —
+ * fresh mirror snapshot at build time, the memoizing glyph loader, and the
+ * transport senders below. The MW-114 / windows-009 liveness law travels with
+ * the builder unchanged.
  * Called once after createWindow() and updated via thumbar:update IPC events.
  *
  * phlix-windows-014: the thumbar is Windows shell chrome. Electron tolerated
@@ -1235,36 +1237,34 @@ export function setupThumbarButtons(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (process.platform !== 'win32') return; // phlix-windows-014 — see docblock
 
-  const buttons: ThumbarButton[] = [
-    {
-      tooltip: t('thumbar.previous'),
-      icon: loadThumbarGlyph('thumbar-previous'),
-      // MW-114: greyed with no live session — mirrors the tray transport rows.
-      // windows-009 fix r1 (review d23gw major): the SEEK legs mirror the
-      // SEEKABLE half (live && total > 0) — over a durationless live stream
-      // the renderer drops every media-rewind press (playerCanSeek), so an
-      // enabled button here would be a row that lies.
-      // ThumbarButton carries no `enabled` field; Electron's Windows backend
-      // reads the flags list ('disabled' greys the button natively).
-      flags: transportSessionSeekable ? ['enabled'] : ['disabled'],
-      click: () => mainWindow?.webContents.send('media-rewind')
-    },
-    {
-      tooltip: isPlaying ? t('thumbar.pause') : t('thumbar.play'),
-      icon: loadThumbarGlyph(isPlaying ? 'thumbar-pause' : 'thumbar-play'),
-      flags: transportSessionLive ? ['enabled'] : ['disabled'],
-      click: () => mainWindow?.webContents.send('media-play-pause')
-    },
-    {
-      tooltip: t('thumbar.next'),
-      icon: loadThumbarGlyph('thumbar-next'),
-      // windows-009 fix r1: seek leg — see the previous button's comment.
-      flags: transportSessionSeekable ? ['enabled'] : ['disabled'],
-      click: () => mainWindow?.webContents.send('media-forward')
-    }
-  ];
+  const buttons = buildThumbarButtons({
+    state: transportSurfaceState(),
+    t,
+    glyph: loadThumbarGlyph,
+    senders: transportSenders
+  });
 
   mainWindow.setThumbarButtons(buttons);
+}
+
+/**
+ * windows-024 (S-win-042): the four main→renderer transport channels, in ONE
+ * place. The docs/ipc-channels.md census pins this file's `webContents.send`
+ * sites, so the channel literals stay here; the builders receive these
+ * closures as deps and their click bodies call them.
+ */
+const transportSenders: TransportSenders = {
+  playPause: () => mainWindow?.webContents.send('media-play-pause'),
+  stop: () => mainWindow?.webContents.send('media-stop'),
+  rewind: () => mainWindow?.webContents.send('media-rewind'),
+  forward: () => mainWindow?.webContents.send('media-forward')
+};
+
+/** Fresh snapshot of the mirrors the transport surfaces render from — read at
+ *  build time, never cached (every transition rebuilds via
+ *  refreshTransportSurfaces()). */
+function transportSurfaceState(): TransportSurfaceState {
+  return { live: transportSessionLive, seekable: transportSessionSeekable, playing: isPlaying };
 }
 
 /**
@@ -1688,22 +1688,20 @@ function crashRecoveryDialog(): void {
  * rebuild it in lockstep with the app menu whenever a shared toggle flips.
  */
 export function buildTrayMenuTemplate(): Electron.MenuItemConstructorOptions[] {
-  return [
-    { label: t('tray.show'), click: () => restoreWindow(mainWindow, restoreProbe(mainWindow)) },
-    { type: 'separator' },
-    // MW-114: transport rows state the session truth — disabled (greyed, not
-    // clickable) while the renderer has nothing loaded to receive them.
-    { label: t('tray.playPause'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-play-pause') },
-    { label: t('tray.stop'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-stop') },
-    { type: 'separator' },
-    makeToggleMenuItem('minimizeToTray', t('tray.minimizeToTray')),
-    makeToggleMenuItem('notificationsEnabled', t('menu.notifications')),
-    { type: 'separator' },
-    { label: t('tray.quit'), click: () => {
+  // windows-024 (S-win-042): rows + click bodies live in the invokable
+  // builder; the Show/Quit legs are this file's closures (restore probe,
+  // isQuitting latch) handed over as deps.
+  return buildTrayMenuTemplateSurface({
+    t,
+    state: { live: transportSessionLive },
+    senders: transportSenders,
+    restore: () => restoreWindow(mainWindow, restoreProbe(mainWindow)),
+    toggleItem: makeToggleMenuItem,
+    quit: () => {
       isQuitting = true;
       app.quit();
-    }}
-  ];
+    }
+  });
 }
 
 export function createTray(): void {
@@ -1753,37 +1751,19 @@ export function createTray(): void {
 /**
  * Built lazily (at createMenu time, after app-ready) so the labels resolve
  * through the i18n locale captured on ready. Exported for unit-testing of menu
- * configuration.
- * m10 (review gameux #3): the transport rows used to DISPLAY `Space`/`Left`/
- * `Right` while carrying `registerAccelerator: false` — a promise the menu
- * bound nothing; the keys work via the renderer-side document relay
- * (`src/renderer/electronBridge.ts`, window-scoped and text-input-aware) and
- * the player's own engine. A row that advertises a hotkey the shell does not
- * register breaks whenever focus sits elsewhere, so the transport rows carry
- * no accelerator at all. F11 stays: it IS a real registered menu accelerator.
- * w10/L1 (review windows__gameux 7): the discoverability the stripped hints
- * took away returns as a DISABLED info row naming the bare keys and their
- * scope — it registers nothing and responds to no click, so the m10 law stays
- * whole: no menu row promises a key the shell does not globally own.
- * windows-005: transport rows mirror the tray/thumbar MW-114 gate — enabled
- * only while a session is live; refreshTransportSurfaces() rebuilds this menu
- * on the transition. Fullscreen and the hint row are not transport commands.
- * windows-009 fix r1 (review d23gw major): rewind/fastForward ride the
- * SEEKABLE mirror (live && total > 0) — over a durationless stream the
- * renderer drops their IPC (playerCanSeek), so the rows must say so.
+ * configuration. windows-024 (S-win-042): the rows and their click bodies —
+ * the m10 no-fake-accelerator law, the w10/L1 info row, the windows-005/
+ * windows-009 liveness+seekable gates — live in the invokable builder in
+ * src/main/transportSurfaces.ts; this wrapper hands it the fresh mirrors and
+ * this file's fullscreen toggle.
  */
 export function buildPlaybackMenuTemplate(): Electron.MenuItemConstructorOptions[] {
-  return [
-    { label: t('menu.playPause'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-play-pause') },
-    { label: t('menu.stop'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-stop') },
-    { type: 'separator' },
-    { label: t('menu.rewind'), enabled: transportSessionSeekable, click: () => mainWindow?.webContents.send('media-rewind') },
-    { label: t('menu.fastForward'), enabled: transportSessionSeekable, click: () => mainWindow?.webContents.send('media-forward') },
-    { type: 'separator' },
-    { label: t('menu.fullscreen'), accelerator: 'F11', click: () => toggleFullscreen() },
-    { type: 'separator' },
-    { label: t('menu.keyboardShortcutsHint'), enabled: false }
-  ];
+  return buildPlaybackMenuTemplateSurface({
+    t,
+    state: { live: transportSessionLive, seekable: transportSessionSeekable },
+    senders: transportSenders,
+    toggleFullscreen
+  });
 }
 
 /**
@@ -1792,10 +1772,10 @@ export function buildPlaybackMenuTemplate(): Electron.MenuItemConstructorOptions
  * These checkbox items are the writer: one builder, shared by the tray context
  * menu and the View submenu, persisting on click and rebuilding both surfaces
  * so the two checkboxes never disagree. The toast gate reads the store live on
- * every notification, so a flip takes effect immediately.
+ * every notification, so a flip takes effect immediately. windows-024
+ * (S-win-042): TogglePrefsKey is declared in src/main/transportSurfaces.ts —
+ * the tray template that consumes these rows is built there.
  */
-type TogglePrefsKey = 'minimizeToTray' | 'notificationsEnabled';
-
 function makeToggleMenuItem(key: TogglePrefsKey, label: string): Electron.MenuItemConstructorOptions {
   return {
     label,

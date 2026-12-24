@@ -23,19 +23,26 @@ import { resolve } from 'path';
 
 const PROJECT_ROOT = resolve(__dirname, '../..');
 const mainSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/index.ts'), 'utf-8').replace(/\r\n/g, '\n');
+// windows-024 (S-win-042): the Playback submenu (and its F11 row) moved to
+// the invokable builder in src/main/transportSurfaces.ts. The dedupe law
+// spans BOTH files — exactly one F11 accelerator in the whole main process —
+// so the scans union the two sources. The View-submenu comment pin stays
+// index.ts-only (that is where the role entry used to be).
+const surfacesSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/transportSurfaces.ts'), 'utf-8').replace(/\r\n/g, '\n');
+const transportSource = mainSource + '\n' + surfacesSource;
 
 describe('F11 menu binding is unique (M-WINDOWS-41)', () => {
   it('exactly one menu row carries the F11 accelerator', () => {
-    const hits = mainSource.match(/accelerator:\s*'F11'/g) || [];
+    const hits = transportSource.match(/accelerator:\s*'F11'/g) || [];
     expect(hits.length).toBe(1);
   });
 
   it('no menu row re-claims the binding via role: togglefullscreen', () => {
-    expect(mainSource).not.toMatch(/role:\s*'togglefullscreen'/);
+    expect(transportSource).not.toMatch(/role:\s*'togglefullscreen'/);
   });
 
   it('the surviving row is the i18n-labeled toggleFullscreen() custom entry', () => {
-    expect(mainSource).toMatch(/\{ label: t\('menu\.fullscreen'\), accelerator: 'F11', click: \(\) => toggleFullscreen\(\) \}/);
+    expect(transportSource).toMatch(/\{ label: t\('menu\.fullscreen'\), accelerator: 'F11', click: \(\) => toggleFullscreen\(\) \}/);
   });
 
   it('the dedupe is documented at the View submenu so a future lane keeps it', () => {

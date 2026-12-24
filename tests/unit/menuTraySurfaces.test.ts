@@ -16,7 +16,7 @@
  * toggles round-trip for real.
  */
 
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 // The thumbar trio is Windows shell chrome behind an explicit win32 guard in
 // src/main/index.ts (phlix-windows-014). This suite asserts the WINDOWS path,
@@ -664,6 +664,125 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
 });
 
 // ---------------------------------------------------------------------------
+// windows-024 (phlix-windows-client::S-win-042) — EXECUTE the tray/menu click
+// bodies. Every leg above could only assert a row's SHAPE (label, enabled,
+// accelerator); that the click sends the right channel was a regex over
+// index.ts, and a body wired to the wrong channel passed review. The bodies
+// now live in the invokable builder in src/main/transportSurfaces.ts and fire
+// the transportSenders closures this file boots for real, so they can be
+// INVOKED and the window's webContents.send recorder sees the exact wire.
+// The behavioral describes above double as the differential spec: they drive
+// the same buildTrayMenuTemplate()/buildPlaybackMenuTemplate() wrappers
+// post-extraction and their observable contract is unchanged.
+// ---------------------------------------------------------------------------
+describe('S-win-042 — tray/menu click bodies execute', () => {
+  type Row = {
+    label?: unknown;
+    enabled?: unknown;
+    type?: unknown;
+    accelerator?: unknown;
+    click?: (menuItem?: unknown) => void;
+  };
+
+  function bootWindow() {
+    // The boot may construct more than one window fake (the activate/recreate
+    // arms); mainWindow is the LAST one constructed, and that is the window
+    // transportSenders closes over — the same index the MW-114-fold describe
+    // above uses.
+    const win = tracks.windows[tracks.windows.length - 1];
+    if (!win) throw new Error('boot window missing');
+    return win;
+  }
+
+  function sendCalls(): unknown[][] {
+    const send = bootWindow().webContents.send as ReturnType<typeof vi.fn>;
+    return send.mock.calls;
+  }
+
+  function clearSends(): void {
+    (bootWindow().webContents.send as ReturnType<typeof vi.fn>).mockClear();
+  }
+
+  function row(template: unknown[], label: string): Row {
+    const found = (template as Row[]).find((r) => r.label === label);
+    if (!found) throw new Error(`no row labelled ${label}`);
+    return found;
+  }
+
+  beforeEach(() => {
+    // Deterministic live session: transport rows are enabled, so a click is
+    // a legal user action rather than a greyed row.
+    const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
+    if (!handler) throw new Error('playback:progress handler was not registered');
+    handler({ sender: bootWindow().webContents }, { current: 10, total: 1000, live: true });
+    clearSends();
+  });
+
+  it('the tray Stop row fires media-stop — channel only, no payload', () => {
+    row(menu.buildTrayMenuTemplate(), 'Stop').click!();
+    expect(sendCalls()).toEqual([['media-stop']]);
+  });
+
+  it('the tray Play/Pause row fires media-play-pause', () => {
+    row(menu.buildTrayMenuTemplate(), 'Play/Pause').click!();
+    expect(sendCalls()).toEqual([['media-play-pause']]);
+  });
+
+  it('the four Playback transport rows fire their OWN channels, in order, one send each', () => {
+    const template = menu.buildPlaybackMenuTemplate();
+    row(template, 'Play/Pause').click!();
+    row(template, 'Stop').click!();
+    row(template, 'Rewind 5s').click!();
+    row(template, 'Forward 5s').click!();
+    expect(sendCalls()).toEqual([
+      ['media-play-pause'],
+      ['media-stop'],
+      ['media-rewind'],
+      ['media-forward']
+    ]);
+  });
+
+  it('the Fullscreen row is not a transport leg: it toggles the window and sends NO IPC', () => {
+    clearSends();
+    const win = bootWindow();
+    (win.setFullScreen as ReturnType<typeof vi.fn>).mockClear();
+    row(menu.buildPlaybackMenuTemplate(), 'Fullscreen').click!();
+    expect(sendCalls(), 'a fullscreen command must not ride the transport channels').toEqual([]);
+    // The fake reports isFullScreen() false, so the toggle enters fullscreen.
+    expect(win.setFullScreen).toHaveBeenCalledWith(true);
+  });
+
+  it('the disabled info row carries no body to fire (m10/w10L1 law survives extraction)', () => {
+    const hint = (menu.buildPlaybackMenuTemplate() as Row[]).find((r) =>
+      String(r.label).startsWith('Shortcuts:')
+    );
+    expect(hint, 'hint row missing').toBeTruthy();
+    expect(hint!.click, 'an info row must stay clickless').toBeUndefined();
+    expect(hint!.accelerator).toBeUndefined();
+  });
+
+  it('differential: every body reaches a channel the preload listens on — extraction drifted none', () => {
+    // The census (tests/unit/ipcChannels.test.ts) pins main's push inventory;
+    // a body rewired to a retired or invented channel would send into the
+    // void while its regex pin still matched. Fire EVERY transport body and
+    // compare against the four channels the renderer actually subscribes to.
+    const SUBSCRIBED = new Set(['media-play-pause', 'media-stop', 'media-rewind', 'media-forward']);
+    clearSends();
+    for (const template of [menu.buildTrayMenuTemplate(), menu.buildPlaybackMenuTemplate()]) {
+      for (const label of ['Play/Pause', 'Stop', 'Rewind 5s', 'Forward 5s']) {
+        const r = (template as Row[]).find((x) => x.label === label);
+        if (r?.click) r.click();
+      }
+    }
+    const fired = sendCalls().map(([channel]) => channel as string);
+    expect(new Set(fired)).toEqual(SUBSCRIBED);
+    // Payload law (docs/ipc-channels.md): the media-* pushes carry none.
+    for (const call of sendCalls()) {
+      expect(call.length, `channel ${String(call[0])} must send payload-less`).toBe(1);
+    }
+  });
+});
+// ---------------------------------------------------------------------------
 // MW-114 fold (w13L10 review minor #4): the session-liveness mirror was
 // zeroed by neither death path. render-process-gone and 'closed' already
 // zero the PLAYBACK mirrors (m13 law: isPlaying/trayTooltipPlaying) but left
@@ -738,3 +857,4 @@ describe('MW-114 fold — renderer death zeroes the transport liveness mirror', 
     }
   });
 });
+
