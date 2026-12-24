@@ -275,16 +275,27 @@ Tests use Vitest (default `node` env, `@vitejs/plugin-vue`) with TypeScript — 
 files opt in per-file with a `// @vitest-environment jsdom` pragma. The suite has grown
 far past its three-file origin: 90 test files in `tests/unit/` (file census as of 2026-12-04 —
 `npx vitest run --reporter=verbose` is the source of truth, do not trust any count
-written here long-term) plus one Playwright smoke spec (`tests/smoke/boot.spec.ts`,
-CI-gated on real Electron). The original trio:
+written here long-term) plus two Playwright smoke specs (`tests/smoke/boot.spec.ts`,
+CI-gated on real Electron booted from `dist/`; `tests/smoke/asarBoot.spec.ts`,
+CI-gated on the PACKAGED `resources/app.asar` artifact — see below). The original trio:
 
 - `tests/unit/resolveConfig.test.ts` — app-mode/apiBase resolution
 - `tests/unit/electronBridge.test.ts` — `wireElectronBridge` + `installElectronBridge`
 - `tests/unit/main.test.ts` — `boot()` entry (hub / direct-server / browser-fallback / env-fallback)
 
 Coverage uses `@vitest/coverage-v8`; all source including `src/main/**` and `src/preload/**` is covered (enforced threshold: `lines: 85` in `vitest.config.mts` — the authoritative gate; Codecov/Codacy uploads are best-effort only, see `docs/ci-baseline.md`).
-The Playwright smoke spec (`tests/smoke/boot.spec.ts`) is the one suite that needs a real Electron
-runtime rather than a vitest environment at all. `tests/unit/` files run under the default
+The two Playwright smoke specs are the only suite that needs a real Electron
+runtime rather than a vitest environment at all. `boot.spec.ts` is the fast dev-entry leg
+(`electron dist/main/index.js` with `PHLIX_FORCE_PRODUCTION=1` — an UNPACKAGED process).
+`asarBoot.spec.ts` (S-win-036 / phlix-windows-018) boots the artifact's own executable from
+an unpacked directory named by `PHLIX_PACKAGED_DIR`, so it proves the shipped layout the
+dev-entry leg cannot: the entry resolving inside `resources/app.asar`, the preload reached by
+`__dirname/../preload` from inside the archive, the `app://` handler streaming the renderer
+out of the archive, and electron-store v12 (ESM-only, `require()`'d) reading and writing
+under asar. It reports SKIPPED when the variable is unset, which is what keeps
+`npm run smoke` the fast leg; `npm run smoke:asar` (or the build job's NSIS-target step in
+`build.yml`) runs it. Locally: `npx electron-builder --linux --dir` then
+`PHLIX_PACKAGED_DIR=release/linux-unpacked xvfb-run npm run smoke:asar`. `tests/unit/` files run under the default
 `node` env unless they carry a `// @vitest-environment jsdom` pragma — the DOM-mounting ones
 do, and lean on the `src/renderer/test-setup.ts` localStorage mock. Example
 (`main.test.ts` mocks `@phlix/ui`, `@phlix/contracts`,
@@ -317,6 +328,7 @@ runs on any dev OS — those two rows need Windows:
 | `npm test` (unit suite; node default, per-file jsdom pragmas) | yes | ubuntu-26.04 **and** windows-2025 |
 | coverage + Codecov/Codacy upload legs | Linux yes; macOS not in the CI matrix | ubuntu-26.04 only |
 | `npm run smoke` (Playwright on real Electron) | Linux yes via `xvfb-run npm run smoke`; macOS not in the CI matrix | ubuntu-26.04 and windows-2025 |
+| `npm run smoke:asar` (Playwright on the PACKAGED asar artifact, `PHLIX_PACKAGED_DIR`) | Linux yes — `npx electron-builder --linux --dir` then `PHLIX_PACKAGED_DIR=release/linux-unpacked xvfb-run npm run smoke:asar`; macOS not in the CI matrix | windows-2025 (the build job's NSIS leg, on `release/win-unpacked`) |
 | `npm run package` (electron-builder NSIS x64 + APPX x64/ARM64) | **no — Windows only** | windows-2025 |
 | DPAPI/safeStorage token custody (`src/main/secretStore.ts`), tray + taskbar thumbar (`src/main/index.ts`), SMTC (`src/renderer/mediaSession.ts`), `%APPDATA%` log paths | **no — verify on a Windows machine** | windows-2025 legs + release QA |
 

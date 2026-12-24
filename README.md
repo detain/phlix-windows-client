@@ -367,6 +367,7 @@ the session both end). Turning `minimizeToTray` off in the View menu makes
 | `NODE_ENV` | `development` | Runtime environment |
 | `PHLIX_DISABLE_GPU` | (unset) | Set to `1` to switch off hardware acceleration at startup (`app.disableHardwareAcceleration()`) — the escape hatch for GPU-compositor crashes before the first window exists |
 | `PHLIX_FORCE_PRODUCTION` | (unset) | Truthy value makes an unpackaged tree boot the production `app://` path instead of the Vite dev server — what the smoke test uses to exercise the real boot URL without a packaged installer |
+| `PHLIX_PACKAGED_DIR` | (unset) | Read by the packaged-asar smoke leg only (`tests/smoke/asarBoot.spec.ts`): names an unpacked artifact directory (CI: `release/win-unpacked`) whose `resources/app.asar` the leg boots. Unset ⇒ that leg reports SKIPPED, so `npm run smoke` stays the fast dev-entry leg; use `npm run smoke:asar` to run it |
 
 There is no environment variable for hub mode; its runtime channel (`hub:set-config`) exists in
 the Electron shell but ships no caller today — see *Hub Mode (not yet enterable)* below.
@@ -536,7 +537,7 @@ All screens, theming, and application state live in the shared **`@phlix/ui`** a
 
 The project uses GitHub Actions for continuous integration:
 
-- **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX (x64 + ARM64) installers on every master push (publishing them to the rolling `latest` prerelease) and, on `v*.*.*` tags, creates the versioned GitHub Release with checksum and updater-feed files attached
+- **build.yml** — the SINGLE CI gate source since S-windows-31 retired test.yml: runs every gate (lint, three-pass typecheck, matrix tests on `ubuntu-26.04`×`windows-2025` with coverage uploads on the ubuntu leg, Linux + Windows smoke, and the `scripts/audit-gate.mjs` allow-list hard gate) on every push to `master` and every PR targeting `master`; then builds NSIS + APPX (x64 + ARM64) installers on every master push (the NSIS leg boots the packaged `resources/app.asar` artifact before uploading it — S-win-036, so a packaging-only regression cannot ride the green dev-entry smoke), publishing them to the rolling `latest` prerelease, and on `v*.*.*` tags creates the versioned GitHub Release with checksum and updater-feed files attached
 - **codeql.yml** - GitHub Code Scanning (`security-extended` queries) on pushes to `master` and PRs targeting `master` that touch `src/**` or `.github/workflows/codeql.yml` itself; findings land in the repo's Security tab and it gates nothing by itself
 
 > **Note:** For local development use `npm install`; for automated CI pipelines (including the GitHub Actions workflows above) use `npm ci` — a clean, reproducible install from the lockfile. This is the same posture reconciled under *Install dependencies* above — one reconciliation, both reading paths.

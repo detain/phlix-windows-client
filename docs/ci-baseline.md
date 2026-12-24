@@ -151,9 +151,9 @@ Master-only: the retired main/develop trigger entries could never fire in this m
 - **lint** (ubuntu-26.04): `npm ci` → `npm run lint`
 - **typecheck** (ubuntu-26.04): `npm ci` → build main project → `vue-tsc --noEmit` → `tsc -p tsconfig.main.json --noEmit` → `vue-tsc --noEmit -p tsconfig.test.json`
 - **test** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → `npm run build` → `npm test -- --coverage` on BOTH legs (windows-066 / S-win-047: one suite run per leg — the old bare `npm test` + ubuntu-only coverage re-run doubled the matrix cost) + Codecov/Codacy upload on the ubuntu leg (uploads are best-effort by the documented token posture)
-- **smoke** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → Playwright install → `npm run build` → `npm run smoke` (with xvfb-run on Linux)
+- **smoke** (ubuntu-26.04 + windows-2025 matrix): `npm ci` → Playwright install → `npm run build` → `npm run smoke` (with xvfb-run on Linux) — the DEV-ENTRY leg: `electron dist/main/index.js` with `PHLIX_FORCE_PRODUCTION=1`, i.e. an unpackaged process (see the S-win-036 note under **build** for why that is not the shipped layout)
 - **audit** (ubuntu-26.04): `node scripts/audit-gate.mjs` — the allow-list hard gate; its only list source is the `ALLOWED_ADVISORIES` constant in the script
-- **build** (windows-2025, needs: [lint, typecheck, test, smoke, audit]): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` → `npm run build:electron` → electron-builder (NSIS x64 + APPX x64/ARM64 legs)
+- **build** (windows-2025, needs: [lint, typecheck, test, smoke, audit]): `npm ci` → `node scripts/check-assets.mjs` → `npm run build:vite` → `npm run build:electron` → electron-builder (NSIS x64 + APPX x64/ARM64 legs); the NSIS leg then boots the packaged artifact — `Boot the packaged asar artifact` runs `npx playwright test --project=packaged-asar` against `release/win-unpacked` via `PHLIX_PACKAGED_DIR` (`tests/smoke/asarBoot.spec.ts`, S-win-036 / phlix-windows-018), so asar path resolution and electron-store v12 under asar are CI-proven before the installer is uploaded
 - **release-latest** / **release** (on tag push or master push)
 
 ### codeql.yml — Runs on push/PR to master touching `src/**` or `.github/workflows/codeql.yml` itself

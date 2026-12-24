@@ -32,7 +32,23 @@ export default defineConfig({
   },
   projects: [
     {
+      // The fast dev-entry leg: `electron dist/main/index.js` with
+      // PHLIX_FORCE_PRODUCTION=1. Unpackaged — see asarBoot.spec.ts for why
+      // that is not the shipped layout (windows-018).
       name: 'electron',
+      testMatch: ['boot.spec.ts'],
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+    },
+    {
+      // S-win-036: the packaged app.asar leg. Opt-in — it boots the artifact
+      // named by PHLIX_PACKAGED_DIR and reports SKIPPED when that variable is
+      // unset, so `npm run smoke` stays the dev-entry leg it has always been.
+      // testMatch is explicit per project so the two legs can never run the
+      // same spec twice once the variable is set.
+      name: 'packaged-asar',
+      testMatch: ['asarBoot.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
       },

@@ -438,6 +438,40 @@ jobs:
         # updateFeedWorkflow.test.mjs).
         run: npx electron-builder --win nsis --publish never -c.nsis.artifactName="\${productName}-Setup-\${version}${STAMP}.\${ext}"
 
+      # S-win-036 (phlix-windows-018): boot the artifact, not the dev entrypoint.
+      # The `smoke` job boots `dist/main/index.js` with PHLIX_FORCE_PRODUCTION=1
+      # — an UNPACKAGED process, so nothing there proves the shipped layout:
+      # asar path resolution for the entry, the preload reached by
+      # __dirname/../preload inside the archive, the app:// handler streaming
+      # the renderer out of the archive, or electron-store v12 (ESM-only,
+      # require()'d) reading and writing under asar. This leg boots
+      # release/win-unpacked — the exact tree the NSIS installer packs — and
+      # asserts all four (tests/smoke/asarBoot.spec.ts).
+      # It rides the build job rather than the smoke job because the smoke job
+      # gates `build` via needs: — putting an artifact boot there would mean
+      # packaging to smoke, and smoke would stop being the fast leg it is
+      # documented to be. The artifact is already on disk here, so the cost is
+      # one Electron launch, not a second packaging pass.
+      # NSIS leg only: the appx leg's tree is Store-wrapped (package identity
+      # changes the deep-link and updater postures — see windows-001) and its
+      # asar layout is byte-identical to this one, so a second boot would buy
+      # nothing but runner minutes.
+      # Linux/macOS contributors reproduce it with
+      # `npx electron-builder --linux --dir` then
+      # `PHLIX_PACKAGED_DIR=release/linux-unpacked xvfb-run npm run smoke:asar`.
+      # Its trace upload sits at the END of this job's step list on purpose:
+      # tests/unit/updateFeedWorkflow.test.mjs locates the artifact upload with
+      # a first-match `find` over `uses: actions/upload-artifact@`, so a second
+      # upload step placed before it would shadow that law.
+      - name: Boot the packaged asar artifact
+        if: matrix.target == 'nsis'
+        env:
+          # Path form is shell-specific: bash on the nsis leg's runner reaches
+          # the same tree as %CD%\release\win-unpacked.
+          PHLIX_PACKAGED_DIR: release/win-unpacked
+        shell: bash
+        run: npx playwright test --project=packaged-asar
+
       - name: Package APPX
         if: matrix.target == 'appx'
         env:
@@ -518,6 +552,23 @@ jobs:
             release/latest.yml
             release/SHA256SUMS.txt
           if-no-files-found: error
+
+      # WIN-S15 discipline, extended to the packaged-asar boot above: without an
+      # upload a red packaged boot leaves nothing to inspect (playwright's
+      # `trace: retain-on-failure` keeps trace.zip only for the failed test, and
+      # the runner discards test-results/ when the job ends). Deliberately the
+      # LAST step of this job: tests/unit/updateFeedWorkflow.test.mjs locates
+      # the artifact upload with a first-match `find` over
+      # `uses: actions/upload-artifact@`, so an earlier second upload step would
+      # shadow that law.
+      - name: Upload packaged-asar smoke results (on failure)
+        if: failure() && matrix.target == 'nsis'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-asar-results-${{ github.run_id }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # ─── updater note ─────────────────────────────────────────────────────────────
   # The updater feed is electron-builder's OWN release/latest.yml (sha512

@@ -19,7 +19,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "npm run build:electron && vue-tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
-    "smoke": "playwright test tests/smoke"
+    "smoke": "playwright test tests/smoke",
+    "smoke:asar": "playwright test --project=packaged-asar"
   },
   "build": {
     "appId": "app.phlix.windows",
