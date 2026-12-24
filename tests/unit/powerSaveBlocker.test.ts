@@ -318,8 +318,11 @@ vi.mock('electron', () => ({
     return WIN;
   }),
   Menu: { buildFromTemplate: vi.fn().mockReturnValue({ popup: vi.fn() }), setApplicationMenu: vi.fn() },
+  // windows-042 (S-win-030): before-quit now destroys the tray — the fake
+  // carries destroy()/isDestroyed() with a flipping flag.
   Tray: vi.fn(function () {
-    return { setToolTip: vi.fn(), setContextMenu: vi.fn(), isDestroyed: () => false, on: vi.fn() };
+    let destroyed = false;
+    return { setToolTip: vi.fn(), setContextMenu: vi.fn(), isDestroyed: () => destroyed, destroy: () => { destroyed = true; }, on: vi.fn() };
   }),
   session: { defaultSession: { on: vi.fn(), setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() } },
   safeStorage: {

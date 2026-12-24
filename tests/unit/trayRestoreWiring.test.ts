@@ -30,6 +30,10 @@ const tracks = vi.hoisted(() => {
     windows: [] as RecordedWindow[],
     appHandlers: new Map<string, Array<(event: unknown, ...args: unknown[]) => void>>(),
     trayRegistrations: [] as Array<{ instance: number; event: string; handler: () => void }>,
+    // windows-042 (S-win-030): the before-quit teardown now destroys the
+    // tray; each Tray fake instance is recorded so the teardown pin can read
+    // its destroy() call count.
+    trayInstances: [] as Array<Record<string, unknown>>,
     menuTemplates: [] as Array<Array<Record<string, unknown>>>,
     ipcHandlers: new Map<string, (...args: unknown[]) => unknown>(),
     // M-WINDOWS-06: the deeplink:ready handshake listener is recorded so
@@ -180,17 +184,22 @@ vi.mock('electron', () => {
       }),
       setApplicationMenu: vi.fn()
     },
-    // vitest@5: `new Tray()` requires a function impl.
     Tray: vi.fn(function () {
       const instance = trayInstanceCount++;
-      return {
+      const fake: Record<string, unknown> = {
         setToolTip: vi.fn(),
         setContextMenu: vi.fn(),
-        isDestroyed: vi.fn(() => false),
+        isDestroyed: vi.fn(() => fake['_destroyed'] === true),
+        _destroyed: false,
         on: vi.fn((event: string, handler: () => void) => {
           tracks.trayRegistrations.push({ instance, event, handler });
         })
       };
+      fake['destroy'] = vi.fn(() => {
+        fake['_destroyed'] = true;
+      });
+      tracks.trayInstances.push(fake);
+      return fake;
     }),
     dialog: {
       showOpenDialog: vi.fn(() => Promise.resolve({ canceled: true, filePaths: [] })),
@@ -490,5 +499,31 @@ describe('stranded-window clamp on the real wiring (w10/L1)', () => {
     trayHandler('click')();
 
     expect(win.setBounds as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-042 (S-win-030, review ELECTRON-005): the tray is native shell
+// chrome and before-quit must release it — destroy once, then never again
+// (a re-entrant teardown must not double-destroy; on the real native that
+// throws "Object has been destroyed").
+// ---------------------------------------------------------------------------
+describe('before-quit tray teardown (windows-042)', () => {
+  it('fires destroy() on the live tray exactly once, and is idempotent on re-fire', () => {
+    const tray = tracks.trayInstances[tracks.trayInstances.length - 1];
+    if (!tray) throw new Error('no Tray instance was constructed — teardown untestable');
+    const beforeQuit = tracks.appHandlers.get('before-quit')?.[0];
+    if (!beforeQuit) throw new Error("main never registered a 'before-quit' handler");
+
+    beforeQuit({} as unknown);
+
+    expect(tray['destroy'], 'the tray must be destroyed on quit').toHaveBeenCalledOnce();
+    expect(tray['_destroyed'], 'the fake tracks the native destroyed state').toBe(true);
+
+    // Re-entrant teardown: the module nulled its tray reference, so a second
+    // before-quit must not touch the destroyed instance again.
+    (tray['destroy'] as ReturnType<typeof vi.fn>).mockClear();
+    beforeQuit({} as unknown);
+    expect(tray['destroy'], 'destroy is guarded against double-destroy').not.toHaveBeenCalled();
   });
 });

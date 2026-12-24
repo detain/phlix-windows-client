@@ -40,6 +40,18 @@ import log from 'electron-log';
 import Store from 'electron-store';
 import { autoUpdater } from 'electron-updater';
 
+// windows-043 (S-win-030, review ELECTRON-006): the logger is initialised
+// HERE, above every other statement of this module, because the lines below
+// (the GPU arms, the cold-start deep-link notice) and any throw on the way to
+// app ready are module-scope log calls — and a line emitted before
+// initialize() ran could miss the file transport entirely, which is exactly
+// the earliest-failure evidence a boot post-mortem needs. electron-log's
+// initialize() defers only its renderer-side work to app 'ready'
+// (node_modules/electron-log/src/main/ElectronExternalApi.js: onAppReady), so
+// calling it this early is the documented shape, not a hazard: it registers
+// the hook and returns. Pinned by tests/unit/bootOrdering.test.ts.
+log.initialize();
+
 // W4.12 + M-WINDOWS-15: GPU escape hatch — BOTH arms must run at module scope.
 // Electron latches the hardware-acceleration decision when the GPU machinery
 // starts; a disableHardwareAcceleration() call from inside app.whenReady() is a
@@ -352,8 +364,34 @@ function setAsDefaultProtocolClient(): void {
   }
 }
 
-// Cold start: check if a deep link URL was passed via command line
-const coldStartUrl = extractDeepLinkUrl(process.argv);
+// Single-instance lock — ensures only one app window exists at a time.
+// Deep links (W4.4) also arrive through the second-instance handler.
+// windows-041 (S-win-030, review ELECTRON-004): the lock is asked BEFORE the
+// cold-start URL is touched. app.quit() is asynchronous — a losing second
+// instance used to process (queue, and under a late handshake even dialog)
+// its own coldStartUrl while its teardown was still in flight, racing the
+// primary, which receives the SAME URL through second-instance. That race is
+// the double-dialog / dropped-link shape. Law now: only the lock winner
+// processes a cold-start link; the loser hands its URL to the primary via the
+// OS handoff and processes nothing.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  // The loser's URL (if any) reaches the primary through the OS handoff —
+  // second-instance — so this instance processes nothing. One honest,
+  // W3-redacted line records the handoff when there was a link to hand off;
+  // a plain re-launch with no URL stays silent (the icon-click-while-hidden
+  // flow is normal traffic, not an event worth a line).
+  const loserUrl = extractDeepLinkUrl(process.argv);
+  if (loserUrl) {
+    log.info(`[deeplink] losing instance hands off ${redactDeepLinkUrl(loserUrl)} to the primary (windows-041)`);
+  }
+  app.quit();
+}
+
+// Cold start: check if a deep link URL was passed via command line — gated
+// on the lock above (windows-041): the loser's URL arrives at the primary
+// through second-instance, never through this arm.
+const coldStartUrl = gotLock ? extractDeepLinkUrl(process.argv) : null;
 if (coldStartUrl) {
   // W3: never log a raw cold-start URL — it may carry a one-time invite token.
   log.info(`[deeplink] Cold start URL detected: ${redactDeepLinkUrl(coldStartUrl)}`);
@@ -364,13 +402,6 @@ if (coldStartUrl) {
   // the link waits here until the renderer's 'deeplink:ready' handshake
   // drains it. Nothing time-driven remains on this path.
   handleDeepLinkUrl(coldStartUrl);
-}
-
-// Single-instance lock — ensures only one app window exists at a time.
-// Deep links (W4.4) also arrive through the second-instance handler.
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
 }
 
 app.on('second-instance', (_event, argv, _workingDirectory) => {
@@ -568,7 +599,9 @@ let manualUpdateCheckPending = false;
 // (including the smoke test's PHLIX_FORCE_PRODUCTION posture) are unchanged.
 const isDev = !app.isPackaged && (process.env.NODE_ENV === 'development' || !process.env.PHLIX_FORCE_PRODUCTION);
 
-log.initialize();
+// windows-043: log.initialize() hoisted to the top of this module (above the
+// first module-scope log call); the 'starting...' line keeps its position
+// here because it reads isDev into no state — it is just the boot marker.
 log.info('Phlix Windows starting...');
 
 /**
@@ -1545,6 +1578,13 @@ export function createTray(): void {
   // restores too because most users try it first. A real double-click fires
   // click+click+double-click in burst; restoreWindow() is idempotent for a
   // live window (visible+focused → focus() only), so the burst is safe.
+  // windows-072 (S-win-030, review XPLAT-003): this pair is WINDOWS tray
+  // semantics by design. 'double-click' is emitted only on macOS/Windows
+  // (docs/api/tray.md), and single-click-to-restore mirrors the Windows shell
+  // habit this client ships for. The Linux dev leg exercises only a partial
+  // tray — AppIndicator-style hosts vary in whether a 'click' event fires at
+  // all — so nothing here may be load-bearing for packaged behavior, and no
+  // Linux click semantics are promised by it.
   tray.on('click', () => {
     restoreWindow(mainWindow, restoreProbe(mainWindow));
   });
@@ -3195,6 +3235,20 @@ app.on('before-quit', () => {
   if (_unresponsivePromptTimer) {
     clearTimeout(_unresponsivePromptTimer);
     _unresponsivePromptTimer = null;
+  }
+  // windows-042 (S-win-030, review ELECTRON-005): the tray icon is native
+  // shell chrome. Without an explicit destroy it could outlive the process
+  // until explorer refreshes (leaked native image), and its click/
+  // double-click listeners stayed live through teardown. Idempotent by
+  // construction: the null-out makes a second before-quit (re-entrant
+  // teardown, quit race) inert, and isDestroyed() covers a tray the shell
+  // already took down — a double destroy() throws "Object has been
+  // destroyed" on the real native.
+  if (tray) {
+    if (!tray.isDestroyed()) {
+      tray.destroy();
+    }
+    tray = null;
   }
 });
 

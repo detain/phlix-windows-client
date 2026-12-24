@@ -14,7 +14,7 @@
  * can reference it.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterAll } from 'vitest';
 
 // ---------------------------------------------------------------------------
 // Mock electron-log (has module-level side-effects)
@@ -22,9 +22,9 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('electron-log', () => ({
   default: {
     initialize: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn()
+    info: vi.fn((...a: unknown[]) => { tracks.logLines.push(a.map(String).join(' ')); }),
+    warn: vi.fn((...a: unknown[]) => { tracks.logLines.push(a.map(String).join(' ')); }),
+    error: vi.fn((...a: unknown[]) => { tracks.logLines.push(a.map(String).join(' ')); })
   }
 }));
 
@@ -74,7 +74,19 @@ const tracks = vi.hoisted(() => {
   const quitCalls: number[] = [];
   const lockCalls: number[] = [];
   const secondInstanceHandlers: Array<(event: unknown, argv: unknown, wd: unknown) => void> = [];
-  return { quitCalls, lockCalls, secondInstanceHandlers };
+  // windows-041 (S-win-030): the cold-start probes need to SEE what the
+  // module logged at evaluation, and to re-run evaluation with the lock
+  // WON (the winner leg) after vi.resetModules(). `state.lockResult` is read
+  // by the mock at call time; the static import below stays the LOCK-LOSER
+  // shape the existing pins assert.
+  const logLines: string[] = [];
+  const state = { lockResult: false };
+  // A phlix:// URL in argv at module evaluation — the true cold-start shape
+  // (extractDeepLinkUrl reads argv once, at eval; deepLinkDrain.test.ts
+  // sets it the same way). Restored in afterAll.
+  const savedArgv = process.argv;
+  process.argv = [savedArgv[0] ?? 'electron', 'phlix://media/cs-1'];
+  return { quitCalls, lockCalls, secondInstanceHandlers, logLines, state, savedArgv };
 });
 
 vi.mock('electron', () => ({
@@ -94,7 +106,10 @@ vi.mock('electron', () => ({
     }),
     requestSingleInstanceLock: vi.fn(() => {
       tracks.lockCalls.push(1);
-      return false; // Simulate lock failure → triggers app.quit()
+      // Default false → the static import below evaluates the LOCK-LOSER
+      // shape the original pins assert. The windows-041 winner leg flips
+      // tracks.state.lockResult = true before a resetModules() re-import.
+      return tracks.state.lockResult;
     })
   },
   // vitest@5: `new BrowserWindow()` requires a function impl (arrow impls are not newable).
@@ -157,12 +172,16 @@ vi.mock('electron', () => ({
   },
   Menu: { buildFromTemplate: vi.fn(() => ({})), setApplicationMenu: vi.fn() },
   // vitest@5: `new Tray()` requires a function impl (arrow impls are not newable).
+  // windows-042 (S-win-030): the before-quit teardown now calls destroy().
   Tray: vi.fn(function () {
+    let destroyed = false;
     return {
       setToolTip: vi.fn(),
       setContextMenu: vi.fn(),
       on: vi.fn(),
-      click: vi.fn()
+      click: vi.fn(),
+      isDestroyed: () => destroyed,
+      destroy: () => { destroyed = true; }
     };
   }),
   dialog: {
@@ -199,4 +218,51 @@ describe('single-instance lock', () => {
     // crash-free. Behavioral pins: tests/unit/trayRestoreWiring.test.ts.
     expect(() => handler!({} as unknown, [] as unknown, '/tmp')).not.toThrow();
   });
+
+  // windows-041 (S-win-030): the cold-start arm is gated on the lock. The
+  // static import above evaluated with requestSingleInstanceLock() → false,
+  // i.e. the LOSER shape, while argv carried 'phlix://media/cs-1'. A losing
+  // second instance must quit WITHOUT processing that URL — the primary
+  // receives it via second-instance — because app.quit() is async and the
+  // loser's own dialog would race the primary's (the double-dialog /
+  // dropped-link finding). This is the red-first probe: the pre-fix body
+  // ran handleDeepLinkUrl(coldStartUrl) before the lock check, so the loser
+  // logged "Cold start URL detected" here.
+  it('a LOSING instance quits without processing its cold-start URL (windows-041)', () => {
+    expect(tracks.quitCalls.length, 'loser still quits').toBeGreaterThan(0);
+    const detected = tracks.logLines.filter((l) => l.includes('Cold start URL detected'));
+    expect(detected, 'the lock loser must never process coldStartUrl').toEqual([]);
+    // It says so honestly instead of silently doing nothing: the loser
+    // records the handoff (redacted) and quits.
+    const handoff = tracks.logLines.filter((l) => l.includes('losing instance hands off'));
+    expect(handoff, 'the loser must log the handoff of its URL').toHaveLength(1);
+    expect(handoff[0]).toContain('phlix://media/cs-1');
+    expect(handoff[0], 'the W3 redaction law covers the handoff line too').not.toMatch(/Cold start URL detected/);
+  });
+
+  // The winner leg: a fresh module evaluation with the lock ACQUIRED must
+  // process the same cold-start URL exactly once. resetModules re-runs the
+  // module body against the same mock graph; flipping state.lockResult makes
+  // requestSingleInstanceLock() return true for that evaluation.
+  it('a WINNING instance processes its cold-start URL exactly once (windows-041)', async () => {
+    tracks.state.lockResult = true;
+    const linesBefore = tracks.logLines.length;
+    vi.resetModules();
+    try {
+      await import('../../src/main/index');
+      const winnerLines = tracks.logLines.slice(linesBefore);
+      const detected = winnerLines.filter((l) => l.includes('Cold start URL detected'));
+      expect(detected, 'the lock winner processes coldStartUrl once').toHaveLength(1);
+      // A media link is not an invite route, so redactDeepLinkUrl leaves it
+      // intact (the W3 law only redacts the invite-token tail).
+      expect(detected[0]).toContain('phlix://media/cs-1');
+      expect(winnerLines.some((l) => l.includes('losing instance hands off'))).toBe(false);
+    } finally {
+      tracks.state.lockResult = false; // restore the loser default for hygiene
+    }
+  });
+});
+
+afterAll(() => {
+  process.argv = tracks.savedArgv;
 });

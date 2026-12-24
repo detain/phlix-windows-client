@@ -107,11 +107,19 @@ const defaultMockMembers = (): Record<string, unknown> => ({
     setApplicationMenu: vi.fn()
   },
   // vitest@5: `new Tray()` cannot come from mockReturnValue — function impl.
+  // windows-042 (S-win-030): before-quit now destroys the tray, so the fake
+  // carries the real native's destroy()/isDestroyed() pair — isDestroyed
+  // flips with destroy, matching Electron's post-destroy throw shape.
   Tray: vi.fn().mockImplementation(function () {
+    let destroyed = false;
     return {
       setToolTip: vi.fn(),
       setContextMenu: vi.fn(),
-      on: vi.fn()
+      on: vi.fn(),
+      isDestroyed: vi.fn(() => destroyed),
+      destroy: vi.fn(() => {
+        destroyed = true;
+      })
     };
   }),
   // M-WINDOWS-11: src/main/index.ts destructures electron.safeStorage at
