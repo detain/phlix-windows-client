@@ -440,8 +440,10 @@ export function wireElectronBridge(player: BridgePlayer, router: BridgeRouter): 
     // M-WINDOWS-14: no explicit surface teardown needed on stop — closePlayer()
     // flips playing→false and current→null, and the mirror below turns exactly
     // those into updateThumbar(pause) + updatePowerBlocker(false) + a
-    // {0,0} progress clear. (Parent code armed nothing here: the blocker ran
-    // until window close.)
+    // {0,0,false} progress clear (windows-009 fix r1, review d23gw minor: the
+    // bare {0,0} prose predates the wire — total 0 now means live-without-
+    // timeline unless `live` says false). (Parent code armed nothing here: the
+    // blocker ran until window close.)
     api.onMediaStop(() => {
       player.closePlayer();
     })

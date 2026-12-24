@@ -150,8 +150,11 @@ describe('type definitions (W4.5)', () => {
 
   it('electron.d.ts declares setPlaybackProgress with correct signature', () => {
     const typesSource = readFileSync(resolve(PROJECT_ROOT, 'src/renderer/types/electron.d.ts'), 'utf-8');
-    // windows-009 (S-win-010): the optional live witness joins the wire.
-    expect(typesSource).toMatch(/setPlaybackProgress:\s*\(\s*current:\s*number\s*,\s*total:\s*number,\s*live\?:\s*boolean\s*\)\s*=>\s*void/);
+    // windows-009 (S-win-010): the live witness joins the wire.
+    // fix r1 (review d23gw minor): REQUIRED, not optional — main's m5 gate
+    // refuses a tick whose live is not a boolean, so an optional `live?`
+    // let a 2-arg call type-check into a silent runtime drop.
+    expect(typesSource).toMatch(/setPlaybackProgress:\s*\(\s*current:\s*number\s*,\s*total:\s*number,\s*live:\s*boolean\s*\)\s*=>\s*void/);
   });
 });
 

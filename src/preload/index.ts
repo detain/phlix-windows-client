@@ -255,7 +255,10 @@ const electronApiSurface = {
   // W4.5: taskbar progress bar. phlix-windows-009 (S-win-010): the explicit
   // `live` witness rides the tick — main no longer infers liveness from
   // total > 0, because a live/durationless item legitimately reports total 0.
-  setPlaybackProgress: (current: number, total: number, live?: boolean) => ipcRenderer.send('playback:progress', { current, total, live }),
+  // fix r1 (review d23gw minor): REQUIRED, like main's m5 gate and the
+  // bridge's OsSurfaceSenders — a 2-arg call used to type-check and then
+  // have its tick silently refused.
+  setPlaybackProgress: (current: number, total: number, live: boolean) => ipcRenderer.send('playback:progress', { current, total, live }),
 
   // W4.6: power save blocker — prevent display sleep during playback
   updatePowerBlocker: (playing: boolean) => ipcRenderer.send('power:update', { playing }),

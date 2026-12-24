@@ -491,6 +491,17 @@ let tray: Tray | null = null;
 // it — dead-but-clickable controls were the "row that lies" class m10 fixed
 // for menu accelerators.
 let transportSessionLive = false;
+// windows-009 fix r1 (review d23gw major): the SEEK half of the mirror.
+// `live` arms play-pause/stop on every surface, but a durationless live
+// item has no timeline to seek along: the renderer hides its own seek
+// affordances (hasSeekableTimeline, src/renderer/electronBridge.ts) and
+// silently drops every shell seek press (playerCanSeek warn). Arming the
+// thumbar prev/next and the menu rewind/FF rows on such a session re-opens
+// that "row that lies" class. The wire carries only finite non-negative
+// numbers (the m5 gate below), so `live && total > 0` mirrors the renderer
+// predicate exactly; the tick's own `total` witness drives it, change-gated
+// like transportSessionLive.
+let transportSessionSeekable = false;
 // windows-063 (S-win-010): the last progress-bar step actually reported to
 // the live window, or null when nothing has been reported. The bar is
 // rendered from a percentage nobody can resolve finer than ~1%, but the
@@ -874,6 +885,7 @@ function createWindow(): void {
     // windows-063: the quantized-bar step mirror is per-window state too —
     // a recreated window must not have its first update suppressed.
     lastProgressBarStep = null;
+    transportSessionSeekable = false; // windows-009 fix r1: seekable ⇒ live, so the guard below refreshes for both
     if (transportSessionLive) {
       transportSessionLive = false;
       refreshTransportSurfaces();
@@ -968,6 +980,7 @@ function createWindow(): void {
     // over a corpse until a tick the dead renderer can never send.
     // windows-063: the quantized-bar step mirror zeroes with them.
     lastProgressBarStep = null;
+    transportSessionSeekable = false; // windows-009 fix r1: seekable ⇒ live, so the guard below refreshes for both
     if (transportSessionLive) {
       transportSessionLive = false;
       refreshTransportSurfaces();
@@ -1119,7 +1132,10 @@ function decodeThumbarGlyph(glyph: ThumbarGlyphName): Electron.NativeImage {
  * build/ (previous/play/pause/next), the center one switching with the play
  * state; the old resized-icon path survives ONLY as the missing-asset
  * fallback inside loadThumbarGlyph. MW-114: all three grey out
- * (flags:['disabled']) while no media session is live.
+ * (flags:['disabled']) while no media session is live; windows-009 fix r1
+ * (review d23gw major): the two SEEK buttons additionally grey out over a
+ * durationless live stream — the renderer drops their presses (playerCanSeek),
+ * so the shell must not offer them.
  * Called once after createWindow() and updated via thumbar:update IPC events.
  *
  * phlix-windows-014: the thumbar is Windows shell chrome. Electron tolerated
@@ -1136,9 +1152,13 @@ export function setupThumbarButtons(): void {
       tooltip: t('thumbar.previous'),
       icon: loadThumbarGlyph('thumbar-previous'),
       // MW-114: greyed with no live session — mirrors the tray transport rows.
+      // windows-009 fix r1 (review d23gw major): the SEEK legs mirror the
+      // SEEKABLE half (live && total > 0) — over a durationless live stream
+      // the renderer drops every media-rewind press (playerCanSeek), so an
+      // enabled button here would be a row that lies.
       // ThumbarButton carries no `enabled` field; Electron's Windows backend
       // reads the flags list ('disabled' greys the button natively).
-      flags: transportSessionLive ? ['enabled'] : ['disabled'],
+      flags: transportSessionSeekable ? ['enabled'] : ['disabled'],
       click: () => mainWindow?.webContents.send('media-rewind')
     },
     {
@@ -1150,7 +1170,8 @@ export function setupThumbarButtons(): void {
     {
       tooltip: t('thumbar.next'),
       icon: loadThumbarGlyph('thumbar-next'),
-      flags: transportSessionLive ? ['enabled'] : ['disabled'],
+      // windows-009 fix r1: seek leg — see the previous button's comment.
+      flags: transportSessionSeekable ? ['enabled'] : ['disabled'],
       click: () => mainWindow?.webContents.send('media-forward')
     }
   ];
@@ -1542,14 +1563,17 @@ export function createTray(): void {
  * windows-005: transport rows mirror the tray/thumbar MW-114 gate — enabled
  * only while a session is live; refreshTransportSurfaces() rebuilds this menu
  * on the transition. Fullscreen and the hint row are not transport commands.
+ * windows-009 fix r1 (review d23gw major): rewind/fastForward ride the
+ * SEEKABLE mirror (live && total > 0) — over a durationless stream the
+ * renderer drops their IPC (playerCanSeek), so the rows must say so.
  */
 export function buildPlaybackMenuTemplate(): Electron.MenuItemConstructorOptions[] {
   return [
     { label: t('menu.playPause'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-play-pause') },
     { label: t('menu.stop'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-stop') },
     { type: 'separator' },
-    { label: t('menu.rewind'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-rewind') },
-    { label: t('menu.fastForward'), enabled: transportSessionLive, click: () => mainWindow?.webContents.send('media-forward') },
+    { label: t('menu.rewind'), enabled: transportSessionSeekable, click: () => mainWindow?.webContents.send('media-rewind') },
+    { label: t('menu.fastForward'), enabled: transportSessionSeekable, click: () => mainWindow?.webContents.send('media-forward') },
     { type: 'separator' },
     { label: t('menu.fullscreen'), accelerator: 'F11', click: () => toggleFullscreen() },
     { type: 'separator' },
@@ -2391,10 +2415,22 @@ ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: u
   // truth in its own field (live ⇔ the renderer's hasPlayableMedia lets
   // play/pause through — total no longer gates; a durationless live stream
   // is a live session).
+  // windows-009 fix r1 (review d23gw major): the SEEK legs ride a second
+  // mirror — live AND a positive timeline witness. The renderer hides its own
+  // seek affordances without one (hasSeekableTimeline) and silently drops
+  // shell seek presses (playerCanSeek), so an enabled-but-dead thumbar
+  // prev/next or menu rewind/FF over a durationless stream is the "row that
+  // lies" class again — the regression this arm cures. `total` is the same
+  // witness the tick already carries; the m5 gate above makes `live && total
+  // > 0` mirror the renderer predicate exactly (Infinity/NaN never ride the
+  // wire — the bridge floors them to 0, the session's live-without-timeline
+  // arm). Invariant: seekable ⇒ live, so both mirrors zero together.
   // Change-gated like M-WINDOWS-37's tooltip: per-tick menu/thumbar rebuilds
   // would churn the native surfaces with no visible benefit.
-  if (live !== transportSessionLive) {
+  const seekable = live && total > 0;
+  if (live !== transportSessionLive || seekable !== transportSessionSeekable) {
     transportSessionLive = live;
+    transportSessionSeekable = seekable;
     refreshTransportSurfaces();
   }
 });

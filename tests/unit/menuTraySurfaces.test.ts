@@ -448,6 +448,7 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 // ---------------------------------------------------------------------------
 describe('windows-009 — the main mirror no longer gates liveness on total > 0', () => {
   type Row = { label?: unknown; enabled?: unknown; type?: unknown };
+  const SEEK_LABELS = ['Rewind 10s', 'Forward 10s'];
 
   function fireProgress(payload: unknown): void {
     const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
@@ -460,6 +461,12 @@ describe('windows-009 — the main mirror no longer gates liveness on total > 0'
   function transportRows(): Row[] {
     return (menu.buildTrayMenuTemplate() as unknown as Row[]).filter(
       (r) => r.type !== 'separator' && (r.label === 'Play/Pause' || r.label === 'Stop')
+    );
+  }
+
+  function menuRows(labels: string[]): Row[] {
+    return (menu.buildPlaybackMenuTemplate() as unknown as Row[]).filter(
+      (r) => r.type !== 'separator' && labels.includes(String(r.label))
     );
   }
 
@@ -477,15 +484,51 @@ describe('windows-009 — the main mirror no longer gates liveness on total > 0'
       expect(row.enabled, `row ${String(row.label)} stayed locked out of the live session`).toBe(true);
     }
     const buttons = win.setThumbarButtons.mock.calls[win.setThumbarButtons.mock.calls.length - 1][0] as Array<{ flags?: unknown }>;
-    for (const button of buttons) {
-      expect(button.flags).toEqual(['enabled']);
-    }
+    expect(buttons).toHaveLength(3);
+    // fix r1 (review d23gw major): the CENTER play/pause button arms with the
+    // session; the two SEEK legs stay disabled — the renderer's
+    // playerCanSeek silently drops their presses over a durationless stream,
+    // and an enabled-but-dead button is the "row that lies" class.
+    expect(buttons[1]!.flags, 'play/pause leg ignored the live session').toEqual(['enabled']);
+    expect(buttons[0]!.flags, 'seek leg must not lie on a durationless stream').toEqual(['disabled']);
+    expect(buttons[2]!.flags, 'seek leg must not lie on a durationless stream').toEqual(['disabled']);
     // No timeline to draw a percentage on — indeterminate, not a clear.
     expect(win.setProgressBar.mock.calls.map(([mode]) => mode)).toEqual([2]);
   });
 
+  it('fix r1: the same durationless-live tick DISABLES the menu rewind/FF rows while play/pause + stop stay live', () => {
+    fireProgress({ current: 500, total: 0, live: false }); // dead baseline
+    fireProgress({ current: 37, total: 0, live: true }); // live, no timeline
+    for (const row of menuRows(['Play/Pause', 'Stop'])) {
+      expect(row.enabled, `row ${String(row.label)} ignored the live session`).toBe(true);
+    }
+    for (const row of menuRows(SEEK_LABELS)) {
+      expect(row.enabled, `seek row ${String(row.label)} is enabled-but-dead over a durationless stream`).toBe(false);
+    }
+  });
+
+  it('fix r1: a timeline appearing on a live session re-arms the seek legs (change-gated second mirror)', () => {
+    fireProgress({ current: 37, total: 0, live: true }); // live, no timeline
+    const win = tracks.windows[0]!;
+    win.setThumbarButtons.mockClear();
+    // DVR catch-up shape: the same live session gains a finite duration.
+    fireProgress({ current: 37, total: 1000, live: true });
+    const buttons = win.setThumbarButtons.mock.calls[win.setThumbarButtons.mock.calls.length - 1][0] as Array<{ flags?: unknown }>;
+    for (const button of buttons) {
+      expect(button.flags, 'every leg arms once the session is seekable').toEqual(['enabled']);
+    }
+    for (const row of menuRows(SEEK_LABELS)) {
+      expect(row.enabled, `seek row ${String(row.label)} stayed dead with a finite timeline`).toBe(true);
+    }
+    // The seek-only transition still rebuilds exactly once (change-gated).
+    expect(win.setThumbarButtons).toHaveBeenCalledTimes(1);
+  });
+
   it('repeat live 0-duration ticks never churn the bar or the surfaces (change-gated law)', () => {
     const win = tracks.windows[0]!;
+    // Baseline: live WITHOUT a timeline (the previous test left the session
+    // seekable; this tick retires the seek mirror before the counters reset).
+    fireProgress({ current: 36, total: 0, live: true });
     win.setThumbarButtons.mockClear();
     win.setProgressBar.mockClear();
 
