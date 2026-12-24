@@ -629,14 +629,85 @@ describe('S-windows-35 — APPX protocol declaration + manifest currency (phlix-
     }
   });
 
-  it('hasMsixPackageIdentity separates APPX installs from NSIS/linux paths', () => {
+  it('hasMsixPackageIdentity is the anchored package-root rule (windows-074)', () => {
+    // TRUE arms — WindowsApps as a DIRECT child of the volume root (relocated
+    // PackagesRoot) or of that volume's Program Files (the default root):
     expect(
       hasMsixPackageIdentity('C:\\Program Files\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe')
     ).toBe(true);
+    expect(
+      hasMsixPackageIdentity('D:\\WindowsApps\\Phlix_1.0.0.0_x64__wsn72xd8v9yp2\\phlix-windows.exe')
+    ).toBe(true);
+    expect(
+      hasMsixPackageIdentity('c:\\program files\\windowsapps\\phlix_1.0.0.0_x64__dev\\phlix.exe')
+    ).toBe(true);
+    // FALSE arms — coincidental WindowsApps segments deeper in a path: the
+    // windows-074 silent deep-link loss (an NSIS install under a user-chosen
+    // directory that merely contains such a segment) — and ordinary installs:
+    expect(
+      hasMsixPackageIdentity('C:\\Users\\dev\\Downloads\\WindowsApps\\Phlix\\phlix-windows.exe')
+    ).toBe(false);
+    expect(hasMsixPackageIdentity('D:\\backup\\WindowsApps\\phlix.exe')).toBe(false);
     // NSIS per-user / custom-directory installs keep the runtime HKCU arm:
     expect(hasMsixPackageIdentity('C:\\Program Files\\Phlix\\phlix-windows.exe')).toBe(false);
     expect(hasMsixPackageIdentity('C:\\Users\\dev\\AppData\\Local\\Programs\\Phlix\\Phlix.exe')).toBe(false);
+    // A sibling segment that only starts with the name is not the segment:
+    expect(hasMsixPackageIdentity('C:\\Program Files\\WindowsAppsExtra\\phlix.exe')).toBe(false);
     expect(hasMsixPackageIdentity('/opt/Phlix/phlix')).toBe(false);
+  });
+
+  it('the hasMsixPackageIdentity docblock states the real anchored rule (windows-051)', () => {
+    const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'index.ts'), 'utf8');
+    const fnAt = source.indexOf('export function hasMsixPackageIdentity');
+    expect(fnAt).toBeGreaterThan(-1);
+    const docblock = source.slice(source.lastIndexOf('/**', fnAt), fnAt);
+    const body = source.slice(fnAt, fnAt + 300);
+    // Code: anchored at the drive root — the old drive-agnostic substring
+    // test is gone (windows-074).
+    expect(body).toContain('return /^[A-Za-z]:');
+    expect(body).not.toContain('[\\\\/]WindowsApps[\\\\/]/i');
+    // Doc: names the anchor rule. Neither the old over-narrow claim
+    // ("%ProgramFiles% ... always") nor the over-broad "any path containing
+    // a WindowsApps segment" phrasing may survive (windows-051).
+    expect(docblock).toContain('direct child of the volume root');
+    expect(docblock).not.toMatch(/always live under/);
+    expect(docblock).not.toContain('any path containing a WindowsApps segment');
+  });
+
+  it('NSIS preUninstall wires the phlix:// cleanup hook (windows-071)', () => {
+    // electron-builder has no `preUninstall` option — the uninstall hook is
+    // the custom include (default build/installer.nsh) defining customUnInstall.
+    expect(pkg.build.nsis.include).toBe('build/installer.nsh');
+    const nsh = readFileSync(path.join(PROJECT_ROOT, 'build', 'installer.nsh'), 'utf8');
+    expect(nsh).toMatch(/!macro customUnInstall/);
+    expect(nsh).toContain('--unregister-protocol');
+    expect(nsh).toMatch(/ExecWait '"\$INSTDIR/);
+    // Schema law: every build.nsis key must exist in NsisOptions — the
+    // scheme's additionalProperties:false turns an invented key into a hard
+    // InvalidConfigurationError on the packaging leg.
+    const nsisDef = scheme.definitions.NsisOptions;
+    expect(nsisDef.additionalProperties).toBe(false);
+    for (const key of Object.keys(pkg.build.nsis)) {
+      expect(
+        Object.keys(nsisDef.properties).includes(key),
+        `NSIS key "${key}" is not in the schema`
+      ).toBe(true);
+    }
+  });
+
+  it('the --unregister-protocol boot arm removes the client before lock and ready (windows-071)', () => {
+    const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'index.ts'), 'utf8');
+    const armAt = source.indexOf("'--unregister-protocol'");
+    expect(armAt).toBeGreaterThan(-1);
+    const arm = source.slice(armAt, armAt + 500);
+    expect(arm).toContain("app.removeAsDefaultProtocolClient('phlix')");
+    expect(arm).toContain('app.exit(0)');
+    // The arm must precede the single-instance lock: the uninstall-time run
+    // must neither hand off to, nor be blocked by, a live instance…
+    expect(source.indexOf('app.requestSingleInstanceLock()')).toBeGreaterThan(armAt);
+    // …and precede the whenReady boot whose setAsDefaultProtocolClient would
+    // re-register the very class being removed.
+    expect(source.indexOf('app.whenReady().then')).toBeGreaterThan(armAt);
   });
 
   it('protocol-activation argv shapes all deliver the URI to extractDeepLinkUrl', () => {
@@ -662,12 +733,17 @@ describe('S-windows-35 — APPX protocol declaration + manifest currency (phlix-
     // The runtime registration must skip under package identity but keep its
     // m16 packaged-only gate and the real call for the NSIS path.
     const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'index.ts'), 'utf8');
-    const region = source.slice(source.indexOf('function setAsDefaultProtocolClient'), source.indexOf('function setAsDefaultProtocolClient') + 1200);
+    const region = source.slice(source.indexOf('function setAsDefaultProtocolClient'), source.indexOf('function setAsDefaultProtocolClient') + 1800);
     expect(region).toContain('if (!app.isPackaged)');
     expect(region).toContain('if (hasMsixPackageIdentity())');
     expect(region.indexOf('hasMsixPackageIdentity()')).toBeLessThan(
       region.indexOf("app.setAsDefaultProtocolClient('phlix'")
     );
     expect(region).toContain("log.info('[deep-link] phlix:// HKCU registration skipped — APPX package identity (S-windows-35)')");
+    // windows-071: the argv pass-through is the PLAIN exec path — Electron
+    // quotes it itself; the hand-quoted [`"${process.execPath}"`] form left
+    // quoted residue in the HKCU command value.
+    expect(region).toContain('app.setAsDefaultProtocolClient(\'phlix\', process.execPath, [process.execPath])');
+    expect(region).not.toContain('[`"${process.execPath}"`]');
   });
 });

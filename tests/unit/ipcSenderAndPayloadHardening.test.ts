@@ -593,7 +593,9 @@ describe('m16: protocol registration is packaged-only', () => {
     const mainSource = readFileSync(resolve(process.cwd(), 'src/main/index.ts'), 'utf-8');
     const fn = mainSource.slice(
       mainSource.indexOf('function setAsDefaultProtocolClient'),
-      mainSource.indexOf('function setAsDefaultProtocolClient') + 1200
+      // 1200 -> 1800: windows-071 (S-win-002) grew the function's preamble
+      // comment (plain-argv law); the window must still reach the call site.
+      mainSource.indexOf('function setAsDefaultProtocolClient') + 1800
     );
     const gate = fn.indexOf('if (!app.isPackaged)');
     const call = fn.indexOf("app.setAsDefaultProtocolClient('phlix'");

@@ -49,6 +49,7 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "include": "build/installer.nsh",
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/icon.ico",
       "artifactName": "${productName}-Setup-${version}.${ext}"

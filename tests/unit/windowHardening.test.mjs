@@ -53,7 +53,9 @@ describe('M-WINDOWS-18: will-navigate uses the navigation law', () => {
 describe('M-WINDOWS-19: protocol registration is one honest call', () => {
   it('the dead if/else is gone — single setAsDefaultProtocolClient call', () => {
     const idx = main.indexOf('function setAsDefaultProtocolClient');
-    const slice = main.slice(idx, idx + 1400);
+    // 1400 -> 1800: windows-071 (S-win-002) grew the function's preamble
+    // comment (plain-argv law); the window must still reach the call site.
+    const slice = main.slice(idx, idx + 1800);
     expect(slice).toMatch('app.setAsDefaultProtocolClient(');
     expect((slice.match(/app\.setAsDefaultProtocolClient\(/g) ?? []).length).toBe(1);
     expect(slice).not.toMatch(/if\s*\(app\.isPackaged\)/);
@@ -212,13 +214,19 @@ describe('phlix-windows-054 (S-windows-09): the AUMID claim equals what the inst
     expect(typeof stamped).toBe('string');
     expect(captured[1]).toBe(stamped);
   });
-  it('the claim is win32-guarded and lives in the whenReady boot path', () => {
+  it('the claim is win32-guarded, packaged-gated, identity-skipped, and lives in the whenReady boot path', () => {
     const callAt = main.indexOf("app.setAppUserModelId('");
     expect(callAt).toBeGreaterThan(-1);
     const readyAt = main.indexOf('app.whenReady().then');
     expect(readyAt).toBeGreaterThan(-1);
     expect(callAt).toBeGreaterThan(readyAt);
-    expect(main.slice(callAt - 200, callAt)).toMatch(/if \(process\.platform === 'win32' && app\.isPackaged\) \{/);
+    // windows-048 (S-win-002): under MSIX package identity the AUMID comes
+    // from the AppxManifest; forcing the NSIS GUID here mis-attributes
+    // notifications/Action Center in Store installs — the claim must be
+    // skipped when hasMsixPackageIdentity() is true.
+    expect(main.slice(callAt - 200, callAt)).toMatch(
+      /if \(process\.platform === 'win32' && app\.isPackaged && !hasMsixPackageIdentity\(\)\) \{/
+    );
   });
 });
 

@@ -333,12 +333,23 @@ async function confirmDeepLinkFollow(win: BrowserWindow, url: string): Promise<b
  * desktop-bridge then launches the full-trust exe with the URI among its
  * command-line arguments — the same argv shape the cold-start and
  * second-instance extractDeepLinkUrl scans already handle. Electron exposes no
- * identity API, so the WindowsApps install directory is the observable proxy:
- * APPX packages always live under %ProgramFiles%\WindowsApps\…, while an NSIS
- * install sits under a user directory and keeps its runtime HKCU registration.
+ * identity API, so the package install directory is the observable proxy.
+ *
+ * windows-074 (S-win-002) anchors the proxy. The real rule: the executable
+ * sits in a WindowsApps directory that is a direct child of the volume root
+ * (a relocated PackagesRoot) or of that volume's Program Files (the default
+ * root) — not merely a path with a WindowsApps segment anywhere in it, which
+ * the old drive-agnostic substring test accepted and which mis-detected an
+ * NSIS install under a coincidentally-named user directory, silently skipping
+ * its phlix:// registration. windows-051: this docblock states the rule the
+ * regex below enforces (the earlier prose claimed only the Program Files
+ * shape while the code matched any segment).
  */
 export function hasMsixPackageIdentity(execPath: string = process.execPath): boolean {
-  return /[\\/]WindowsApps[\\/]/i.test(execPath);
+  // Normalise separators first: the rule is a Windows-path rule, and a
+  // forward-slash-shaped input (hand-built argv, POSIX test fixture) must
+  // not sneak past or trip the anchor.
+  return /^[A-Za-z]:\\(?:Program Files\\)?WindowsApps\\/i.test(execPath.replace(/\//g, '\\'));
 }
 
 function setAsDefaultProtocolClient(): void {
@@ -360,8 +371,31 @@ function setAsDefaultProtocolClient(): void {
       log.info('[deep-link] phlix:// HKCU registration skipped — APPX package identity (S-windows-35)');
       return;
     }
-    app.setAsDefaultProtocolClient('phlix', process.execPath, [`"${process.execPath}"`]);
+    // windows-071 (S-win-002): the argv pass-through is the PLAIN exec path.
+    // Electron quotes each argument when it writes the command value; the old
+    // hand-quoted argv form landed literal quote characters in the HKCU
+    // command — registry residue around a removed binary on top of the
+    // residue windows-071 is about.
+    app.setAsDefaultProtocolClient('phlix', process.execPath, [process.execPath]);
   }
+}
+
+// windows-071 (S-win-002): uninstall-time cleanup. build/installer.nsh's
+// customUnInstall macro re-executes this very binary with --unregister-protocol
+// so the HKCU phlix:// handler Electron's setAsDefaultProtocolClient wrote is
+// removed with the install, instead of pointing at a deleted exe. The arm
+// sits ABOVE the single-instance lock (an uninstall run must neither hand off
+// to, nor be blocked by, a live instance) and above app.whenReady (whose
+// boot path would otherwise re-register the class being removed). It is
+// argv-gated, so it never fires in dev, in the suite, or for a real user.
+// removeAsDefaultProtocolClient is win32-scoped by Electron's own docs; the
+// win32 guard mirrors the registration side's platform gate exactly.
+if (process.argv.includes('--unregister-protocol')) {
+  if (process.platform === 'win32') {
+    app.removeAsDefaultProtocolClient('phlix');
+    log.info('[deep-link] phlix:// HKCU registration removed (--unregister-protocol, windows-071)');
+  }
+  app.exit(0);
 }
 
 // Single-instance lock — ensures only one app window exists at a time.
@@ -3503,7 +3537,10 @@ app.whenReady().then(() => {
   // every unit suite — including the windows-2025 test-matrix leg) never
   // mutates OS identity; only the installed app claims the shortcut's AUMID.
   // Real-Box toast attribution: Could not verify (Windows OS-only).
-  if (process.platform === 'win32' && app.isPackaged) {
+  // windows-048 (S-win-002): under MSIX package identity the AUMID comes from
+  // the AppxManifest; forcing the NSIS GUID here mis-attributes
+  // notifications/Action Center in Store installs, so the claim is skipped.
+  if (process.platform === 'win32' && app.isPackaged && !hasMsixPackageIdentity()) {
     app.setAppUserModelId('app.phlix.windows');
   }
 
