@@ -99,7 +99,9 @@ describe('M-WINDOWS-09: renderer crash gets a user-facing recovery', () => {
     // window; the pin still bounds recovery to the handler's own region.
     // Fix r1 (review d23dw MAJ): the stall-latch release the gone arm now
     // carries grew it again — 1600 -> 2000, same law.
-    const slice = main.slice(idx, idx + 2000);
+    // S-win-010 (windows-063): the per-window step-mirror zero joins the
+    // m13/MW-114 fold — 2000 -> 2200, same law, same bounded region.
+    const slice = main.slice(idx, idx + 2200);
     expect(slice).toMatch('ensurePowerBlocker(false)');
     expect(slice).toMatch('crashRecoveryDialog()');
     expect(slice).toMatch('details.reason');
@@ -539,9 +541,11 @@ function fireWC(channel, ...args) {
   fn({ preventDefault: () => undefined }, ...args);
 }
 
-/** A validated progress tick: total > 0 is the MW-114 liveness witness. */
+/** A validated progress tick: the explicit live field is the MW-114 liveness
+ *  witness (windows-009 / S-win-010 — total > 0 was the old inference and a
+ *  durationless live stream legitimately reports total 0). */
 function tick(total) {
-  fire('playback:progress', TRUSTED, { current: total > 0 ? 10 : 0, total });
+  fire('playback:progress', TRUSTED, { current: total > 0 ? 10 : 0, total, live: total > 0 });
 }
 
 describe('windows-006 (S-win-007): throttle posture over the mocked webContents', () => {
@@ -561,7 +565,7 @@ describe('windows-006 (S-win-007): throttle posture over the mocked webContents'
 
   it('a session going live while hidden drops the throttle (play / PiP / SMTC resume)', () => {
     // Same witness every resume path rides: media loaded makes the renderer
-    // tick playback:progress with total > 0, which flips transportSessionLive.
+    // tick playback:progress with live: true, which flips transportSessionLive.
     tick(100);
 
     expect(tracks.throttleCalls).toEqual([true, false]);

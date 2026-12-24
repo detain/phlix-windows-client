@@ -482,12 +482,25 @@ const configCustody = createSecretCustody({
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 // MW-114 [review windows__casualgamer 10]: liveness of the media session,
-// learned from the validated playback:progress ticks (total > 0 ⇒ the
-// renderer has media loaded and its playerCanControl gate lets transport
-// commands through). The transport surfaces (tray Play/Pause + Stop, the
-// thumbar trio) mirror it — dead-but-clickable controls were the "row that
-// lies" class m10 fixed for menu accelerators.
+// learned from the validated playback:progress ticks. windows-009
+// (S-win-010): the witness is the tick's explicit `live` field — the
+// renderer's media-truth predicate (hasPlayableMedia) — NOT `total > 0`:
+// a live/durationless item (Live-TV shapes) legitimately reports total 0,
+// and the old inference locked its transport out of every shell surface.
+// The transport surfaces (tray Play/Pause + Stop, the thumbar trio) mirror
+// it — dead-but-clickable controls were the "row that lies" class m10 fixed
+// for menu accelerators.
 let transportSessionLive = false;
+// windows-063 (S-win-010): the last progress-bar step actually reported to
+// the live window, or null when nothing has been reported. The bar is
+// rendered from a percentage nobody can resolve finer than ~1%, but the
+// renderer mirror ticks every whole second — reporting each tick was a
+// native ITaskbarList3 call per second for an unchanged display. Change-gated
+// like M-WINDOWS-37's tooltip and the throttle posture above: the call rides
+// percentage changes, never ticks. It is per-window state — both renderer
+// death arms zero it alongside transportSessionLive so a recreated window
+// never has its first update suppressed as a "no change".
+let lastProgressBarStep: number | null = null;
 // windows-006 (S-win-007): the background-throttling posture last handed to
 // this window's renderer, or null when nothing has been applied yet.
 // Change-gated like M-WINDOWS-37's tray tooltip — a setBackgroundThrottling
@@ -858,6 +871,9 @@ function createWindow(): void {
     // MW-114 fold: the liveness mirror joins that contract (the tray
     // outlives the window; its transport rows must not wait for a tick
     // from a renderer that no longer exists).
+    // windows-063: the quantized-bar step mirror is per-window state too —
+    // a recreated window must not have its first update suppressed.
+    lastProgressBarStep = null;
     if (transportSessionLive) {
       transportSessionLive = false;
       refreshTransportSurfaces();
@@ -950,6 +966,8 @@ function createWindow(): void {
     // PLAYBACK mirrors, but transportSessionLive stayed stale-true, leaving
     // the tray transport rows enabled and the thumbar claiming a session
     // over a corpse until a tick the dead renderer can never send.
+    // windows-063: the quantized-bar step mirror zeroes with them.
+    lastProgressBarStep = null;
     if (transportSessionLive) {
       transportSessionLive = false;
       refreshTransportSurfaces();
@@ -1593,7 +1611,8 @@ function refreshShellMenus(): void {
  * someone browsing the library (throttling it stutters the UI), hidden+live
  * is exactly the tray-playback case M-WINDOWS-16 was written for. The
  * liveness half is also what keeps PiP and a tray/SMTC resume full-rate:
- * both imply media loaded, so a tick with total > 0 has already set
+ * both imply media loaded, so a tick carrying the renderer's live witness
+ * (windows-009: the `live` field, not total > 0) has already set
  * transportSessionLive and the throttle is off before the first frame is
  * asked for.
  *
@@ -2297,17 +2316,42 @@ ipcMain.on('thumbar:update', (event, state: { playing?: unknown } | null) => {
   updateThumbarPlayState(state.playing);
 });
 
-// W4.5: taskbar progress bar — renderer sends current/total position
-ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: unknown } | null) => {
+// W4.5: taskbar progress bar — renderer sends current/total position plus
+// its explicit media-truth witness (windows-009). The bar legs quantize
+// through reportProgressBar (windows-063; its per-window step mirror is
+// declared with the other session mirrors and zeroed by both death arms).
+
+/**
+ * windows-063: the ONE quantized setProgressBar reporter. Electron modes:
+ * -1 clear, 2 indeterminate, 0..1 fraction. Non-win32 hosts skip EXPLICITLY
+ * (phlix-windows-014 law: the silent no-op became a guard); the tray
+ * tooltip/liveness legs at the call sites stay platform-neutral.
+ */
+function reportProgressBar(mode: number): void {
+  if (process.platform !== 'win32') return;
+  // Indeterminate (2) and clear (-1) pass through; a fraction rounds to the
+  // 1% step actually displayed.
+  const step = mode < 0 || mode > 1 ? mode : Math.round(mode * 100) / 100;
+  if (step === lastProgressBarStep) return;
+  lastProgressBarStep = step;
+  mainWindow?.setProgressBar(step);
+}
+
+ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: unknown; live?: unknown } | null) => {
   if (!senderTrusted(event)) {
     log.warn('[ipc] playback:progress refused — sender is not the current main window (m4)');
     return;
   }
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const { current, total } = progress ?? {};
+  const { current, total, live } = progress ?? {};
   // m5: NaN into setProgressBar throws; junk coerces silently. Finite
-  // non-negative numbers only, refuse-and-warn otherwise.
-  if (typeof current !== 'number' || typeof total !== 'number' || !Number.isFinite(current) || !Number.isFinite(total) || current < 0 || total < 0) {
+  // non-negative numbers only, refuse-and-warn otherwise. windows-009
+  // (S-win-010) widens the strict shape: `live` is the session-truth
+  // witness and must be a boolean — refuse, never coerce.
+  if (
+    typeof current !== 'number' || typeof total !== 'number' || typeof live !== 'boolean' ||
+    !Number.isFinite(current) || !Number.isFinite(total) || current < 0 || total < 0
+  ) {
     log.warn('[ipc] playback:progress refused (m5 finite non-negative number law)');
     return;
   }
@@ -2317,27 +2361,40 @@ ipcMain.on('playback:progress', (event, progress: { current?: unknown; total?: u
   // re-opens the gate (the renderer's first tick after recovery corrects).
   if (rendererUnresponsive) return;
   // phlix-windows-014: the taskbar progress bar is Windows shell chrome
-  // (ITaskbarList3). Electron's silent non-Windows no-op becomes an explicit
-  // guard; the tray tooltip/liveness legs below stay platform-neutral.
-  if (current === 0 && total > 0) {
-    // Playback just started at position 0 — show indeterminate progress (Windows mode 2)
-    if (process.platform === 'win32') mainWindow.setProgressBar(2);
-  } else if (total > 0 && current < total) {
-    if (process.platform === 'win32') mainWindow.setProgressBar(current / total);
-  } else {
-    // total === 0 or current >= total: clear the progress bar
-    if (process.platform === 'win32') mainWindow.setProgressBar(-1);
+  // (ITaskbarList3); the win32 guard lives inside reportProgressBar now
+  // (windows-063 quantization). The tray tooltip/liveness legs below stay
+  // platform-neutral.
+  if (!live) {
+    // No media loaded — the renderer mirror's documented clear ({0,0,false},
+    // the closePlayer self-heal arm).
+    reportProgressBar(-1);
     // M-WINDOWS-37: a cleared session also retires the playing tooltip.
     trayTooltipPlaying = false;
     syncTrayTooltip();
+  } else if (total === 0 || current === 0) {
+    // windows-009: a LOADED durationless item (live/Live-TV shape) has no
+    // timeline to draw a percentage on — indeterminate (Windows mode 2),
+    // exactly like the W4.5 start-of-playback-at-0 case it shares this arm
+    // with. Both are live sessions; the transport surfaces arm on them.
+    reportProgressBar(2);
+  } else if (current < total) {
+    reportProgressBar(current / total);
+  } else {
+    // End of a finite item: the bar retires (windows-063 "clear on end")
+    // and the playing tooltip goes with it; the session itself stays as
+    // live as the renderer's witness says it is.
+    reportProgressBar(-1);
+    trayTooltipPlaying = false;
+    syncTrayTooltip();
   }
-  // MW-114: the same validated tick carries the session-liveness truth
-  // (total > 0 ⇔ the renderer's playerCanControl lets commands through).
+  // MW-114 + windows-009: the same validated tick carries the session-liveness
+  // truth in its own field (live ⇔ the renderer's hasPlayableMedia lets
+  // play/pause through — total no longer gates; a durationless live stream
+  // is a live session).
   // Change-gated like M-WINDOWS-37's tooltip: per-tick menu/thumbar rebuilds
   // would churn the native surfaces with no visible benefit.
-  const sessionLive = total > 0;
-  if (sessionLive !== transportSessionLive) {
-    transportSessionLive = sessionLive;
+  if (live !== transportSessionLive) {
+    transportSessionLive = live;
     refreshTransportSurfaces();
   }
 });

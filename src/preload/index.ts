@@ -252,8 +252,10 @@ const electronApiSurface = {
   // W4.5: taskbar thumbnail button state (play/pause icon refresh)
   updateThumbar: (state: { playing: boolean }) => ipcRenderer.send('thumbar:update', state),
 
-  // W4.5: taskbar progress bar
-  setPlaybackProgress: (current: number, total: number) => ipcRenderer.send('playback:progress', { current, total }),
+  // W4.5: taskbar progress bar. phlix-windows-009 (S-win-010): the explicit
+  // `live` witness rides the tick — main no longer infers liveness from
+  // total > 0, because a live/durationless item legitimately reports total 0.
+  setPlaybackProgress: (current: number, total: number, live?: boolean) => ipcRenderer.send('playback:progress', { current, total, live }),
 
   // W4.6: power save blocker — prevent display sleep during playback
   updatePowerBlocker: (playing: boolean) => ipcRenderer.send('power:update', { playing }),

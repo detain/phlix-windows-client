@@ -836,8 +836,8 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
       expect(api.updateThumbar).toHaveBeenCalledWith({ playing: true });
       expect(api.updatePowerBlocker).toHaveBeenCalledWith(true);
       // The progress watcher fires in the same batch; with no media loaded
-      // it sends main's documented clear ({0,0}) instead of a ratio.
-      expect(api.setPlaybackProgress).toHaveBeenCalledWith(0, 0);
+      // it sends main's documented clear ({0,0,false}) instead of a ratio.
+      expect(api.setPlaybackProgress).toHaveBeenCalledWith(0, 0, false);
     } finally {
       cleanup();
     }
@@ -870,7 +870,7 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
       player.current = { id: 'm1', name: 'Big Buck Bunny' };
       player.duration = 100;
       await nextTick();
-      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 100);
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 100, true);
       // timeupdate-era ticks (~4 Hz): sub-second motion must collapse.
       player.position = 0.25;
       await nextTick();
@@ -879,13 +879,13 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
       expect(api.setPlaybackProgress).toHaveBeenCalledTimes(1);
       player.position = 1.4;
       await nextTick();
-      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(1, 100);
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(1, 100, true);
       player.position = 1.9;
       await nextTick(); // same whole second — deduped
       expect(api.setPlaybackProgress).toHaveBeenCalledTimes(2);
       player.position = 2.3;
       await nextTick();
-      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(2, 100);
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(2, 100, true);
       expect(api.setPlaybackProgress).toHaveBeenCalledTimes(3);
     } finally {
       cleanup();
@@ -908,7 +908,7 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
     await nextTick();
     expect(api.updatePowerBlocker).toHaveBeenLastCalledWith(false);
     expect(api.updateThumbar).toHaveBeenLastCalledWith({ playing: false });
-    expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 0); // main: setProgressBar(-1)
+    expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 0, false); // main: setProgressBar(-1)
     cleanup();
   });
 
@@ -953,7 +953,9 @@ describe('OS playback mirror (M-WINDOWS-14)', () => {
  * mirror then re-armed onto the display-sleep blocker and thumbar) — and the
  * global keyboard relay (never media-gated at all on the parent) turned a
  * bare Space into a phantom play. The cure is the single `hasPlayableMedia`
- * predicate (`!!current && duration > 0`) consulted by BOTH arms.
+ * predicate consulted by BOTH arms. windows-009 (S-win-010) later stripped
+ * the duration term out of that predicate — media truth is `current` alone —
+ * and the ghost stays refused because its `current` is null.
  *
  * Every ghost assertion below is RED on the parent: duration stays 100
  * through the close, so the old gate waved the commands through.
@@ -1157,5 +1159,198 @@ describe('power:resume blocker re-arm (phlix-windows-006 / S-windows-04)', () =>
     cleanup();
     expect(api.cleanups['power:resume']).toBeDefined();
     expect(api.cleanups['power:resume']).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * phlix-windows-009 (S-win-010): live / durationless media must be a first-
+ * class transport session. A playable item reporting duration 0 or Infinity
+ * (Live-TV shapes) used to fail the duration term AND-ed into
+ * `hasPlayableMedia`, which locked play-pause out of EVERY shell surface —
+ * keyboard, media keys, thumbar, tray, SMTC — silence with no visible
+ * affordance. The cure splits the predicate: media truth is `current` alone;
+ * seeking additionally demands a finite positive timeline
+ * (`hasSeekableTimeline`). Every red-first assertion below is RED on the
+ * parent: the old `duration > 0` term refused the play/pause and the mirror
+ * sent a raw Infinity payload main's m5 gate swallowed.
+ */
+describe('live/durationless media (phlix-windows-009)', () => {
+  /** A live stream: media loaded, no finite timeline (duration 0 or Infinity). */
+  function makeLivePlayer(duration: number, playing = true) {
+    return {
+      playing,
+      current: { id: 'live1', name: 'Phlix Live' },
+      position: 37,
+      duration,
+      play: vi.fn(),
+      pause: vi.fn(),
+      closePlayer: vi.fn(),
+      seekBy: vi.fn()
+    } as any;
+  }
+
+  function dispatchBare(code: string): KeyboardEvent {
+    const key = code === 'Space' ? ' ' : code;
+    const event = new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    return event;
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = `<div id="plain-div"></div>`;
+    // Off the vendored engine's route (M-WINDOWS-13 jurisdiction) so the
+    // relay is the only keyboard authority.
+    history.pushState({}, '', '/app/browse');
+  });
+
+  afterEach(() => {
+    history.pushState({}, '', '/');
+    document.body.innerHTML = '';
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  it.each([0, Infinity])('duration %s: IPC play/pause answers on the live stream (red on parent)', (duration) => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = { electronAPI: api };
+    const player = makeLivePlayer(duration, false);
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      api.fire('media-play-pause');
+      expect(player.play).toHaveBeenCalledTimes(1);
+      expect(player.pause).not.toHaveBeenCalled();
+      // The synchronous surface sends ride the accepted command — the shell
+      // arms thumbar/blocker on the live session exactly like on a finite one.
+      expect(api.updateThumbar).toHaveBeenCalledWith({ playing: true });
+      expect(api.updatePowerBlocker).toHaveBeenCalledWith(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.each([0, Infinity])('duration %s: shell seeks are refused — no timeline to move along', (duration) => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = { electronAPI: api };
+    const player = makeLivePlayer(duration);
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      api.fire('media-rewind');
+      api.fire('media-forward');
+      expect(player.seekBy).not.toHaveBeenCalled();
+      // A refused seek must not touch the progress wire either.
+      expect(api.setPlaybackProgress).not.toHaveBeenCalled();
+      // Stop stays legal on a live stream (closePlayer is the documented stop).
+      api.fire('media-stop');
+      expect(player.closePlayer).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('the keyboard relay actuates Space but leaves the arrows native on a live stream', () => {
+    const player = makeLivePlayer(Infinity);
+    const cleanup = installFocusGuard(player);
+    try {
+      const space = dispatchBare('Space');
+      expect(player.pause).toHaveBeenCalledTimes(1); // was playing
+      expect(space.defaultPrevented).toBe(true);
+      const left = dispatchBare('ArrowLeft');
+      const right = dispatchBare('ArrowRight');
+      expect(player.seekBy).not.toHaveBeenCalled();
+      expect(left.defaultPrevented).toBe(false);
+      expect(right.defaultPrevented).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a finite player still seeks from the same relay — inertness is durationless-specific', () => {
+    document.body.innerHTML = `<div id="plain-div"></div>`;
+    history.pushState({}, '', '/app/browse');
+    const player = makeLivePlayer(100);
+    const cleanup = installFocusGuard(player);
+    try {
+      dispatchBare('ArrowLeft');
+      expect(player.seekBy).toHaveBeenCalledWith(-5);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.each([0, Infinity])('the reactive mirror floors duration %s to main\'s live-without-timeline tick {position, 0, true} (red on parent)', async (duration) => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = { electronAPI: api };
+    const player = reactive({
+      playing: false,
+      position: 0,
+      duration: 0,
+      current: null as { id?: string; name?: string } | null,
+      play: vi.fn(),
+      pause: vi.fn(),
+      closePlayer: vi.fn(),
+      seekBy: vi.fn(),
+      seekTo: vi.fn()
+    });
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      // setCurrent-style media load (what the vendored store does when a
+      // live item opens): position lands at 37s into the stream, duration
+      // is 0/Infinity — nothing a percentage can be drawn from.
+      player.current = { id: 'live1', name: 'Phlix Live' };
+      player.duration = duration;
+      player.position = 37;
+      await nextTick();
+      // The parent sent (37, Infinity) — main's m5 gate REFUSED it, so the
+      // live session never armed anything. The cure clamps total to 0 and
+      // carries the explicit live witness; position survives.
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(37, 0, true);
+      // The play-pause handler's synchronous send rides the same clamp.
+      api.fire('media-play-pause');
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(37, 0, true);
+      // Closing the live stream sends the documented clear with live=false.
+      player.playing = false;
+      player.current = null;
+      await nextTick();
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 0, false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a NaN position travels as 0, never as NaN (m5 wire law)', async () => {
+    const api = makeFakeApi();
+    (globalThis as unknown as { window: { electronAPI: unknown } }).window = { electronAPI: api };
+    const player = reactive({
+      playing: false,
+      position: NaN,
+      duration: 100,
+      current: null as { id?: string; name?: string } | null,
+      play: vi.fn(),
+      pause: vi.fn(),
+      closePlayer: vi.fn(),
+      seekBy: vi.fn(),
+      seekTo: vi.fn()
+    });
+    const cleanup = wireElectronBridge(player, { push: vi.fn() });
+    try {
+      player.current = { id: 'm1' };
+      await nextTick();
+      expect(api.setPlaybackProgress).toHaveBeenLastCalledWith(0, 100, true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('law: media truth never reads duration again — the seek split is structural', () => {
+    const bridgeSource = readFileSync(
+      resolve(__dirname, '../../src/renderer/electronBridge.ts'),
+      'utf8'
+    );
+    // hasPlayableMedia is `current`-only; the duration term lives solely in
+    // the seek predicate (and the progressTick clamp, which is a wire-law
+    // floor, not a gate).
+    const predicate = bridgeSource.match(/function hasPlayableMedia\(player: BridgePlayer\): boolean \{[\s\S]*?\n\}/);
+    expect(predicate, 'hasPlayableMedia definition').not.toBeNull();
+    expect(predicate![0]).not.toMatch(/duration/);
+    expect(bridgeSource).toMatch(/function hasSeekableTimeline\(player: BridgePlayer\): boolean \{\n {2}return hasPlayableMedia\(player\) && Number\.isFinite\(player\?\.duration\) && \(player\.duration \?\? 0\) > 0;/);
   });
 });

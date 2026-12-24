@@ -70,9 +70,29 @@ const SEEK_STEP_SECONDS = 5;
  * thumbar), and the global keyboard relay sought a ghost track. Both the
  * IPC command gate and the keyboard relay consult exactly this predicate.
  * Silent by design — callers decide whether a refusal is worth logging.
+ *
+ * phlix-windows-009 (S-win-010) removes the duration term the predicate used
+ * to AND in. A live / durationless item legitimately reports duration 0 or
+ * Infinity, and that AND turned every shell surface off for it: play-pause
+ * dead on the keyboard, media keys, thumbar, tray and SMTC, with the vendored
+ * controls hidden on that path — silence with no visible affordance. Loaded
+ * media IS playable media; whether a position can be moved along it is a
+ * different question, and it has its own predicate below.
  */
 function hasPlayableMedia(player: BridgePlayer): boolean {
-  return !!player?.current && (player.duration ?? 0) > 0;
+  return !!player?.current;
+}
+
+/**
+ * phlix-windows-009 (S-win-010): the SEEK half of the truth. Rewind/forward
+ * and the arrow-key relay move a position along a timeline; a live item has
+ * no timeline to move along (duration 0, NaN or Infinity), so the command
+ * would be a silent no-op the user reads as a broken key. This is the ONE
+ * place the numbers decide, and it demands a FINITE positive duration —
+ * media truth (#004) stays duration-independent above.
+ */
+function hasSeekableTimeline(player: BridgePlayer): boolean {
+  return hasPlayableMedia(player) && Number.isFinite(player?.duration) && (player.duration ?? 0) > 0;
 }
 
 /**
@@ -91,6 +111,33 @@ function playerCanControl(player: BridgePlayer): boolean {
 }
 
 /**
+ * phlix-windows-009: the seek arm of the same IPC audit trail. A shell seek
+ * button press against a durationless stream is a dropped command and earns
+ * its warn line, exactly like a command against a closed player.
+ */
+function playerCanSeek(player: BridgePlayer): boolean {
+  if (!hasSeekableTimeline(player)) {
+    log.warn('[electronBridge] No seekable timeline — ignoring media seek command');
+    return false;
+  }
+  return true;
+}
+
+/**
+ * phlix-windows-009: the progress wire into main is finite non-negative
+ * numbers only (its m5 payload gate refuses anything else, and a refused
+ * tick is a surface update that never lands), so the shell clamps before it
+ * sends. A durationless live item travels as `total 0` — main's "no
+ * timeline" witness, which arms the session without promising a fraction —
+ * and a broken position travels as 0 rather than NaN.
+ */
+function progressTick(player: BridgePlayer): [number, number] {
+  const position = Number.isFinite(player?.position) && player.position > 0 ? player.position : 0;
+  const duration = Number.isFinite(player?.duration) && player.duration > 0 ? player.duration : 0;
+  return [position, duration];
+}
+
+/**
  * The renderer→main send channels for the OS feedback surfaces this shell
  * owns, plus the one push subscription (power:resume, S-windows-04) that
  * re-asserts them after a suspend/wake cycle (a subset of
@@ -101,7 +148,7 @@ function playerCanControl(player: BridgePlayer): boolean {
  */
 interface OsSurfaceSenders {
   updateThumbar?: (state: { playing: boolean }) => void;
-  setPlaybackProgress?: (current: number, total: number) => void;
+  setPlaybackProgress?: (current: number, total: number, live: boolean) => void;
   updatePowerBlocker?: (playing: boolean) => void;
   /**
    * phlix-windows-006 (S-windows-04): subscribe to the main-side wake
@@ -130,11 +177,16 @@ interface OsSurfaceSenders {
  *   (display-sleep blocker; main's `ensurePowerBlocker` is start-once/idempotent).
  * - ticks → `playback:progress` deduped to whole seconds — the ui feeds the
  *   store from `timeupdate` (~4 Hz) while the taskbar overlay is far coarser.
- *   `{0, 0}` is main's documented clear (setProgressBar(-1)); it is sent
+ *   The explicit `live` bit (phlix-windows-009) carries media truth;
+ *   `{0, 0, false}` is main's documented clear (setProgressBar(-1)) — the
+ *   clear used to be inferred from `total === 0`, which a live/durationless
+ *   item also reports, so the witness became a wire field. It is sent
  *   whenever `current` is null, which is what makes `closePlayer()` — it
  *   resets playing/current but NOT position/duration — release the blocker,
  *   repaint the thumbar and wipe the stale bar without any stop-specific
- *   calls in the handlers.
+ *   calls in the handlers. A loaded durationless item floors to
+ *   `{position, 0, true}`: main reads that as live-without-timeline and shows
+ *   indeterminate progress instead of refusing the tick.
  *
  * Shell-driven toggles therefore land a second (identical-value) send from
  * the mirror after the handler's own synchronous send; main's handlers are
@@ -173,19 +225,23 @@ function installOsPlaybackMirror(player: BridgePlayer, api: OsSurfaceSenders): (
       if (!current) {
         lastWholePosition = -1;
         lastWholeDuration = -1;
-        api.setPlaybackProgress?.(0, 0);
+        api.setPlaybackProgress?.(0, 0, false);
         // M-WINDOWS-22: the store's SMTC feed has no STOP arm — it writes
         // playing/paused/position but never clears to 'none'. The shell owns
         // that clear, exactly here, alongside the progress-bar zeroing.
         clearMediaSessionTransport();
         return;
       }
-      const wholePosition = Math.floor(position);
-      const wholeDuration = Math.floor(duration);
+      // phlix-windows-009 (S-win-010): floor against the m5 wire law — main
+      // refuses non-finite payloads, so an Infinity/NaN duration must travel
+      // as `total 0` (live-without-timeline) rather than as a refused tick,
+      // and a broken position travels as 0, never as NaN.
+      const wholePosition = Number.isFinite(position) && position > 0 ? Math.floor(position) : 0;
+      const wholeDuration = Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0;
       if (wholePosition === lastWholePosition && wholeDuration === lastWholeDuration) return;
       lastWholePosition = wholePosition;
       lastWholeDuration = wholeDuration;
-      api.setPlaybackProgress?.(wholePosition, wholeDuration);
+      api.setPlaybackProgress?.(wholePosition, wholeDuration, true);
     }
   );
 
@@ -319,10 +375,16 @@ export function installFocusGuard(player: BridgePlayer): () => void {
         }
         break;
       case 'ArrowLeft':
+        // phlix-windows-009: Space above is gated on media truth only;
+        // the arrows move a position along a timeline, so a durationless
+        // live item must leave them native — a seek it cannot answer is
+        // indistinguishable from a broken key.
+        if (!hasSeekableTimeline(player)) return;
         e.preventDefault();
         player.seekBy(-SEEK_STEP_SECONDS);
         break;
       case 'ArrowRight':
+        if (!hasSeekableTimeline(player)) return;
         e.preventDefault();
         player.seekBy(SEEK_STEP_SECONDS);
         break;
@@ -360,7 +422,11 @@ export function wireElectronBridge(player: BridgePlayer, router: BridgeRouter): 
       }
       // Update thumbar with the known target state (not the potentially-stale player.playing)
       api.updateThumbar?.({ playing: willBePlaying });
-      api.setPlaybackProgress?.(player.position, player.duration);
+      // phlix-windows-009: media is loaded here by definition (the gate just
+      // passed), so the tick carries the live witness; progressTick clamps a
+      // durationless item to main's live-without-timeline arm.
+      const [tickPosition, tickDuration] = progressTick(player);
+      api.setPlaybackProgress?.(tickPosition, tickDuration, true);
       // W4.6: block display sleep when playing
       api.updatePowerBlocker?.(willBePlaying);
       // M-WINDOWS-14: the old SMTC `updateMeta` call here was removed —
@@ -383,19 +449,25 @@ export function wireElectronBridge(player: BridgePlayer, router: BridgeRouter): 
 
   cleanups.push(
     api.onMediaRewind(() => {
-      if (!playerCanControl(player)) return;
+      // phlix-windows-009: the shell's seek arms gate on the SEEKABLE half
+      // of media truth — a durationless live stream answers play/pause but
+      // has no timeline to rewind along.
+      if (!playerCanSeek(player)) return;
       player.seekBy(-SEEK_STEP_SECONDS);
       // W4.5: position changed — update progress bar
-      api.setPlaybackProgress?.(player.position, player.duration);
+      const [tickPosition, tickDuration] = progressTick(player);
+      api.setPlaybackProgress?.(tickPosition, tickDuration, true);
     })
   );
 
   cleanups.push(
     api.onMediaForward(() => {
-      if (!playerCanControl(player)) return;
+      // phlix-windows-009: see the rewind arm — seek needs a seekable timeline.
+      if (!playerCanSeek(player)) return;
       player.seekBy(SEEK_STEP_SECONDS);
       // W4.5: position changed — update progress bar
-      api.setPlaybackProgress?.(player.position, player.duration);
+      const [tickPosition, tickDuration] = progressTick(player);
+      api.setPlaybackProgress?.(tickPosition, tickDuration, true);
     })
   );
 

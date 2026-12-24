@@ -83,15 +83,32 @@ describe('playback:progress IPC channel (W4.5)', () => {
   });
 
   it('playback:progress handler updates taskbar progress bar', () => {
-    // When total > 0 and current < total: setProgressBar(current / total)
-    // When total === 0 or current >= total: setProgressBar(-1) to clear
-    expect(mainSource).toMatch(/setProgressBar\s*\(\s*current\s*\/\s*total\s*\)/);
-    expect(mainSource).toMatch(/setProgressBar\s*\(\s*-1\s*\)/);
+    // windows-063 (S-win-010): the arms route through the quantized
+    // reporter — indeterminate (2) for a live session without a timeline,
+    // the fraction while one runs, and -1 to clear on end/no-media.
+    expect(mainSource).toMatch(/reportProgressBar\(-1\);/);
+    expect(mainSource).toMatch(/reportProgressBar\(2\);/);
+    expect(mainSource).toMatch(/reportProgressBar\(current \/ total\);/);
+    // The reporter is the ONLY window-facing setProgressBar call and it is
+    // change-gated: a native call per unchanged percentage is the churn
+    // windows-063 named. The dedup lives inside the reporter, so the pin
+    // slices the reporter, then the handler.
+    const reporter = mainSource.slice(
+      mainSource.indexOf('function reportProgressBar'),
+      mainSource.indexOf("ipcMain.on('playback:progress'")
+    );
+    expect(reporter).toMatch(/step === lastProgressBarStep[\s\S]{0,80}?return;/);
+    const handler = mainSource.slice(
+      mainSource.indexOf("ipcMain.on('playback:progress'"),
+      mainSource.indexOf("ipcMain.on('power:update'")
+    );
+    expect(handler).not.toMatch(/\.setProgressBar\(/);
   });
 
   it('preload exposes setPlaybackProgress that sends playback:progress', () => {
-    // Should be ipcRenderer.send('playback:progress', { current, total })
-    expect(preloadSource).toMatch(/ipcRenderer\.send\s*\(\s*['"]playback:progress['"]\s*,\s*\{\s*current,\s*total\s*\}\s*\)/);
+    // Should be ipcRenderer.send('playback:progress', { current, total, live })
+    // — windows-009 (S-win-010): the explicit live witness rides the tick.
+    expect(preloadSource).toMatch(/ipcRenderer\.send\s*\(\s*['"]playback:progress['"]\s*,\s*\{\s*current,\s*total,\s*live\s*\}\s*\)/);
   });
 });
 
@@ -104,7 +121,10 @@ describe('integration: bridge wires thumbar and progress calls (W4.5)', () => {
 
   it('electronBridge calls setPlaybackProgress after play/pause toggle', () => {
     const bridgeSource = readFileSync(resolve(PROJECT_ROOT, 'src/renderer/electronBridge.ts'), 'utf-8');
-    expect(bridgeSource).toMatch(/setPlaybackProgress\s*\?\.\s*\(\s*player\.position\s*,\s*player\.duration\s*\)/);
+    // windows-009 (S-win-010): the tick rides the progressTick clamp and the
+    // explicit live witness, not the raw store numbers (Infinity/NaN would
+    // be refused by main's m5 gate).
+    expect(bridgeSource).toMatch(/const \[tickPosition, tickDuration\] = progressTick\(player\);\n {6}api\.setPlaybackProgress\s*\?\.\s*\(\s*tickPosition,\s*tickDuration,\s*true\s*\)/);
   });
 
   it('electronBridge calls setPlaybackProgress after rewind', () => {
@@ -130,7 +150,8 @@ describe('type definitions (W4.5)', () => {
 
   it('electron.d.ts declares setPlaybackProgress with correct signature', () => {
     const typesSource = readFileSync(resolve(PROJECT_ROOT, 'src/renderer/types/electron.d.ts'), 'utf-8');
-    expect(typesSource).toMatch(/setPlaybackProgress:\s*\(\s*current:\s*number\s*,\s*total:\s*number\s*\)\s*=>\s*void/);
+    // windows-009 (S-win-010): the optional live witness joins the wire.
+    expect(typesSource).toMatch(/setPlaybackProgress:\s*\(\s*current:\s*number\s*,\s*total:\s*number,\s*live\?:\s*boolean\s*\)\s*=>\s*void/);
   });
 });
 
@@ -416,22 +437,31 @@ describe('phlix-windows-014 — win32 chrome guard (source pins)', () => {
   });
 
   it('every setProgressBar arm in playback:progress sits behind its own win32 guard', () => {
-    for (const mode of ['(2)', '(current / total)', '(-1)']) {
-      const expr = mode.replace(/[()]/g, (ch) => `\\${ch}`);
-      expect(
-        mainSource,
-        `setProgressBar${mode} is not platform-guarded (phlix-windows-014)`
-      ).toMatch(new RegExp(`if \\(process\\.platform === 'win32'\\) mainWindow\\.setProgressBar${expr};`));
-    }
+    // windows-063 (S-win-010): the three chrome arms collapsed into the one
+    // quantized reporter — the win32 guard now lives inside it, so the
+    // explicit-skip law covers every mode in a single place. The reporter
+    // must be the only window-facing setProgressBar call.
+    expect(mainSource).toMatch(/function reportProgressBar\(mode: number\): void \{\n {2}if \(process\.platform !== 'win32'\) return;/);
+    expect(mainSource).toMatch(/mainWindow\?\.setProgressBar\(step\);/);
+    const handler = mainSource.slice(
+      mainSource.indexOf("ipcMain.on('playback:progress'"),
+      mainSource.indexOf("ipcMain.on('power:update'")
+    );
+    expect(handler).not.toMatch(/\.setProgressBar\(/);
+    // And the handler reaches the bar only through the reporter.
+    expect(handler).toMatch(/reportProgressBar\(-1\);/);
+    expect(handler).toMatch(/reportProgressBar\(2\);/);
+    expect(handler).toMatch(/reportProgressBar\(current \/ total\);/);
   });
 
   it('the cleared-session tray tooltip legs stay platform-neutral', () => {
     // M-WINDOWS-37 must NOT be smuggled behind the win32 guard: the tray is
     // cross-platform, so the tooltip retirement runs on every host.
-    const chain = mainSource.match(/if \(current === 0 && total > 0\)[\s\S]*?syncTrayTooltip\(\);\s*\}/);
+    // windows-009: the no-media clear arm is keyed on the live witness.
+    const chain = mainSource.match(/if \(!live\) \{[\s\S]*?syncTrayTooltip\(\);\s*\}/);
     expect(chain).not.toBeNull();
     const tooltipAt = chain![0].indexOf('trayTooltipPlaying = false');
-    const guardAt = chain![0].indexOf("if (process.platform === 'win32') mainWindow.setProgressBar(-1)");
+    const guardAt = chain![0].indexOf('reportProgressBar(-1)');
     expect(tooltipAt).toBeGreaterThan(guardAt);
     expect(chain![0].slice(guardAt, tooltipAt)).toMatch(/\n\s{4}\/\/ M-WINDOWS-37/);
   });
@@ -458,7 +488,7 @@ describe('phlix-windows-014 — win32 chrome guard (runtime legs)', () => {
       }
       const sender = win.webContents;
       ipcOn('thumbar:update')({ sender }, { playing: true });
-      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000 });
+      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000, live: true });
       // Acceptance law: the Linux no-op is now an EXPLICIT skip — the calls
       // must not even reach the window.
       expect(win.setThumbarButtons).not.toHaveBeenCalled();
@@ -478,9 +508,9 @@ describe('phlix-windows-014 — win32 chrome guard (runtime legs)', () => {
       const sender = win.webContents;
       ipcOn('thumbar:update')({ sender }, { playing: true });
       // The three progress arms: indeterminate, fraction, clear.
-      ipcOn('playback:progress')({ sender }, { current: 0, total: 1000 });
-      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000 });
-      ipcOn('playback:progress')({ sender }, { current: 1500, total: 1000 });
+      ipcOn('playback:progress')({ sender }, { current: 0, total: 1000, live: true });
+      ipcOn('playback:progress')({ sender }, { current: 500, total: 1000, live: true });
+      ipcOn('playback:progress')({ sender }, { current: 1500, total: 1000, live: true });
       expect(win.setThumbarButtons).toHaveBeenCalled();
       const buttons = win.setThumbarButtons.mock.calls[0][0] as unknown[];
       expect(buttons).toHaveLength(3);

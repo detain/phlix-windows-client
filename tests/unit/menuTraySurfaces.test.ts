@@ -397,7 +397,7 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 
     // …a media session starts (position 0 of a known duration):
     setThumbarButtons.mockClear();
-    fireProgress({ current: 0, total: 1000 });
+    fireProgress({ current: 0, total: 1000, live: true });
     for (const row of transportRows()) {
       expect(row.enabled, `row ${String(row.label)} ignored the live session`).toBe(true);
     }
@@ -410,7 +410,7 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 
     // …session ends (cleared arm: total 0):
     setThumbarButtons.mockClear();
-    fireProgress({ current: 500, total: 0 });
+    fireProgress({ current: 500, total: 0, live: false });
     for (const row of transportRows()) {
       expect(row.enabled, `row ${String(row.label)} never retired with the session`).toBe(false);
     }
@@ -427,11 +427,84 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
     const win = tracks.windows[0]!;
     const setThumbarButtons = win.setThumbarButtons as ReturnType<typeof vi.fn>;
     setThumbarButtons.mockClear();
-    handler!({ sender: { fake: true } }, { current: 0, total: 1000 });
+    handler!({ sender: { fake: true } }, { current: 0, total: 1000, live: true });
     expect(setThumbarButtons, 'an untrusted tick must not move the surfaces').not.toHaveBeenCalled();
     for (const row of transportRows()) {
       expect(row.enabled).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-009 (S-win-010): a live / durationless item (Live-TV shapes report
+// duration 0 or Infinity) must be a first-class transport session. Main's
+// mirror used to gate on total > 0, so a {position, 0} tick read as "no
+// session" and the item's play-pause/stop stayed locked out of the tray,
+// menu and thumbar — silence with no visible affordance. The witness is now
+// the tick's explicit `live` field (the renderer's hasPlayableMedia), and a
+// live tick WITHOUT a timeline paints indeterminate progress (mode 2), not a
+// refused or cleared bar. Every assertion below is RED on the parent, where
+// `sessionLive = total > 0` read the 0-duration payload as dead.
+// ---------------------------------------------------------------------------
+describe('windows-009 — the main mirror no longer gates liveness on total > 0', () => {
+  type Row = { label?: unknown; enabled?: unknown; type?: unknown };
+
+  function fireProgress(payload: unknown): void {
+    const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
+    if (!handler) throw new Error('playback:progress handler was not registered');
+    const win = tracks.windows[0];
+    if (!win) throw new Error('boot window missing');
+    handler({ sender: win.webContents }, payload);
+  }
+
+  function transportRows(): Row[] {
+    return (menu.buildTrayMenuTemplate() as unknown as Row[]).filter(
+      (r) => r.type !== 'separator' && (r.label === 'Play/Pause' || r.label === 'Stop')
+    );
+  }
+
+  it('a 0-duration LIVE payload arms tray transport + thumbar and paints indeterminate (red on parent)', () => {
+    fireProgress({ current: 500, total: 0, live: false }); // deterministic dead baseline
+    const win = tracks.windows[0]!;
+    win.setThumbarButtons.mockClear();
+    win.setProgressBar.mockClear();
+
+    // The renderer's live-stream tick: media loaded, no timeline (main's m5
+    // law still refuses a raw Infinity — the bridge floors it to 0).
+    fireProgress({ current: 37, total: 0, live: true });
+
+    for (const row of transportRows()) {
+      expect(row.enabled, `row ${String(row.label)} stayed locked out of the live session`).toBe(true);
+    }
+    const buttons = win.setThumbarButtons.mock.calls[win.setThumbarButtons.mock.calls.length - 1][0] as Array<{ flags?: unknown }>;
+    for (const button of buttons) {
+      expect(button.flags).toEqual(['enabled']);
+    }
+    // No timeline to draw a percentage on — indeterminate, not a clear.
+    expect(win.setProgressBar.mock.calls.map(([mode]) => mode)).toEqual([2]);
+  });
+
+  it('repeat live 0-duration ticks never churn the bar or the surfaces (change-gated law)', () => {
+    const win = tracks.windows[0]!;
+    win.setThumbarButtons.mockClear();
+    win.setProgressBar.mockClear();
+
+    fireProgress({ current: 38, total: 0, live: true });
+    fireProgress({ current: 39, total: 0, live: true });
+
+    expect(win.setThumbarButtons, 'per-tick trio rebuild is forbidden').not.toHaveBeenCalled();
+    expect(win.setProgressBar, 'per-tick indeterminate call is forbidden').not.toHaveBeenCalled();
+  });
+
+  it('the live stream ending (live=false) retires the bar and the rows again', () => {
+    const win = tracks.windows[0]!;
+    fireProgress({ current: 0, total: 0, live: false });
+    for (const row of transportRows()) {
+      expect(row.enabled, `row ${String(row.label)} never retired with the session`).toBe(false);
+    }
+    // The clear lands once: the previous tests already reported indeterminate,
+    // this one moves the step to -1.
+    expect(win.setProgressBar).toHaveBeenLastCalledWith(-1);
   });
 });
 
@@ -475,7 +548,7 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
   function deadAgain(): void {
     // Deterministic dead baseline regardless of test order: a total-0 tick
     // ends any live session (and is a change-gated no-op when already dead).
-    fireProgress({ current: 500, total: 0 });
+    fireProgress({ current: 500, total: 0, live: false });
   }
 
   it('transport rows are DISABLED while no session is live (template + set menu)', () => {
@@ -493,7 +566,7 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
   it('a live tick enables the menu rows AND rebuilds the set application menu', () => {
     deadAgain();
     const before = tracks.appMenusRebuilt.count;
-    fireProgress({ current: 0, total: 1000 });
+    fireProgress({ current: 0, total: 1000, live: true });
     expect(tracks.appMenusRebuilt.count, 'app menu not rebuilt on the liveness transition').toBeGreaterThan(before);
     for (const row of playbackRows()) {
       expect(row.enabled, `row ${String(row.label)} ignored the live session`).toBe(true);
@@ -504,15 +577,15 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
   });
 
   it('session end disables again, and redundant dead ticks never rebuild', () => {
-    fireProgress({ current: 0, total: 1000 }); // precondition: live
+    fireProgress({ current: 0, total: 1000, live: true }); // precondition: live
     const beforeEnd = tracks.appMenusRebuilt.count;
-    fireProgress({ current: 500, total: 0 });
+    fireProgress({ current: 500, total: 0, live: false });
     expect(tracks.appMenusRebuilt.count, 'death transition must rebuild the menu').toBeGreaterThan(beforeEnd);
     for (const row of playbackRows()) {
       expect(row.enabled, `row ${String(row.label)} never retired with the session`).toBe(false);
     }
     const steady = tracks.appMenusRebuilt.count;
-    fireProgress({ current: 700, total: 0 });
+    fireProgress({ current: 700, total: 0, live: false });
     expect(tracks.appMenusRebuilt.count, 'per-tick rebuild is forbidden (change-gated law)').toBe(steady);
   });
 
@@ -521,7 +594,7 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
     const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
     expect(handler).toBeDefined();
     const before = tracks.appMenusRebuilt.count;
-    handler!({ sender: { fake: true } }, { current: 0, total: 1000 });
+    handler!({ sender: { fake: true } }, { current: 0, total: 1000, live: true });
     expect(tracks.appMenusRebuilt.count, 'an untrusted tick must not move the surfaces').toBe(before);
     for (const row of playbackRows()) {
       expect(row.enabled).toBe(false);
@@ -535,7 +608,7 @@ describe('windows-005 — Playback-menu transport rows mirror session liveness',
     expect(fsDead?.accelerator).toBe('F11');
     expect(fsDead?.enabled, 'Fullscreen is a real command even with no media').not.toBe(false);
 
-    fireProgress({ current: 0, total: 1000 });
+    fireProgress({ current: 0, total: 1000, live: true });
     const live = menu.buildPlaybackMenuTemplate() as unknown as Row[];
     const fsLive = live.find((r) => r.label === 'Fullscreen');
     expect(fsLive?.accelerator).toBe('F11');
@@ -590,7 +663,7 @@ describe('MW-114 fold — renderer death zeroes the transport liveness mirror', 
   }
 
   it('render-process-gone disables the tray transport rows and rebuilds the thumbar disabled', () => {
-    fireProgress({ current: 0, total: 1000 }); // a live session is reported first
+    fireProgress({ current: 0, total: 1000, live: true }); // a live session is reported first
     for (const row of transportRows()) {
       expect(row.enabled, 'precondition: the live tick must enable the rows').toBe(true);
     }
@@ -610,7 +683,7 @@ describe('MW-114 fold — renderer death zeroes the transport liveness mirror', 
   });
 
   it("'closed' zeroes the mirror too (m13 sibling contract)", () => {
-    fireProgress({ current: 0, total: 1000 });
+    fireProgress({ current: 0, total: 1000, live: true });
     for (const row of transportRows()) {
       expect(row.enabled, 'precondition').toBe(true);
     }

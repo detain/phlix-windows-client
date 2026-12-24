@@ -254,9 +254,25 @@ describe('m5: payload laws on the state-mirror channels (trusted sender)', () =>
     invoke('playback:progress', TRUSTED, { current: NaN, total: 10 });
     invoke('playback:progress', TRUSTED, { current: '5', total: '10' });
     invoke('playback:progress', TRUSTED, null);
-    expect(tracks.setProgressBar.length).toBe(0);
+    // windows-009 (S-win-010): `live` joins the strict shape — the session-
+    // truth witness must be a boolean; refuse, never coerce. A tick without
+    // it (a pre-fix or forged payload) is refused outright.
     invoke('playback:progress', TRUSTED, { current: 5, total: 10 });
+    invoke('playback:progress', TRUSTED, { current: 5, total: 10, live: 'yes' });
+    expect(tracks.setProgressBar.length).toBe(0);
+    invoke('playback:progress', TRUSTED, { current: 5, total: 10, live: true });
     expect(tracks.setProgressBar).toEqual([0.5]);
+    // windows-063 (S-win-010): quantization — repeat ticks inside the same
+    // 1% step are native-call-free; only a changed rounded step lands.
+    invoke('playback:progress', TRUSTED, { current: 5.01, total: 10, live: true });
+    invoke('playback:progress', TRUSTED, { current: 5.02, total: 10, live: true });
+    expect(tracks.setProgressBar).toEqual([0.5]);
+    invoke('playback:progress', TRUSTED, { current: 5.2, total: 10, live: true });
+    expect(tracks.setProgressBar).toEqual([0.5, 0.52]);
+    // The end/clear always lands once, and repeats of it do not churn.
+    invoke('playback:progress', TRUSTED, { current: 0, total: 0, live: false });
+    invoke('playback:progress', TRUSTED, { current: 0, total: 0, live: false });
+    expect(tracks.setProgressBar).toEqual([0.5, 0.52, -1]);
   });
   it('thumbar:update with a null payload refuses instead of throwing into the void', () => {
     expect(() => invoke('thumbar:update', TRUSTED, null)).not.toThrow();

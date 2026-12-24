@@ -86,7 +86,7 @@ declare global {
       /** W4.5: refreshes the taskbar thumbnail play/pause button tooltip */
       updateThumbar: (state: { playing: boolean }) => void;
       /** W4.5: sets the taskbar progress bar (current/total). Pass total=0 to clear. */
-      setPlaybackProgress: (current: number, total: number) => void;
+      setPlaybackProgress: (current: number, total: number, live?: boolean) => void;
       /** W4.6: prevents display sleep during playback */
       updatePowerBlocker: (playing: boolean) => void;
       /**
