@@ -157,6 +157,20 @@ const PiPButton = defineComponent({
 
     const handleEnter = () => {
       isInPiP.value = true;
+      // S-win-013 r1 (critical): after the panel gate retired the local
+      // button, the ONLY visible toggle is the vendored one (v1.1.1
+      // PlayerPage chunk :2994) — a bare enter/exit that persists nothing.
+      // README:41 ("the choice persists across sessions", pinned as law in
+      // this file's spec) therefore rides on the element's own event: an
+      // entry through ANY control — this button, the vendored toggle — is an
+      // opt-in, so record it. The leave arm below already retires it (the
+      // MW-059 law), keeping enter/leave symmetric.
+      savedPref.value = true;
+      try {
+        localStorage.setItem(STORAGE_KEY, 'true');
+      } catch {
+        // Storage unavailable — in-memory on is still honoured this session.
+      }
     };
 
     const handleLeave = () => {

@@ -774,3 +774,86 @@ describe('PiPButton auto-arm reliability + click feedback (windows-010/068)', ()
     release(wrapper);
   });
 });
+
+// ---------------------------------------------------------------------------
+// S-win-013 r1 cure (critical): after the panel-level gate retired the local
+// button, the ONLY PiP toggle left on screen is the vendored one
+// (@phlix/ui v1.1.1 dist/PlayerPage-CruPMnW3.js :2994, handler `ol`) — and
+// that toggle is a bare enter/exit: zero `phlix-pip`/localStorage hits in
+// the whole installed dist. README:41 ("the choice persists across
+// sessions") is pinned as law above, so the persistence now rides on the
+// element's own enterpictureinpicture event, which fires for an entry
+// through ANY control: the opt-in is recorded on enter and retired on
+// leave (the MW-059 arm below the enter). Red-first at 2b524d2: handleEnter
+// only flipped isInPiP, so a vendored click persisted nothing.
+// ---------------------------------------------------------------------------
+describe('PiPButton enter-arm persists the choice through the vendored toggle (S-win-013 r1)', () => {
+  const STORAGE_KEY = 'phlix-pip-enabled';
+  let querySpy: ReturnType<typeof vi.spyOn>;
+
+  function supportPiP(): void {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'pictureInPictureElement', { value: null, writable: true, configurable: true });
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockPlayer.playing = false;
+    mockPlayer.current = null;
+  });
+
+  afterEach(() => {
+    querySpy?.mockRestore();
+    Object.defineProperty(document, 'pictureInPictureElement', { value: null, writable: true, configurable: true });
+  });
+
+  it('an entry that was not this button\'s click still saves the opt-in (README law)', async () => {
+    supportPiP();
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'enter-persist', name: 'enter-persist', type: 'movie', poster_url: null };
+    const wrapper = mount(PiPButton, { global: { stubs: { teleport: true } } });
+    await nextTick();
+
+    // The user pops the window with the VENDORED toggle: this component's
+    // button is headless (PlayerSupplement owns the mount), but the element
+    // event still arrives — and it IS the user's choice.
+    video.dispatchEvent(new Event('enterpictureinpicture'));
+    await nextTick();
+
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'README law: the choice persists across sessions — an entry through the vendored toggle is an opt-in'
+    ).toBe('true');
+    expect(wrapper.vm).toBeTruthy();
+
+    wrapper.unmount();
+  });
+
+  it('the enter-saved opt-in is retired by the leave arm, exactly like a clicked one (MW-059 symmetry)', async () => {
+    supportPiP();
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'enter-leave', name: 'enter-leave', type: 'movie', poster_url: null };
+    const wrapper = mount(PiPButton, { global: { stubs: { teleport: true } } });
+    await nextTick();
+
+    video.dispatchEvent(new Event('enterpictureinpicture'));
+    await nextTick();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
+
+    // Closing the PiP window is an opt-out whatever opened it.
+    video.dispatchEvent(new Event('leavepictureinpicture'));
+    await nextTick();
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'the leave law (MW-059) must cover the vendored-toggle entry too'
+    ).toBeNull();
+
+    wrapper.unmount();
+  });
+});

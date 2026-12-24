@@ -6,16 +6,46 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mount, VueWrapper } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { mount, flushPromises, VueWrapper } from '@vue/test-utils';
+import { nextTick, reactive } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import type { RouteLocationNormalized } from 'vue-router';
 import PlayerSupplement from '@/components/PlayerSupplement';
 import { setOverlayShared } from '@/overlayShared';
 
+// electron-log is module-mocked repo-style (same posture as
+// tests/unit/PiPButton.test.tsx) so the real PiPButton's rejection-path logs
+// never reach a transport here.
+vi.mock('electron-log', () => ({
+  default: {
+    initialize: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
+  }
+}));
+
+// S-win-013 r1 cure: this suite no longer mocks PiPButton. The r1 major
+// finding proved the bare mock certified a contract the production tree could
+// not execute (the real component gates its own render on pipSupported). The
+// REAL PiPButton mounts here, so the vendored @phlix/ui player store it
+// consumes is mocked the same reactive way tests/unit/PiPButton.test.tsx
+// mocks it — `current`/`playing` are the fields the auto-arm machinery reads
+// (pin #v1.1.1, dist/stores/usePlayerStore.d.ts).
+type MockMediaItem = { id: string; name: string; type: 'movie'; poster_url: string | null };
+const mockPlayer = reactive({
+  current: null as MockMediaItem | null,
+  playing: false,
+  position: 0,
+  duration: 0
+});
+
+vi.mock('@phlix/ui', () => ({
+  usePlayerStore: vi.fn(() => mockPlayer)
+}));
+
 vi.mock('@/components/SleepTimer', () => ({ default: { template: '<div class="sleep-timer-mock" />' } }));
-vi.mock('@/components/PiPButton', () => ({ default: { template: '<div class="pip-button-mock" />' } }));
 
 // Callback storage for afterEach
 const afterEachCallbacks: Array<(to: RouteLocationNormalized) => void> = [];
@@ -45,6 +75,11 @@ describe('PlayerSupplement', () => {
   beforeEach(async () => {
     afterEachCallbacks.length = 0;
     unregisterMock.mockClear().mockReturnValue(undefined);
+    // The real PiPButton watches the module-level store mock — quiesce it so
+    // one test's media session cannot leak auto-arm behaviour into the next.
+    mockPlayer.current = null;
+    mockPlayer.playing = false;
+    localStorage.clear();
     // Reset router to root to ensure clean state
     await mockRouter.push('/');
     // Spy on setInterval to verify it's never called
@@ -91,12 +126,15 @@ describe('PlayerSupplement', () => {
     });
     await nextTick();
 
-    // S-win-013: jsdom reports no PiP support, so the vendored PiP button
-    // cannot render and the local PiPButton fallback shows. The local
-    // SleepTimer is gated off unconditionally (the vendored one always renders).
-    // Should render the PiP fallback control only.
+    // S-win-013 r1 cure: the panel is a HEADLESS behaviour mount — the
+    // vendored player owns the visible controls on every runtime. jsdom
+    // reports no PiP support and there is no media session, so the REAL
+    // PiPButton (no longer mocked — r1 major) renders null inside the
+    // hidden wrapper; the local SleepTimer never renders (the vendored one
+    // always does).
     expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
-    expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
+    expect(wrapper.find('button.pip-button').exists()).toBe(false);
+    expect((wrapper.find('div').element as HTMLElement).style.display).toBe('none');
   });
 
   it('reacts to navigation synchronously with no timer', async () => {
@@ -126,8 +164,9 @@ describe('PlayerSupplement', () => {
     await nextTick();
 
     // Overlay should appear immediately without any timer delay
-    // (S-win-013: the local SleepTimer is gated off; the PiP fallback renders).
-    expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
+    // (S-win-013 r1: the panel mounts headless — the hidden wrapper div is
+    // the mount; the vendored controls are the only visible set).
+    expect(wrapper.find('div').exists()).toBe(true);
     expect(setIntervalSpy).not.toHaveBeenCalled();
   });
 
@@ -185,8 +224,8 @@ describe('PlayerSupplement', () => {
     await mockRouter.push('/app/player/321');
     const wrapper = mount(PlayerSupplement, { global: { stubs: { teleport: true }, plugins: [mockRouter] } });
     // no nextTick, no afterEach callback fired
-    // (S-win-013: the local SleepTimer is gated off; the PiP fallback renders).
-    expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
+    // (S-win-013 r1: the headless wrapper mounts on the first render).
+    expect(wrapper.find('div').exists()).toBe(true);
   });
 
   it('WIN-51: fades after 3s pointer idle, reveals on move, focus summons', async () => {
@@ -225,23 +264,59 @@ describe('PlayerSupplement', () => {
     }
   });
 
-  // S-win-013: reconcile the local SleepTimer/PiP overlays with the vendored
-  // player's OWN controls. Evidence, @phlix/ui v1.1.1
+  // S-win-013 (r1 cure): reconcile the local SleepTimer/PiP overlays with
+  // the vendored player's OWN controls. Evidence, @phlix/ui v1.1.1
   // dist/PlayerPage-CruPMnW3.js: the vendored SleepTimer renders
   // UNCONDITIONALLY inside .player__controls (:3325) and the vendored PiP
-  // button renders iff document.pictureInPictureEnabled === true (:3360,
-  // seeded :3049). Where that machinery renders, the local duplicate must
-  // stay gated off so exactly one control set shows.
-  describe('S-win-013 vendored sleep/PiP reconciliation gate', () => {
+  // toggle renders iff document.pictureInPictureEnabled === true (:3360,
+  // seeded :3049) — the same support predicate the local PiPButton uses to
+  // gate its own button (PiPButton.tsx isActive/pipSupported), so the local
+  // button could only ever duplicate the vendored toggle (PiP-capable) or
+  // render nothing (PiP-less). The r1 critical found the r0 panel-level
+  // early-return retiring the auto-PiP BEHAVIOUR on every PiP-capable
+  // runtime; the r1 major found the "PiP-less fallback" provably vacuous
+  // and the gate suite blind because PiPButton was mocked. Contract now:
+  // the vendored set is the ONLY visible control set, and PiPButton stays
+  // mounted HEADLESS on the player route so the S-win-010/011 law — read
+  // the saved opt-in, re-arm on availability, fulfil-or-clear on teardown —
+  // keeps running. These tests mount the REAL PiPButton and are red-first
+  // against 2b524d2.
+  describe('S-win-013 vendored sleep/PiP reconciliation gate (r1 cure)', () => {
+    const STORAGE_KEY = 'phlix-pip-enabled';
+    let querySpy: ReturnType<typeof vi.spyOn> | undefined;
+
     const setPiPSupported = (supported: boolean) => {
       Object.defineProperty(document, 'pictureInPictureEnabled', {
         value: supported,
         configurable: true
       });
     };
+    const setPiPElement = (el: unknown) => {
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        value: el,
+        writable: true,
+        configurable: true
+      });
+    };
+
+    /** A jsdom <video> with the browser entry point the component calls. */
+    function makeVideo(): HTMLVideoElement & { requestPictureInPicture: ReturnType<typeof vi.fn> } {
+      const v = document.createElement('video') as HTMLVideoElement & {
+        requestPictureInPicture: ReturnType<typeof vi.fn>;
+      };
+      Object.defineProperty(v, 'readyState', { value: 4, configurable: true });
+      v.requestPictureInPicture = vi.fn().mockResolvedValue({} as PictureInPictureWindow);
+      return v;
+    }
 
     afterEach(() => {
+      querySpy?.mockRestore();
+      querySpy = undefined;
       delete (document as Document & { pictureInPictureEnabled?: unknown }).pictureInPictureEnabled;
+      setPiPElement(null);
+      mockPlayer.current = null;
+      mockPlayer.playing = false;
+      localStorage.clear();
     });
 
     it('gates the local SleepTimer off on the player route (the vendored one always renders)', async () => {
@@ -251,27 +326,109 @@ describe('PlayerSupplement', () => {
       });
       await nextTick();
       expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
+      wrapper.unmount();
     });
 
-    it('renders nothing locally where the vendored PiP button also renders (PiP-capable runtime)', async () => {
+    it('r1 critical: keeps the auto-PiP watcher mounted where the vendored PiP renders', async () => {
+      // Red-first at 2b524d2: there the panel early-returned null on any
+      // PiP-capable runtime, so PiPButton's setup never ran and the saved
+      // opt-in sat unfulfilled — auto-PiP was retired everywhere it works.
       setPiPSupported(true);
+      setPiPElement(null);
+      localStorage.setItem(STORAGE_KEY, 'true');
+      const video = makeVideo();
+      querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+      mockPlayer.playing = true;
+      mockPlayer.current = { id: 'pip-arm', name: 'pip-arm', type: 'movie', poster_url: null };
       await mockRouter.push('/app/player/123');
+
       const wrapper = mount(PlayerSupplement, {
         global: { stubs: { teleport: true }, plugins: [mockRouter] }
       });
-      await nextTick();
-      expect(wrapper.html()).toBe('');
+      await flushPromises();
+
+      expect(
+        video.requestPictureInPicture,
+        'r1 critical: the vendored toggle owns the screen, but the persisted opt-in must still be fulfilled — the watcher stays mounted'
+      ).toHaveBeenCalledTimes(1);
+
+      wrapper.unmount();
     });
 
-    it('keeps the local PiPButton only where the vendored PiP cannot render (PiP-less runtime)', async () => {
-      setPiPSupported(false);
+    it('r1 critical: a stale opt-in is read and cleared on teardown, never orphaned (windows-010 law)', async () => {
+      // Red-first at 2b524d2: with the panel returning null on PiP-capable
+      // runtimes, a `phlix-pip-enabled` row saved by a pre-change session
+      // was never read, never fulfilled and never cleared.
+      setPiPSupported(true);
+      setPiPElement(null);
+      localStorage.setItem(STORAGE_KEY, 'true');
+      querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(null);
       await mockRouter.push('/app/player/123');
+
+      const wrapper = mount(PlayerSupplement, {
+        global: { stubs: { teleport: true }, plugins: [mockRouter] }
+      });
+      await flushPromises();
+      wrapper.unmount();
+
+      expect(
+        localStorage.getItem(STORAGE_KEY),
+        'r1 critical: the fulfil-or-clear arm must run — an unfulfilled opt-in dies with the mount, it does not haunt later sessions'
+      ).toBeNull();
+    });
+
+    it('r1 major: the watcher is really mounted — hidden wrapper, no visible local control set (PiP-capable runtime)', async () => {
+      // Red-first at 2b524d2: there the panel rendered NOTHING on a
+      // PiP-capable runtime. The r1 major also found the old gate suite
+      // blind because it mocked PiPButton to a bare div — this assertion
+      // goes through the REAL component's own render, so the contract can
+      // no longer be certified by a stub.
+      setPiPSupported(true);
+      setPiPElement(null);
+      const video = makeVideo();
+      querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+      mockPlayer.playing = true;
+      mockPlayer.current = { id: 'vis', name: 'vis', type: 'movie', poster_url: null };
+      await mockRouter.push('/app/player/123');
+
       const wrapper = mount(PlayerSupplement, {
         global: { stubs: { teleport: true }, plugins: [mockRouter] }
       });
       await nextTick();
-      expect(wrapper.find('.pip-button-mock').exists()).toBe(true);
+
+      const col = wrapper.find('div').element as HTMLElement;
+      expect(col.style.display, 'the vendored toggle is the only visible PiP control set').toBe('none');
       expect(wrapper.find('.sleep-timer-mock').exists()).toBe(false);
+      // The real PiPButton's render ran (isActive true on this runtime +
+      // media session) — inside the hidden wrapper, so it is mounted but
+      // paints nothing.
+      expect(wrapper.find('button.pip-button').exists()).toBe(true);
+
+      wrapper.unmount();
+    });
+
+    it('r1 major: a PiP-less runtime shows no local PiP button either — the r0 "fallback" was provably vacuous', async () => {
+      // Red-first at 2b524d2: the fallback branch mounted the real
+      // PiPButton, whose own isActive gate (pipSupported requires
+      // pictureInPictureEnabled) renders null — the branch produced an
+      // empty fixed div while the comments claimed it kept a control alive.
+      setPiPSupported(false);
+      mockPlayer.playing = true;
+      mockPlayer.current = { id: 'less', name: 'less', type: 'movie', poster_url: null };
+      await mockRouter.push('/app/player/123');
+
+      const wrapper = mount(PlayerSupplement, {
+        global: { stubs: { teleport: true }, plugins: [mockRouter] }
+      });
+      await nextTick();
+
+      expect(
+        wrapper.find('button.pip-button').exists(),
+        'r1 major: PiPButton gates its own render on pipSupported — there is no visible local fallback on any runtime'
+      ).toBe(false);
+      expect((wrapper.find('div').element as HTMLElement).style.display).toBe('none');
+
+      wrapper.unmount();
     });
   });
 

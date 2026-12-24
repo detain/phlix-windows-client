@@ -1,14 +1,22 @@
 /**
  * PlayerSupplement — unified overlay panel for player UX features.
  *
- * S-win-013 reconciliation: the vendored @phlix/ui player (v1.1.1 PlayerPage
- * chunk) ships its OWN sleep + PiP controls, so this panel no longer duplicates
- * them. The local SleepTimer is gated off entirely (the vendored one always
- * renders); the local PiPButton is kept only as a fallback for a PiP-less
- * runtime where the vendored button cannot render — so exactly one control set
- * shows. Detects active playback via the player route. Skip-intro is handled by
- * @phlix/ui's own PlayerPage SkipButton which sources markers from
- * /media/{id}/markers.
+ * S-win-013 reconciliation (r1 cure): the vendored @phlix/ui player (v1.1.1
+ * PlayerPage chunk) ships its OWN sleep + PiP controls, so this panel renders
+ * NO visible local control set — the vendored set is the only one on screen.
+ * The local SleepTimer is retired entirely (the vendored one always renders);
+ * the local PiPButton stays mounted HEADLESS on the player route because its
+ * setup owns the auto-PiP behaviour the vendored toggle does not (S-win-010/
+ * 011: the persisted opt-in is read, re-armed on media availability, and
+ * either fulfilled or cleared — never orphaned). Gating the whole panel off
+ * instead (the r0 shape) retired that behaviour on every PiP-capable runtime
+ * and orphaned the saved opt-in — the r1 critical. The r1 major: there is no
+ * "PiP-less-runtime fallback" either — PiPButton gates its own render on
+ * pipSupported, so a local button could only ever duplicate the vendored
+ * toggle (PiP-capable) or render nothing (PiP-less); the wrapper therefore
+ * stays display:none unconditionally (LOCAL_CONTROLS_VISIBLE). Detects active
+ * playback via the player route. Skip-intro is handled by @phlix/ui's own
+ * PlayerPage SkipButton which sources markers from /media/{id}/markers.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -30,17 +38,24 @@ const PLAYER_ROUTE_NAME = 'player';
 export const OVERLAY_IDLE_MS = 3000;
 
 /**
- * S-win-013: the vendored player renders its own PiP button only when
- * `document.pictureInPictureEnabled` is true (v1.1.1 PlayerPage chunk :3360,
- * seeded :3049). Re-anchor on re-pin: a chunk that stops gating on this flag
- * means the local PiPButton fallback must be revisited too.
+ * S-win-013 (r1 cure): the vendored player owns BOTH controls on every
+ * runtime this product ships, so the local column never paints. Evidence,
+ * re-derived against the pinned bundle @phlix/ui v1.1.1
+ * dist/PlayerPage-CruPMnW3.js: the vendored SleepTimer renders
+ * unconditionally among the .player__controls children (:3325, bar at :3210)
+ * and the vendored PiP toggle is gated on `ue.value`, seeded
+ * `document.pictureInPictureEnabled === !0` (:3360, :3049) — the same support
+ * predicate PiPButton.tsx uses to gate its own button, so the local button
+ * could only duplicate the vendored toggle where PiP works and render nothing
+ * where it does not (r1 major: the r0 "PiP-less fallback" was provably
+ * vacuous). No seam exists to hide the vendored set (0 `expose(`/`renderSlot`
+ * calls; 14 sleep-token + 13 pip/pictureInPicture hits in the chunk).
+ * RE-ANCHOR ON RE-PIN: a vendored chunk that drops either control means
+ * raising this back to true in the SAME commit, and the PiPButton mount below
+ * stays regardless — the auto-PiP watcher is behaviour, not chrome (r1
+ * critical).
  */
-function vendoredPipRenders(): boolean {
-  return (
-    typeof document !== 'undefined' &&
-    (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled === true
-  );
-}
+const LOCAL_CONTROLS_VISIBLE = false;
 
 /**
  * PlayerSupplement is a Vue component that renders all P3-S4 player overlays.
@@ -62,16 +77,13 @@ const PlayerSupplement = defineComponent({
       active.value = to.name === PLAYER_ROUTE_NAME;
     }) ?? (() => {});
 
-    // WIN-51: the column sits above the player; during fullscreen / TV playback
-    // it must not linger over the picture, so it fades after OVERLAY_IDLE_MS of
-    // pointer idle, reveals on pointer/touch movement, and keyboard focus summons
-    // it. Timer is a one-shot setTimeout (never setInterval).
-    //
-    // S-win-013 evidence (re-anchor on re-pin): @phlix/ui v1.1.1
-    // dist/PlayerPage-CruPMnW3.js exposes NO public control-visibility seam
-    // (0 `expose(` / `renderSlot` calls) but ships its own sleep + PiP controls
-    // (14 sleep-token + 13 pip/pictureInPicture hits) — so the local duplicates
-    // are gated off in the render below rather than layered over the vendored set.
+    // WIN-51: the column fades after OVERLAY_IDLE_MS of pointer idle, reveals
+    // on pointer/touch movement, and keyboard focus summons it. Timer is a
+    // one-shot setTimeout (never setInterval). S-win-013 r1 info: since the
+    // cure the column is display:none on every runtime (the vendored set is
+    // the only visible one), so this fade governs only the headless mount's
+    // opacity — the machinery stays because the WIN-51/WIN-S7 law tests pin
+    // it and re-arms if a re-pin ever raises LOCAL_CONTROLS_VISIBLE.
     const visible = ref(true);
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let hasFocus = false;
@@ -140,28 +152,33 @@ const PlayerSupplement = defineComponent({
     return () => {
       if (!active.value) return null;
 
-      // S-win-013: exactly one control set renders. The vendored player
-      // (v1.1.1 PlayerPage chunk) renders its own SleepTimer unconditionally
-      // inside .player__controls (:3325), so the local SleepTimer is never
-      // shown; and its PiP button renders whenever PiP is supported (:3360),
-      // so the local PiPButton survives only as a PiP-less-runtime fallback.
-      // Where the vendored controls cover the runtime, nothing local renders.
-      if (vendoredPipRenders()) return null;
-
+      // S-win-013 (r1 cure): exactly one control set renders — the VENDORED
+      // one. The v1.1.1 PlayerPage chunk renders its own SleepTimer
+      // unconditionally inside .player__controls (:3325) and its own PiP
+      // toggle whenever `document.pictureInPictureEnabled` (:3360, :3049) —
+      // the same predicate PiPButton.tsx gates its own button on, so a local
+      // button could only duplicate the vendored toggle (PiP-capable) or
+      // render nothing (PiP-less): there is no visible local set on any
+      // runtime, and the column is display:none (LOCAL_CONTROLS_VISIBLE).
+      // The mount is NOT retired though: PiPButton's setup is the auto-PiP
+      // behaviour (persisted opt-in read/fulfil/clear, S-win-010/011) and the
+      // vendored toggle persists nothing (r1 critical), so it stays mounted
+      // here headless — behaviour, not chrome.
       return (
         <>
-          {/* Bottom-right control: PiP fallback (sleep is always vendored). */}
+          {/* Headless behaviour mount: the auto-PiP watcher. Never paints —
+              the vendored controls are the only visible set (see above). */}
           <div
             style={{
               position: 'fixed',
               bottom: '120px',
               right: '24px',
-              display: 'flex',
+              display: LOCAL_CONTROLS_VISIBLE ? 'flex' : 'none',
               alignItems: 'center',
               gap: '8px',
               zIndex: 100,
               opacity: visible.value ? 1 : 0,
-              pointerEvents: visible.value ? 'auto' : 'none',
+              pointerEvents: LOCAL_CONTROLS_VISIBLE && visible.value ? 'auto' : 'none',
               transition: 'opacity 250ms ease',
             }}
             onFocusin={onFocusIn}
