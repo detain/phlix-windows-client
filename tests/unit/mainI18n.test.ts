@@ -12,9 +12,12 @@
  *
  * DELIBERATE ROTATIONS recorded in the table below (each a shipped copy fix,
  * not drift): the M-WINDOWS-49/50 single-label pass — the seek action is
- * 'Rewind 10s'/'Forward 10s' in menu + thumbar alike (the former
- * 'Previous / …'/'Next / …' tooltips mislabeled the 10-second SEEK as a track
- * change, and 'Fast Forward' was a third name for the same action), and
+ * named alike in menu + thumbar (the former 'Previous / …'/'Next / …'
+ * tooltips mislabeled the SEEK as a track change, and 'Fast Forward' was a
+ * third name for the same action); and the S-win-003 one-seek-number pass
+ * (windows-002 / windows-030) — the labels rotated 10s → 5s to follow the
+ * shipped SEEK_STEP_SECONDS = 5, and the law pin at the foot of this file
+ * binds every catalog's label number to that constant;
  * tray.minimizeToTray went to sentence case per Windows HIG; and the
  * W-min201 misname pass (review windows__casualgamer m2) — the About dialog
  * and the tray tooltip called THIS client 'Phlix Media Server', which is the
@@ -58,8 +61,10 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'menu.playback': 'Playback',
   'menu.playPause': 'Play/Pause',
   'menu.stop': 'Stop',
-  'menu.rewind': 'Rewind 10s',
-  'menu.fastForward': 'Forward 10s',
+  // windows-002 / windows-030 (S-win-003) era rotation: the seek labels follow
+  // the shipped SEEK_STEP_SECONDS = 5 — see the one-seek-number law pin below.
+  'menu.rewind': 'Rewind 5s',
+  'menu.fastForward': 'Forward 5s',
   'menu.fullscreen': 'Fullscreen',
   'menu.view': 'View',
   'menu.help': 'Help',
@@ -76,10 +81,10 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   // discoverability without re-introducing a displayed-but-unregistered key.
   'menu.keyboardShortcutsHint': 'Shortcuts: Space, ←, → (outside the player)',
 
-  'thumbar.previous': 'Rewind 10s',
+  'thumbar.previous': 'Rewind 5s',
   'thumbar.play': 'Play',
   'thumbar.pause': 'Pause',
-  'thumbar.next': 'Forward 10s',
+  'thumbar.next': 'Forward 5s',
 
   'updater.availableTitle': 'Update Available',
   'updater.availableBody': 'Phlix {version} is available. Click to download.',
@@ -407,5 +412,53 @@ describe('app:// error documents + boot sentinel localization [S-windows-22]', (
     expect(MAIN_JA.boot.unknownVersion).toBe('不明');
     expect(t('boot.unknownVersion')).toBe('不明');
     expect(t('appError.reloadLink')).toBe('Phlix を再読み込み');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// windows-002 / windows-030 (S-win-003): ONE SEEK NUMBER — labels follow code.
+// The shipped step is SEEK_STEP_SECONDS = 5 in src/renderer/electronBridge.ts;
+// every menu + thumbar seek label in EVERY main-process catalog carries that
+// same number. The constant is read from the bridge source rather than copied
+// into this file, so a future step change that rotates some labels but not all
+// goes red here, not in the field.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BRIDGE_SOURCE = readFileSync(resolve(__dirname, '../..', 'src/renderer/electronBridge.ts'), 'utf-8').replace(/\r\n/g, '\n');
+
+describe('one seek number: every seek label equals SEEK_STEP_SECONDS [S-win-003]', () => {
+  const SEEK_KEYS: Array<['menu' | 'thumbar', 'rewind' | 'fastForward' | 'previous' | 'next']> = [
+    ['menu', 'rewind'],
+    ['menu', 'fastForward'],
+    ['thumbar', 'previous'],
+    ['thumbar', 'next']
+  ];
+  const CATALOGS: Record<string, Record<string, Record<string, string>>> = {
+    en,
+    de: MAIN_DE,
+    es: MAIN_ES,
+    fr: MAIN_FR,
+    it: MAIN_IT,
+    pt_BR: MAIN_PT_BR,
+    ja: MAIN_JA
+  };
+
+  it('the shipped constant is 5 and the bridge seeks by it', () => {
+    const declared = BRIDGE_SOURCE.match(/const SEEK_STEP_SECONDS = (\d+);/);
+    expect(declared, 'SEEK_STEP_SECONDS declaration present in electronBridge.ts').toBeTruthy();
+    expect(declared![1]).toBe('5');
+    expect(BRIDGE_SOURCE).toContain('player.seekBy(-SEEK_STEP_SECONDS)');
+    expect(BRIDGE_SOURCE).toContain('player.seekBy(SEEK_STEP_SECONDS)');
+  });
+
+  it('every seek label in every catalog carries the constant as its ONLY number', () => {
+    const step = BRIDGE_SOURCE.match(/const SEEK_STEP_SECONDS = (\d+);/)![1];
+    for (const [locale, catalog] of Object.entries(CATALOGS)) {
+      for (const [group, id] of SEEK_KEYS) {
+        const value = catalog[group][id];
+        const digits = value.match(/\d+/g) ?? [];
+        expect(digits, `${locale}:${group}.${id} '${value}' must carry exactly the shipped step ${step}`).toEqual([step]);
+      }
+    }
   });
 });

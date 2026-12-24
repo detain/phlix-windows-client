@@ -67,7 +67,7 @@ The main process is responsible for:
 3. **Application Menu** (`buildAppMenuTemplate()`, `src/main/index.ts` — cited by symbol: coordinates rot)
    - File menu (`t('menu.file')`): Settings row `t('menu.settings')` with accelerator `CmdOrCtrl+,` → `openSettings()`, separator, `quit` role
    - Edit menu — the native `editMenu` role (Undo/Redo, Cut/Copy/Paste/Select All; Electron renders native localized labels), added by review M5
-   - Playback menu (Play/Pause, Stop, Rewind 10s, Forward 10s, Fullscreen `F11`) — `buildPlaybackMenuTemplate()`; the F11 row is the **only** fullscreen entry — M-WINDOWS-41 removed the duplicate View-submenu role row so one accelerator lives on one labeled, catalog-translated row
+   - Playback menu (Play/Pause, Stop, Rewind 5s, Forward 5s, Fullscreen `F11`) — `buildPlaybackMenuTemplate()`; the F11 row is the **only** fullscreen entry — M-WINDOWS-41 removed the duplicate View-submenu role row so one accelerator lives on one labeled, catalog-translated row
    - View menu: the `resetZoom`/`zoomIn`/`zoomOut` role trio + the two preference checkboxes **Minimize-to-Tray** and **Notifications**, kept in lockstep with the tray menu by `refreshShellMenus()`; the `reload`/`forceReload`/`toggleDevTools` trio is a development affordance — compiled out of the production menu (M-WINDOWS-32)
    - Help menu: About row (`t('menu.about')` → `showAbout()`) and Check-for-updates row (`t('menu.checkForUpdates')` → `autoUpdater.checkForUpdates()`)
 
@@ -210,7 +210,7 @@ by pinia's and vue-router's `.use()` inside `createPhlixApp`, so they exist afte
 | `media-play-pause` | toggle `player.play()` / `player.pause()` off `player.playing` |
 | `media-stop` | `player.closePlayer()` |
 | `open-settings` | `router.push('/app/settings')` |
-| `media-rewind` / `media-forward` | `player.seekBy(-10)` / `player.seekBy(10)` — relative seek via the `@phlix/ui` v0.52.0 player command bus |
+| `media-rewind` / `media-forward` | `player.seekBy(-SEEK_STEP_SECONDS)` / `player.seekBy(SEEK_STEP_SECONDS)` (±5 s) — relative seek via the `@phlix/ui` v0.52.0 player command bus |
 The bridge is a no-op when `window.electronAPI` is absent, and returns a single cleanup function that
 unregisters every listener.
 
@@ -442,7 +442,7 @@ If a new screen needs to be driven by an Electron tray/menu event, wire that eve
 1. Emit the event from the main process and expose an `onX(callback)` helper in the preload.
 2. In `wireElectronBridge` (`electronBridge.ts`), register the listener and call the appropriate
    `@phlix/ui` store action (e.g. `usePlayerStore`). Push its cleanup onto the `cleanups` array.
-   Rewind/Forward use `player.seekBy(±10)` (v0.52.0 command bus).
+   Rewind/Forward use `player.seekBy(±SEEK_STEP_SECONDS)` (±5 s; v0.52.0 command bus).
 
 ## Troubleshooting
 

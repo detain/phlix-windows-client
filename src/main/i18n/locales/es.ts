@@ -13,7 +13,7 @@
  *   posture: verbatim in EVERY string, no localized 'for' connector).
  *   The server product name survives only where it actually names the
  *   server (boot.tooOldDetail).
- * - Thumbar seconds use es typography '10 s' (space before unit).
+ * - Thumbar seconds use es typography '5 s' (space before unit).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -36,8 +36,8 @@ export const es = {
     playback: 'Reproducción',
     playPause: 'Reproducir/Pausa',
     stop: 'Detener',
-    rewind: 'Retroceder 10 s',
-    fastForward: 'Avanzar 10 s',
+    rewind: 'Retroceder 5 s',
+    fastForward: 'Avanzar 5 s',
     fullscreen: 'Pantalla completa',
     view: 'Ver',
     help: 'Ayuda',
@@ -48,10 +48,10 @@ export const es = {
     keyboardShortcutsHint: 'Atajos: Espacio, ←, → (fuera del reproductor)'
   },
   thumbar: {
-    previous: 'Retroceder 10 s',
+    previous: 'Retroceder 5 s',
     play: 'Reproducir',
     pause: 'Pausa',
-    next: 'Avanzar 10 s'
+    next: 'Avanzar 5 s'
   },
   updater: {
     availableTitle: 'Actualización disponible',

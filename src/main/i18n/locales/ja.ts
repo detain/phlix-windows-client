@@ -7,7 +7,7 @@
  * - Polite desktop wording mirroring the ja ui bundle (設定 = settings, 更新を確認
  *   = check for updates, 再生/一時停止 transport pair).
  * - Media convention: 早戻し/早送り for Rewind/Fast Forward (Jellyfin-ja style),
- *   thumbar uses the compact 10秒戻す/10秒進める form.
+ *   thumbar uses the compact 5秒戻す/5秒進める form.
  * - Brand kept verbatim: 'Phlix' (tray.tooltip — brand-only since
  *   M-WINDOWS-02 retired the client-as-server misname) and 'Phlix for
  *   Windows' (about.message); the server product name survives only where it
@@ -35,8 +35,8 @@ export const ja = {
     playback: '再生',
     playPause: '再生/一時停止',
     stop: '停止',
-    rewind: '10秒戻す',
-    fastForward: '10秒進める',
+    rewind: '5秒戻す',
+    fastForward: '5秒進める',
     fullscreen: '全画面',
     view: '表示',
     help: 'ヘルプ',
@@ -47,10 +47,10 @@ export const ja = {
     keyboardShortcutsHint: 'ショートカット: Space・←・→ (プレイヤー以外で有効)'
   },
   thumbar: {
-    previous: '10秒戻す',
+    previous: '5秒戻す',
     play: '再生',
     pause: '一時停止',
-    next: '10秒進める'
+    next: '5秒進める'
   },
   updater: {
     availableTitle: '更新があります',

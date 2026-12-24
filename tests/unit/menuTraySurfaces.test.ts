@@ -278,7 +278,7 @@ describe('m10 — playback rows stop advertising unregistered accelerators', () 
   it('Space/Left/Right are gone from the transport rows; F11 (truly registered) stays; clicks intact', () => {
     const template = menu.buildPlaybackMenuTemplate();
     const byLabel = new Map(template.filter((i) => i.label).map((i) => [i.label as string, i]));
-    for (const label of ['Play/Pause', 'Rewind 10s', 'Forward 10s']) {
+    for (const label of ['Play/Pause', 'Rewind 5s', 'Forward 5s']) {
       const item = byLabel.get(label) as Record<string, unknown> | undefined;
       expect(item, `row ${label} disappeared`).toBeTruthy();
       expect(item?.accelerator, `row ${label} still displays an accelerator`).toBeUndefined();
@@ -448,7 +448,7 @@ describe('MW-114 — transport surfaces reflect session liveness', () => {
 // ---------------------------------------------------------------------------
 describe('windows-009 — the main mirror no longer gates liveness on total > 0', () => {
   type Row = { label?: unknown; enabled?: unknown; type?: unknown };
-  const SEEK_LABELS = ['Rewind 10s', 'Forward 10s'];
+  const SEEK_LABELS = ['Rewind 5s', 'Forward 5s'];
 
   function fireProgress(payload: unknown): void {
     const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];
@@ -561,7 +561,7 @@ describe('windows-009 — the main mirror no longer gates liveness on total > 0'
 // ---------------------------------------------------------------------------
 describe('windows-005 — Playback-menu transport rows mirror session liveness', () => {
   type Row = { label?: unknown; enabled?: unknown; type?: unknown; accelerator?: unknown; click?: unknown };
-  const TRANSPORT_LABELS = ['Play/Pause', 'Stop', 'Rewind 10s', 'Forward 10s'];
+  const TRANSPORT_LABELS = ['Play/Pause', 'Stop', 'Rewind 5s', 'Forward 5s'];
 
   function fireProgress(payload: unknown): void {
     const handler = tracks.ipcOnHandlers.get('playback:progress')?.[0];

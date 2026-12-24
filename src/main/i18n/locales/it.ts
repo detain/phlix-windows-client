@@ -15,7 +15,7 @@
  * - 'File' (menu) and 'Stop' (tray/menu) are standard Italian loanwords and
  *   legitimately equal their English spellings — pinned in the no-English-leak
  *   allow-list.
- * - Thumbar seconds use it typography '10 s' (space before unit).
+ * - Thumbar seconds use it typography '5 s' (space before unit).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -38,8 +38,8 @@ export const it = {
     playback: 'Riproduzione',
     playPause: 'Riproduci/Pausa',
     stop: 'Stop',
-    rewind: 'Riavvolgi 10 s',
-    fastForward: 'Avanza 10 s',
+    rewind: 'Riavvolgi 5 s',
+    fastForward: 'Avanza 5 s',
     fullscreen: 'Schermo intero',
     view: 'Visualizza',
     help: 'Guida',
@@ -50,10 +50,10 @@ export const it = {
     keyboardShortcutsHint: 'Scorciatoie: Spazio, ←, → (fuori dal player)'
   },
   thumbar: {
-    previous: 'Riavvolgi 10 s',
+    previous: 'Riavvolgi 5 s',
     play: 'Riproduci',
     pause: 'Pausa',
-    next: 'Avanza 10 s'
+    next: 'Avanza 5 s'
   },
   updater: {
     availableTitle: 'Aggiornamento disponibile',

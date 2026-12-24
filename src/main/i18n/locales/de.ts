@@ -37,8 +37,8 @@ export const de = {
     playback: 'Wiedergabe',
     playPause: 'Wiedergabe/Pause',
     stop: 'Stopp',
-    rewind: '10 s zurückspulen',
-    fastForward: '10 s vorspulen',
+    rewind: '5 s zurückspulen',
+    fastForward: '5 s vorspulen',
     fullscreen: 'Vollbild',
     view: 'Ansicht',
     help: 'Hilfe',
@@ -49,10 +49,10 @@ export const de = {
     keyboardShortcutsHint: 'Tastenkürzel: Leertaste, ←, → (außerhalb des Players)'
   },
   thumbar: {
-    previous: '10 s zurückspulen',
+    previous: '5 s zurückspulen',
     play: 'Wiedergabe',
     pause: 'Pause',
-    next: '10 s vorspulen'
+    next: '5 s vorspulen'
   },
   updater: {
     availableTitle: 'Update verfügbar',

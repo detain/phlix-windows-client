@@ -14,7 +14,7 @@
  *   server (boot.tooOldDetail).
  * - 'Pause' is the standard French media label (thumbar.pause equals the English
  *   word legitimately — pinned in the no-English-leak allow-list).
- * - Thumbar seconds use fr typography '10 s' (space before unit).
+ * - Thumbar seconds use fr typography '5 s' (space before unit).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -37,8 +37,8 @@ export const fr = {
     playback: 'Lecture',
     playPause: 'Lecture/Pause',
     stop: 'Arrêter',
-    rewind: 'Retour 10 s',
-    fastForward: 'Avance 10 s',
+    rewind: 'Retour 5 s',
+    fastForward: 'Avance 5 s',
     fullscreen: 'Plein écran',
     view: 'Affichage',
     help: 'Aide',
@@ -49,10 +49,10 @@ export const fr = {
     keyboardShortcutsHint: 'Raccourcis : Espace, ←, → (hors du lecteur)'
   },
   thumbar: {
-    previous: 'Retour 10 s',
+    previous: 'Retour 5 s',
     play: 'Lecture',
     pause: 'Pause',
-    next: 'Avance 10 s'
+    next: 'Avance 5 s'
   },
   updater: {
     availableTitle: 'Mise à jour disponible',

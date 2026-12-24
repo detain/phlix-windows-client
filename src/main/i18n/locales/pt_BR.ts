@@ -15,7 +15,7 @@
  *   posture: verbatim in EVERY string, no localized 'for' connector).
  *   The server product name survives only where it actually names the
  *   server (boot.tooOldDetail).
- * - pt_BR media convention writes seconds as '10s' (no space) in short button
+ * - pt_BR media convention writes seconds as '5s' (no space) in short button
  *   labels — kept compact for the thumbar tooltip.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
@@ -39,8 +39,8 @@ export const pt_BR = {
     playback: 'Reprodução',
     playPause: 'Reproduzir/Pausar',
     stop: 'Parar',
-    rewind: 'Retroceder 10s',
-    fastForward: 'Avançar 10s',
+    rewind: 'Retroceder 5s',
+    fastForward: 'Avançar 5s',
     fullscreen: 'Tela cheia',
     view: 'Exibir',
     help: 'Ajuda',
@@ -51,10 +51,10 @@ export const pt_BR = {
     keyboardShortcutsHint: 'Atalhos: Espaço, ←, → (fora do player)'
   },
   thumbar: {
-    previous: 'Retroceder 10s',
+    previous: 'Retroceder 5s',
     play: 'Reproduzir',
     pause: 'Pausar',
-    next: 'Avançar 10s'
+    next: 'Avançar 5s'
   },
   updater: {
     availableTitle: 'Atualização disponível',

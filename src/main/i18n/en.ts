@@ -37,8 +37,8 @@ export const en = {
     playback: 'Playback',
     playPause: 'Play/Pause',
     stop: 'Stop',
-    rewind: 'Rewind 10s',
-    fastForward: 'Forward 10s',
+    rewind: 'Rewind 5s',
+    fastForward: 'Forward 5s',
     fullscreen: 'Fullscreen',
     view: 'View',
     help: 'Help',
@@ -49,10 +49,10 @@ export const en = {
     keyboardShortcutsHint: 'Shortcuts: Space, ←, → (outside the player)'
   },
   thumbar: {
-    previous: 'Rewind 10s',
+    previous: 'Rewind 5s',
     play: 'Play',
     pause: 'Pause',
-    next: 'Forward 10s'
+    next: 'Forward 5s'
   },
   updater: {
     availableTitle: 'Update Available',

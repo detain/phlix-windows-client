@@ -54,9 +54,9 @@ export interface BridgeRouter {
  * commands and the document-wide ArrowLeft/ArrowRight relay. Deliberately
  * equal to the vendored `@phlix/ui` keyboard engine's own ±5 arrow step
  * (phlix-windows-026: one number, both paths, so the step a user feels never
- * changes when the player mounts). The menu/thumbar LABELS still read
- * 'Rewind 10s'/'Forward 10s' — that copy rides the S-windows-21/22 i18n
- * catalog lock chain; grep 'Rewind' under src/main/i18n/ to re-verify.
+ * changes when the player mounts). The menu/thumbar LABELS read 'Rewind
+ * 5s'/'Forward 5s' — labels follow the shipped constant (windows-002/-030,
+ * S-win-003), pinned by the seek-label law in tests/unit/mainI18n.test.ts.
  */
 const SEEK_STEP_SECONDS = 5;
 
