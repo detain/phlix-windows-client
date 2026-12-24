@@ -422,9 +422,14 @@ describe('M-WINDOWS-12: update-not-available arm', () => {
 // answered with silence. M-WINDOWS-12's not-available arm already established
 // the reply pattern: when the request was manual, answer visibly through
 // notifyUser (pref-gated, unthrottled). These tests mirror that reply for the
-// failure case; offline-class errors stay silent even for manual requests —
-// the W4.9 no-noise doctrine is deliberately NOT widened. Red on the parent,
-// where the arm carries no notifyUser call.
+// failure case. windows-053 (S-win-029) then WIDENED the reply to the
+// OFFLINE class too: a manual click that dies on net::ERR_/404/ENOTFOUND now
+// gets the honest "could not check right now" answer instead of a silent
+// reset to idle — a request that ends always answers. The W4.9 no-noise
+// doctrine survives because it was never about the manual path: automatic
+// checks (boot / 6h) never set manualUpdateCheckPending, so they stay silent
+// on offline errors, exactly as before. Red on the parent, where the offline
+// arm carries no reply for a manual request.
 // ---------------------------------------------------------------------------
 describe('R-WINDOWS-09: manual check earns a visible failure reply', () => {
   const manualErrorCheck = (message: string) => {
@@ -471,11 +476,32 @@ describe('R-WINDOWS-09: manual check earns a visible failure reply', () => {
     expect(getUpdateStatus().status).toBe('error');
   });
 
-  it('offline-class errors stay SILENT even when the check was manual', () => {
+  it('offline-class errors of a MANUAL check now ANSWER (windows-053) — a click always gets a reply', () => {
     mockNotification.mockClear();
     manualErrorCheck('net::ERR_INTERNET_DISCONNECTED');
 
     clickMenuCheckForUpdates();
+
+    // windows-053 [REL-005/WEBERR-006]: the offline arm used to reset to idle
+    // in silence, so a user who clicked while the feed was unreachable got
+    // NOTHING BACK. The honest answer is the checkFailed copy — never
+    // "you're on the latest", which an offline failure cannot claim.
+    expect(mockNotification).toHaveBeenCalledTimes(1);
+    expect(mockNotification).toHaveBeenCalledWith({
+      title: 'Update Check Failed',
+      body: 'Phlix could not check for updates right now. Try again later.'
+    });
+    // The state law is unchanged: offline-class still lands on idle (not
+    // error), so the menu/periodic guards accept a retry.
+    expect(getUpdateStatus().status).toBe('idle');
+  });
+
+  it('offline-class errors of an AUTOMATIC check stay SILENT — W4.9 doctrine preserved', () => {
+    mockNotification.mockClear();
+
+    // No manual entry armed the pending flag — this is the boot/6h emission.
+    handlers['checking-for-update']();
+    handlers['error'](new Error('net::ERR_INTERNET_DISCONNECTED'));
 
     expect(mockNotification).not.toHaveBeenCalled();
     expect(getUpdateStatus().status).toBe('idle');
@@ -704,6 +730,133 @@ describe('windows-001: package identity gates both manual-check entries', () => 
 });
 
 // ---------------------------------------------------------------------------
+// windows-053 (S-win-029) [REL-005/WEBERR-006]: the download no-progress
+// watchdog. A download that stopped emitting progress pinned the status at
+// 'downloading' for the life of the process — BOTH manual entries early-
+// return on 'downloading' and the 6h periodic gate accepts only
+// idle|error|available, so neither a recheck nor a click could recover it.
+// The cure measures the GAP between progress ticks (a slow-but-moving
+// download re-arms and is never convicted) and falls back to 'error' on
+// silence, a status every recovery path accepts. Fake timers drive the real
+// first-graph arms; red on the parent, where no timer exists and the status
+// stays 'downloading' forever.
+// ---------------------------------------------------------------------------
+describe('windows-053: download-stall watchdog', () => {
+  const STALL_MS = 2 * 60 * 1000;
+
+  /** Settle the state the previous blocks leak ('checking' + a pending flag
+   *  from windows-001's last NSIS leg) so each leg starts from a known idle. */
+  function settleIdle(): void {
+    handlers['update-not-available']({ version: '1.0.0' });
+    mockNotification.mockClear();
+    recorded.length = 0;
+  }
+
+  it('a download that goes silent falls downloading → error, and the manual click re-arms a check', async () => {
+    vi.useFakeTimers();
+    try {
+      settleIdle();
+      mockAutoUpdater.checkForUpdates.mockImplementation(async () => {
+        handlers['checking-for-update']();
+        handlers['update-available']({ version: '9.9.1', releaseDate: '2026-01-01' });
+      });
+      await ipcHandler('update:check-for-updates')(trustedSender());
+      // The available toast click starts the download (the real arm's onClick).
+      const toast = recorded[recorded.length - 1];
+      expect(toast.options.title).toBe(tMain('updater.availableTitle'));
+      mockAutoUpdater.downloadUpdate.mockClear();
+      toast.click!();
+      expect(mockAutoUpdater.downloadUpdate).toHaveBeenCalledTimes(1);
+      expect(getUpdateStatus().status).toBe('downloading');
+
+      // Progress ticks keep it alive — one tick short of the threshold twice.
+      handlers['download-progress']({ percent: 5, bytesPerSecond: 1, transferred: 5, total: 100 });
+      vi.advanceTimersByTime(STALL_MS - 1);
+      expect(getUpdateStatus().status).toBe('downloading');
+      handlers['download-progress']({ percent: 7, bytesPerSecond: 1, transferred: 7, total: 100 });
+      vi.advanceTimersByTime(STALL_MS - 1);
+      expect(getUpdateStatus().status).toBe('downloading');
+
+      // Silence past the threshold convicts: fall back to 'error'.
+      vi.advanceTimersByTime(1);
+      const stalled = getUpdateStatus();
+      expect(stalled.status).toBe('error');
+      expect(stalled.error).toBe('download-stalled');
+      expect(stalled.progress).toBeUndefined();
+
+      // The recovery the finding demanded: 'error' passes the menu guard, so
+      // the click arms a fresh check instead of the old silent no-op.
+      mockAutoUpdater.checkForUpdates.mockClear();
+      clickMenuCheckForUpdates();
+      expect(mockAutoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+    }
+  });
+
+  it('a stall during a still-pending manual request answers the check-failed reply (the owed answer)', async () => {
+    vi.useFakeTimers();
+    try {
+      settleIdle();
+      // A check whose terminal event is the download itself: the pending flag
+      // is still set when the stall fires, so the answer is owed to the click.
+      mockAutoUpdater.checkForUpdates.mockImplementation(async () => {
+        handlers['checking-for-update']();
+        handlers['download-progress']({ percent: 1, bytesPerSecond: 1, transferred: 1, total: 100 });
+      });
+      mockNotification.mockClear();
+      await ipcHandler('update:check-for-updates')(trustedSender());
+      expect(getUpdateStatus().status).toBe('downloading');
+      vi.advanceTimersByTime(STALL_MS);
+      expect(getUpdateStatus().status).toBe('error');
+      expect(mockNotification).toHaveBeenCalledTimes(1);
+      expect(mockNotification).toHaveBeenCalledWith({
+        title: tMain('updater.checkFailedTitle'),
+        body: tMain('updater.checkFailedBody')
+      });
+    } finally {
+      vi.useRealTimers();
+      mockAutoUpdater.checkForUpdates.mockReset().mockResolvedValue(undefined);
+    }
+  });
+
+  it('terminal events disarm the watchdog — downloaded, a real error, and a superseding check never convict', () => {
+    vi.useFakeTimers();
+    try {
+      settleIdle();
+      // (a) update-downloaded clears the arm.
+      handlers['download-progress']({ percent: 50, bytesPerSecond: 1, transferred: 50, total: 100 });
+      handlers['update-downloaded']({ version: '9.9.2', releaseDate: '2026-01-02' });
+      vi.advanceTimersByTime(STALL_MS * 2);
+      expect(getUpdateStatus().status).toBe('downloaded');
+
+      // (b) a genuine error keeps ITS message — the stall timer must not
+      // overwrite it with 'download-stalled'.
+      settleIdle();
+      handlers['download-progress']({ percent: 10, bytesPerSecond: 1, transferred: 10, total: 100 });
+      handlers['error'](new Error('signature verification failed'));
+      vi.advanceTimersByTime(STALL_MS * 2);
+      const afterError = getUpdateStatus();
+      expect(afterError.status).toBe('error');
+      expect(afterError.error).toBe('signature verification failed');
+
+      // (c) a superseding check clears the stale arm: 'checking' is not
+      // convicted by a timer armed for the download it replaced.
+      settleIdle();
+      handlers['download-progress']({ percent: 20, bytesPerSecond: 1, transferred: 20, total: 100 });
+      handlers['checking-for-update']();
+      vi.advanceTimersByTime(STALL_MS * 2);
+      expect(getUpdateStatus().status).toBe('checking');
+    } finally {
+      vi.useRealTimers();
+      // Leave the machine somewhere the later blocks' settleIdle() can reach.
+      handlers['update-not-available']({ version: '1.0.0' });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // S-windows-09: phlix-windows-042 (packaged build must not trust the dev vite
 // origin), phlix-windows-039 (About dialog sibling null-guard wiring),
 // phlix-windows-041 (the 5s boot update-check is stored and quit-cancelled).
@@ -807,5 +960,51 @@ describe('S-windows-09: update-check lifetime and packaged dev-trust', () => {
       process.execPath = originalExec;
       vi.useRealTimers();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// windows-054 (S-win-029) [REL-007]: allowPrerelease is a channel guard, not
+// a blanket override. The vendor AppUpdater constructor derives
+// allowPrerelease = hasPrereleaseComponents(currentVersion) (AppUpdater.js:218)
+// — true for a prerelease build — and the old unconditional `= false` in
+// setupAutoUpdater hard-defeated it: a beta/rc install could never see ANY
+// update (only an exact-version stable matched), a silently dead channel.
+// The law now: STABLE running version → force false (the prerelease-blind
+// posture README discloses); PRERELEASE running version → keep the
+// vendor-derived true (stay on the channel the user chose). Fresh graphs,
+// because setupAutoUpdater runs once per boot; the shared autoUpdater mock
+// stands in for the vendor-derived value before each import. Red on the
+// parent for the prerelease legs, where the boot forces false regardless.
+// ---------------------------------------------------------------------------
+describe('windows-054: prerelease channel policy follows the running version', () => {
+  /** Boot a fresh main graph with the given running version, starting from a
+   *  vendor-derived allowPrerelease (what AppUpdater's constructor sets). */
+  async function bootWithVersion(version: string, vendorDerived: boolean): Promise<void> {
+    vi.resetModules();
+    const { app } = await import('electron');
+    (app as unknown as { getVersion: () => string }).getVersion = () => version;
+    mockAutoUpdater.allowPrerelease = vendorDerived;
+    await import('../../src/main/index');
+  }
+
+  it('a stable install forces allowPrerelease=false even from a true starting value (fresh graph)', async () => {
+    await bootWithVersion('1.0.0', true);
+    expect(mockAutoUpdater.allowPrerelease).toBe(false);
+  });
+
+  it('a -beta install keeps the vendor-derived true — the blanket false stranded it (fresh graph)', async () => {
+    await bootWithVersion('1.2.0-beta.3', true);
+    expect(mockAutoUpdater.allowPrerelease).toBe(true);
+  });
+
+  it('an -rc install keeps the vendor-derived true too (fresh graph)', async () => {
+    await bootWithVersion('1.1.0-rc.1', true);
+    expect(mockAutoUpdater.allowPrerelease).toBe(true);
+  });
+
+  it('build metadata (+build) is NOT a prerelease — still forced false (fresh graph)', async () => {
+    await bootWithVersion('1.0.0+build9', true);
+    expect(mockAutoUpdater.allowPrerelease).toBe(false);
   });
 });

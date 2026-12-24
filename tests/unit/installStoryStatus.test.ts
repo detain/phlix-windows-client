@@ -31,9 +31,9 @@
  * | 5 | First-launch copy names the shipped surfaces   | boot-failure copy changes (re-sync README with  |
  * |   | (Connect screen, minimum version, the too-old  | the catalogs — docs follow producers)            |
  * |   | screen's catalog literals, Try again)          |                                                 |
- * | 6 | Tripwire: updater stays allowPrerelease=false  | prerelease-flip ships → "Getting updates" must   |
- * |   | while only pre-releases exist, matching the    | be rewritten BEFORE either side moves            |
- * |   | README's silent-no-op disclosure               |                                                 |
+ * | 6 | Tripwire: stable installs stay prerelease-blind| allowPrerelease flip / the windows-054 channel   |
+ * |   | while the channel guard keeps prerelease     | guard ships → "Getting updates" must be          |
+ * |   | builds on their channel, matching README     | rewritten BEFORE either side moves               |
  * | 7 | First-launch copy keeps the fail-open          | versionCheck.ts design decision docblock        |
  * |   | sentence AND its docblock literal still        | moves (policy flips) OR README drops the        |
  * |   | names the gate as blocking ONLY explicit       | end-user truth it mirrors - rewrite the         |
@@ -204,13 +204,24 @@ describe('End-user install story tracks shipped release reality (M-WINDOWS-19)',
   });
 
   // -- 6. Updater posture tripwire ----------------------------------------------
-  it('the updater still ignores pre-releases while only the rolling prerelease exists', () => {
+  it('the updater keeps stable installs prerelease-blind while a prerelease build stays on its channel', () => {
+    // windows-054 (S-win-029): the blanket `allowPrerelease = false` became a
+    // channel guard — STABLE installs still force false (the silent-no-op
+    // posture WIN-01 discloses), but a prerelease build keeps the vendor-
+    // derived true so it is not stranded on a dead channel. Both halves are
+    // pinned so either flip reddens this and forces a README re-sync.
     expect(
       MAIN_SOURCE,
-      'autoUpdater.allowPrerelease flipped — the in-app updater may now self-serve rolling ' +
-      'builds (or stable ones exist). Rewrite README "Getting updates" in the SAME commit; ' +
-      'right now it discloses the silent-no-op posture (WIN-01).'
+      'autoUpdater.allowPrerelease = false vanished — a stable install can now self-serve ' +
+      'rolling builds (or stable ones exist). Rewrite README "Getting updates" in the SAME ' +
+      'commit; right now it discloses the prerelease-blind posture for stable clients (WIN-01).'
     ).toContain('autoUpdater.allowPrerelease = false');
+    expect(
+      MAIN_SOURCE,
+      'the windows-054 prerelease-channel guard (runningVersionIsPrerelease) was dropped — ' +
+      'the blanket false is back, which strands prerelease builds and no longer matches the ' +
+      'README "Getting updates" channel disclosure. Rewrite the copy in the SAME commit.'
+    ).toContain('runningVersionIsPrerelease');
     const updates = readmeSection('### Getting updates', '## Prerequisites');
     expect(updates, '"Getting updates" stopped disclosing the prerelease-blind posture').toContain('pre-release');
   });

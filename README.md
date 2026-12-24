@@ -195,15 +195,19 @@ security-review-gated future feature, not available today.
 ### Getting updates
 
 The app includes an update check (Help → *Check for updates*, plus a background check about
-every 6 hours), but **today it finds nothing and — for now — says nothing**: it deliberately
-ignores pre-releases, and only the rolling "Latest (master)" pre-release exists. With no
-stable release on the feed to compare against, the check's endpoint answers 404, which the
-client files as an offline-class failure — logged, not shown — so even a manual check stays
-silent. A reply is reserved for a live stable feed: once the first versioned release is
-published, a manual check that finds nothing answers with a "You're on the latest version"
-notification, while the background checks stay quiet. Until stable
-versioned releases are published, getting a new build means re-downloading the current
-installer from the [releases page](https://github.com/detain/phlix-windows-client/releases)
+every 6 hours). **On a stable build it deliberately ignores pre-releases** (`allowPrerelease`
+is forced `false` only when the running version is itself stable), and today only the rolling
+"Latest (master)" pre-release exists. With no stable release on the feed to compare against,
+the check's endpoint answers 404, which the client files as an offline-class failure — logged,
+and now *answered*: a manual check that finds nothing reachable replies "could not check for
+updates right now" rather than staying silent (windows-053), while the background checks stay
+quiet per the no-noise doctrine. Once the first versioned stable release is published, a manual
+check that finds nothing answers with a "You're on the latest version" notification, while the
+background checks stay quiet. A **prerelease/beta build keeps the vendor-derived channel**
+(`allowPrerelease` stays `true`), so it continues to receive prerelease updates instead of being
+stranded on a dead feed (windows-054). Until stable versioned releases are published, getting a
+new stable build means re-downloading the current installer from the
+[releases page](https://github.com/detain/phlix-windows-client/releases)
 and installing over the old one. Release notes for versioned releases appear on that same
 page; the rolling build's notes name the `master` commit it was built from.
 

@@ -584,6 +584,19 @@ let _updateCheckTimer: NodeJS.Timeout | null = null;
 // first 5s must not fire a checkForUpdates into a tearing-down app.
 let _initialUpdateCheckTimer: NodeJS.Timeout | null = null;
 
+// windows-053 (S-win-029): the download no-progress watchdog. A download that
+// stops emitting progress used to pin the status at 'downloading' for the life
+// of the process. BOTH manual entries early-return on 'downloading' (the Help
+// menu row and the update:check-for-updates IPC) and the 6-hour periodic gate
+// accepts only idle|error|available — so a stalled download was not merely
+// ugly, it was unrecoverable: no recheck, no click, nothing but a restart.
+// Every progress tick RE-ARMS this timer (it measures silence, not total
+// download time — a slow-but-moving transfer is never convicted); if it fires
+// while the status is still 'downloading' the download is declared stalled and
+// the machine falls back to 'error', a status every recovery path accepts.
+const DOWNLOAD_STALL_TIMEOUT_MS = 2 * 60 * 1000;
+let _downloadStallTimer: NodeJS.Timeout | null = null;
+
 // M-WINDOWS-12 [review windows__gameux M1]: a user-initiated check (menu
 // "Check for updates" / the update:check-for-updates IPC) must ANSWER, even
 // when the answer is "nothing new". The boot and 6-hour periodic checks never
@@ -1292,6 +1305,8 @@ function installDownloadedUpdate(): void {
 export function handleUpdateDownloaded(info: { version: string }): void {
   updateState.status = 'downloaded';
   updateState.version = info.version;
+  // windows-053: a completed download retires the no-progress watchdog.
+  clearDownloadStallWatchdog();
   log.info(`[updater] Update downloaded: ${info.version}`);
 
   // S-windows-04 (phlix-windows-068): the old 'W4.9: Notify renderer' send of
@@ -1326,15 +1341,82 @@ function reportStoreManagedUpdates(): void {
   answerManualCheck(t('updater.storeManagedTitle'), t('updater.storeManagedBody'));
 }
 
+/**
+ * windows-054 (S-win-029): true when the RUNNING build is itself a semver
+ * prerelease — a hyphen-led suffix after the MAJOR.MINOR.PATCH core
+ * (e.g. 1.2.3-beta.1, 1.1.0-rc.1). Build metadata (+build) is not a
+ * prerelease. This mirrors what electron-updater's own
+ * hasPrereleaseComponents(currentVersion) computes in its constructor
+ * (AppUpdater.js:218), so the channel decision stays semver-faithful without
+ * pulling a new runtime dependency into the main process.
+ */
+function runningVersionIsPrerelease(): boolean {
+  return /^\d+\.\d+\.\d+-/.test(app.getVersion());
+}
+
+/**
+ * windows-053 (S-win-029): (re-)arm the no-progress watchdog. Called when a
+ * download starts and on EVERY download-progress tick — the timer measures
+ * silence between ticks, so an honest-but-slow download keeps resetting it and
+ * is never convicted. A prior arm is always cleared first: one download, one
+ * live timer.
+ */
+function armDownloadStallWatchdog(): void {
+  clearDownloadStallWatchdog();
+  _downloadStallTimer = setTimeout(() => {
+    _downloadStallTimer = null;
+    // The timer only convicts a status still parked at 'downloading'. A
+    // terminal event that clears the arm (downloaded/error) or moves it on
+    // (a newer check) runs first in those races, so 'downloading' here means
+    // genuinely no progress for DOWNLOAD_STALL_TIMEOUT_MS.
+    if (updateState.status !== 'downloading') return;
+    log.warn(`[updater] Download stalled — no progress for ${DOWNLOAD_STALL_TIMEOUT_MS} ms; falling back to error so rechecks and manual clicks recover (windows-053)`);
+    updateState.status = 'error';
+    updateState.error = 'download-stalled';
+    updateState.progress = undefined;
+    // A stalled download of a MANUAL request owes the same visible answer the
+    // non-offline error arm gives (M-WINDOWS-12 law: a request that ends must
+    // answer). Automatic downloads never set manualUpdateCheckPending, so this
+    // stays silent for the boot/6h paths (W4.9 no-noise doctrine).
+    if (manualUpdateCheckPending) {
+      manualUpdateCheckPending = false;
+      answerManualCheck(t('updater.checkFailedTitle'), t('updater.checkFailedBody'));
+    }
+  }, DOWNLOAD_STALL_TIMEOUT_MS);
+}
+
+/** windows-053 (S-win-029): retire the watchdog. Safe to call from any arm —
+ * clearing an unarmed timer is a no-op and the handle is nulled either way. */
+function clearDownloadStallWatchdog(): void {
+  if (_downloadStallTimer) {
+    clearTimeout(_downloadStallTimer);
+    _downloadStallTimer = null;
+  }
+}
+
 // W4.9: Auto-updater — user-controlled update with notification on ready
 function setupAutoUpdater(): void {
   autoUpdater.logger = log;
   autoUpdater.autoDownload = false;
-  autoUpdater.allowPrerelease = false;
+  // windows-054 (S-win-029): the vendor AppUpdater constructor sets
+  // allowPrerelease = hasPrereleaseComponents(currentVersion) (AppUpdater.js:218),
+  // i.e. true for a prerelease build. The old UNCONDITIONAL `= false` here
+  // hard-defeated that: a beta/prerelease install got NO updates at all (only
+  // an exact-version stable would match), an undeclared dead channel. The
+  // stable-only policy is for STABLE installs; a prerelease install keeps the
+  // vendor-derived true so it stays on its own channel. Semver is decided
+  // locally (runningVersionIsPrerelease) — no new runtime dep.
+  if (!runningVersionIsPrerelease()) {
+    autoUpdater.allowPrerelease = false;
+  }
 
   autoUpdater.on('checking-for-update', () => {
     updateState.status = 'checking';
     updateState.error = undefined;
+    // windows-053: a fresh check supersedes any in-flight download — retire a
+    // stale watchdog so it cannot convict the new check's (not yet started)
+    // download.
+    clearDownloadStallWatchdog();
     log.info('[updater] Checking for updates...');
   });
 
@@ -1366,6 +1448,10 @@ function setupAutoUpdater(): void {
       answerManualCheck(t('updater.availableTitle'), t('updater.availableBody', { version: info.version }), () => {
         autoUpdater.downloadUpdate();
         updateState.status = 'downloading';
+        // windows-053: a manual download is the case that must never strand the
+        // user — arm the no-progress watchdog so a stall falls back to error
+        // and re-opens both recovery paths.
+        armDownloadStallWatchdog();
       }, {
         body: t('updater.availableDialogBody', { version: info.version }),
         downloadLabel: t('updater.downloadButton'),
@@ -1377,6 +1463,8 @@ function setupAutoUpdater(): void {
         onClick: () => {
           autoUpdater.downloadUpdate();
           updateState.status = 'downloading';
+          // windows-053: same watchdog on the toast-click download.
+          armDownloadStallWatchdog();
         }
       });
     }
@@ -1414,6 +1502,9 @@ function setupAutoUpdater(): void {
   autoUpdater.on('download-progress', (progress) => {
     updateState.status = 'downloading';
     updateState.progress = progress.percent;
+    // windows-053: every tick re-arms the watchdog — it measures the GAP
+    // between ticks, so only a download that goes silent convicts.
+    armDownloadStallWatchdog();
     // S-windows-04 (phlix-windows-068): renderer 'update:progress' push
     // retired — zero consumers; progress state stays readable via the
     // update:get-status invoke (and the updater log).
@@ -1430,10 +1521,12 @@ function setupAutoUpdater(): void {
     // not-available and fabricate a "you're up to date" toast.
     // R-WINDOWS-09: capture the pending state BEFORE consuming — a
     // NON-offline failure of a user-requested check now answers visibly
-    // below, mirroring the M-WINDOWS-12 not-available reply. Offline-class
-    // errors stay silent even for manual requests (W4.9 no-noise doctrine).
+    // below, mirroring the M-WINDOWS-12 not-available reply.
     const wasManualCheck = manualUpdateCheckPending;
     manualUpdateCheckPending = false;
+    // windows-053: an error (of any class) terminates the download too — retire
+    // the no-progress watchdog so it cannot convict a later, unrelated state.
+    clearDownloadStallWatchdog();
     // W4.9: Handle offline and rate-limited cases quietly — no user-facing noise
     const message = err.message ?? String(err);
     if (
@@ -1450,6 +1543,17 @@ function setupAutoUpdater(): void {
       log.warn(`[updater] Update check failed (likely offline): ${message}`);
       updateState.status = 'idle';
       updateState.error = undefined;
+      // windows-053 [REL-005/WEBERR-006]: the offline arm used to reset to idle
+      // in silence even for a manual request — a user who clicked "Check for
+      // updates" while offline got NO reply (the genuine-error arm below always
+      // answered). The no-noise doctrine is preserved for the AUTOMATIC path:
+      // boot/6h checks never set manualUpdateCheckPending, so wasManualCheck is
+      // false there and they stay quiet. Only the explicit click earns the
+      // honest "could not check right now" answer (checkFailed copy — never
+      // "you're up to date", which an offline failure cannot claim).
+      if (wasManualCheck) {
+        answerManualCheck(t('updater.checkFailedTitle'), t('updater.checkFailedBody'));
+      }
     } else {
       log.error(`[updater] Error: ${message}`);
       updateState.status = 'error';
@@ -3525,6 +3629,10 @@ app.on('before-quit', () => {
     clearTimeout(_initialUpdateCheckTimer);
     _initialUpdateCheckTimer = null;
   }
+  // windows-053 (S-win-029): the download no-progress watchdog joins the same
+  // cancellation law — a quitting app must not have a stall timer fire into a
+  // tearing-down process.
+  clearDownloadStallWatchdog();
   // windows-013 (S-win-016): the armed unresponsive reload prompt joins the
   // same cancellation law — a quitting app must not nag.
   if (_unresponsivePromptTimer) {

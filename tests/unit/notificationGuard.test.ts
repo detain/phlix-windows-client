@@ -197,10 +197,15 @@ describe('notifyUser pipeline (M-WINDOWS-33 law, M-WINDOWS-40 consolidation)', (
     // windows-001 rotation 2→3: the Store-identity reply (reported by both
     // manual-check entries under MSIX) rides answerManualCheck too — it is a
     // user-request answer, not a new pipeline.
+    // windows-053 (S-win-029) rotation 3→4: the download-stall watchdog's
+    // owed manual answer rides it as well (the offline-arm manual reply sits
+    // in the error arm, past this slice's end marker — counted where the
+    // arms' own pins see it). Every manual answer still funnels through the
+    // notifyUser-first pipeline; law unchanged.
     const calls = updaterArms.match(/notifyUser\(/g) || [];
     expect(calls.length).toBe(2);
     const manualReplies = updaterArms.match(/answerManualCheck\(/g) || [];
-    expect(manualReplies.length).toBe(3);
+    expect(manualReplies.length).toBe(4);
     // No raw construction survives in any updater arm (M-WINDOWS-40).
     expect(updaterArms).not.toMatch(/new Notification\(/);
     // windows-040 rotation: the trusted origins no longer opt OUT of every
