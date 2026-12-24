@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   BOOT_SHELL_ID,
+  CUSTODY_NOTICE_ID,
   RECOVERY_BUTTON_CLASS,
   applyFailureScreenContainer,
   mountBootShell,
+  mountPlaintextCustodyNotice,
   removeBootShell,
   setRecoveryBusy,
   styleRecoveryButton
@@ -106,5 +110,28 @@ describe('boot shell (S-win-014)', () => {
     const shell = mountBootShell('<img src=x onerror="steal()">');
     expect(shell!.querySelector('img')).toBeNull();
     expect(shell!.textContent).toContain('onerror');
+  });
+});
+
+// S-win-022 (review windows-026): the plaintext-custody disclosure used to be
+// a FIXED LITERAL in this module — the one security notice a non-English user
+// could not read. The module contract is unchanged (fixed chrome + CALLER-
+// HANDED catalog labels); what moved is that the copy is now handed in, so
+// boot() resolves it through the windows-own catalog in all 7 locales. These
+// pins hold the seam: whatever labels the caller hands are what renders, and
+// nothing here re-hardcodes English.
+describe('custody notice takes caller-handed catalog labels (S-win-022)', () => {
+  it('renders the handed notice text and Dismiss label verbatim', () => {
+    const bar = mountPlaintextCustodyNotice('Die Anmeldespeicher ist unavailable', 'Verwerfen');
+    expect(bar).not.toBeNull();
+    expect(bar!.id).toBe(CUSTODY_NOTICE_ID);
+    expect(bar!.querySelector('span')!.textContent).toBe('Die Anmeldespeicher ist unavailable');
+    expect(bar!.querySelector('button')!.textContent).toBe('Verwerfen');
+  });
+
+  it('no English disclosure copy survives as a literal in this module', () => {
+    const source = readFileSync(resolve(__dirname, '../../src/renderer/bootScreenStyle.ts'), 'utf8');
+    expect(source).not.toContain('OS credential storage unavailable —');
+    expect(source).not.toContain("textContent = 'Dismiss'");
   });
 });

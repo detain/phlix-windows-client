@@ -63,7 +63,15 @@ export const WIN_EN = {
     // S-win-014 (windows-012): the boot shell's pre-verdict status line —
     // visible prose (unlike the pre-JS splash), rendered before the version
     // gate resolves.
-    checkingServer: 'Checking server…'
+    checkingServer: 'Checking server…',
+    // S-win-022 (windows-026) additions (EN byte-identical to the literals
+    // they replace in bootScreenStyle.ts — the same extraction law binds
+    // every catalog here): the plaintext-custody disclosure bar and its
+    // Dismiss control. bootScreenStyle's module contract admits only fixed
+    // literals and CALLER-HANDED catalog labels, so boot() reads these two
+    // through tWin() and hands them to mountPlaintextCustodyNotice.
+    custodyNotice: 'OS credential storage unavailable — saved sign-ins are stored unencrypted on this machine',
+    custodyDismiss: 'Dismiss'
   },
   // M-WINDOWS-11 (review windows__casualgamer m11): the player-overlay surface
   // (SleepTimer + PiPButton) shipped hardcoded English while everything else

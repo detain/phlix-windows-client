@@ -116,5 +116,10 @@ export const pt_BR = {
     unreadableTitle: 'Não foi possível ler o renderer',
     unreadableDetail: 'O Phlix não pôde ler os arquivos de interface instalados. Recarregar pode ajudar; caso contrário, reinstale o aplicativo.',
     reloadLink: 'Recarregar Phlix'
+  },
+  // S-win-022 (windows-027): foreign-document chrome label; {origin} stays
+  // unlocalized (network evidence, never translated).
+  chrome: {
+    externalPage: 'Phlix — página externa: {origin}'
   }
 } satisfies MainCatalog;

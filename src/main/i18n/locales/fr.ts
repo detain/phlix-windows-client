@@ -114,5 +114,11 @@ export const fr = {
     unreadableTitle: 'Moteur de rendu illisible',
     unreadableDetail: "Phlix n’a pas pu lire les fichiers d’interface installés. Un rechargement peut aider ; sinon, réinstallez l’application.",
     reloadLink: 'Recharger Phlix'
+  },
+  // S-win-022 (windows-027): foreign-document chrome label; {origin} stays
+  // unlocalized (network evidence, never translated). French colon rule:
+  // space before AND after the colon (' : ').
+  chrome: {
+    externalPage: 'Phlix — page externe : {origin}'
   }
 } satisfies MainCatalog;

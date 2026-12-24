@@ -55,7 +55,11 @@ export const WIN_DE = {
     failMessage: 'Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix for Windows neu installieren.',
     failRetry: 'Erneut versuchen',
     checking: 'Prüfe…',
-    checkingServer: 'Server wird geprüft…'
+    checkingServer: 'Server wird geprüft…',
+    // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
+    // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
+    custodyNotice: 'Der Anmeldespeicher des Betriebssystems ist nicht verfügbar — gespeicherte Anmeldungen werden auf diesem Gerät unverschlüsselt gespeichert.',
+    custodyDismiss: 'Verwerfen'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

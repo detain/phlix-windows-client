@@ -238,9 +238,9 @@ describe('S-windows-23: docs/i18n.md counts are re-derived from the disk census'
   it('the main-process count line matches the flattened en.ts leaf census', () => {
     const groups = Object.fromEntries(Object.entries(MAIN_EN).map(([g, keys]) => [g, Object.keys(keys).length]));
     const total = Object.values(groups).reduce((a, b) => a + b, 0);
-    const order = ['tray', 'menu', 'thumbar', 'updater', 'about', 'boot', 'deeplink', 'crash', 'net', 'appError'];
+    const order = ['tray', 'menu', 'thumbar', 'updater', 'about', 'boot', 'deeplink', 'crash', 'net', 'appError', 'chrome'];
     expect(Object.keys(MAIN_EN), 'main groups drifted from the doc order').toEqual(order);
-    const expected = `(${total} keys by the counting rule above — ${order.length === 10 ? 'ten' : '?'} groups: ` + order.map((g) => `${g} ${groups[g]}`).join(' · ') + ')';
+    const expected = `(${total} keys by the counting rule above — ${order.length === 11 ? 'eleven' : '?'} groups: ` + order.map((g) => `${g} ${groups[g]}`).join(' · ') + ')';
     expect(read('docs/i18n.md').replace(/\s+/g, ' ')).toContain(expected);
   });
 });

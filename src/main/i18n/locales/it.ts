@@ -115,5 +115,10 @@ export const it = {
     unreadableTitle: 'Renderer illeggibile',
     unreadableDetail: "Phlix non ha potuto leggere i file dell’interfaccia installati. Ricaricare può aiutare; in caso contrario, reinstalla l’applicazione.",
     reloadLink: 'Ricarica Phlix'
+  },
+  // S-win-022 (windows-027): foreign-document chrome label; {origin} stays
+  // unlocalized (network evidence, never translated).
+  chrome: {
+    externalPage: 'Phlix — pagina esterna: {origin}'
   }
 } satisfies MainCatalog;

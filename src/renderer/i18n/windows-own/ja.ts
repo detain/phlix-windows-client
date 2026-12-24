@@ -49,7 +49,11 @@ export const WIN_JA = {
     failMessage: 'アプリは起動に必要なデータを読み込めませんでした。安全なストレージが利用できないか、インストールが破損している可能性があります。再度試すと解決することがあります。解決しない場合は Phlix for Windows を再インストールしてください。',
     failRetry: '再試行する',
     checking: '確認中…',
-    checkingServer: 'サーバーを確認中…'
+    checkingServer: 'サーバーを確認中…',
+    // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
+    // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
+    custodyNotice: 'OS の資格情報ストレージが利用できないため、保存されたサインインはこのマシンで暗号化されずに格納されます',
+    custodyDismiss: '閉じる'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

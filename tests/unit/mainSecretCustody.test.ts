@@ -45,6 +45,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { mountPlaintextCustodyNotice, CUSTODY_NOTICE_ID } from '../../src/renderer/bootScreenStyle';
+// S-win-022 (windows-026): the notice copy is no longer a fixed literal in
+// bootScreenStyle — it is CALLER-HANDED catalog text. The fake-document pins
+// below hand the EN windows-own values exactly as boot() does.
+import { WIN_EN } from '../../src/renderer/i18n/windows-own/en';
+import { WIN_DE } from '../../src/renderer/i18n/windows-own/de';
 
 const LEGACY_DEVICE_ID = 'windows-legacy-fixed-id-0000000000';
 
@@ -580,7 +585,7 @@ const asDocument = (fake: ReturnType<typeof makeFakeDocument>): Document =>
 describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosure)', () => {
   it('mounts a status-role banner whose fixed copy admits the unencrypted state', () => {
     const doc = makeFakeDocument();
-    const notice = mountPlaintextCustodyNotice(asDocument(doc)) as unknown as FakeElement | null;
+    const notice = mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc)) as unknown as FakeElement | null;
 
     expect(notice).not.toBeNull();
     expect(notice?.attrs.role).toBe('status');
@@ -594,16 +599,42 @@ describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosur
     expect(doc.body.children.some((c) => c.id === CUSTODY_NOTICE_ID)).toBe(true);
   });
 
+  // S-win-022 (windows-026): the copy is catalog-handed, so a localized boot
+  // shows a localized disclosure. boot() resolves both labels through tWin()
+  // against the pinned windows-own locale — this pins the seam end to end.
+  it('the notice renders the catalog copy of the ACTIVE windows-own locale (S-win-022)', async () => {
+    const { setWindowLocale, tWin } = await import('../../src/renderer/i18n/windows-own');
+    try {
+      setWindowLocale('de');
+      const doc = makeFakeDocument();
+      const notice = mountPlaintextCustodyNotice(
+        tWin('boot.custodyNotice'),
+        tWin('boot.custodyDismiss'),
+        asDocument(doc)
+      ) as unknown as FakeElement | null;
+      const copy = (notice?.children ?? [])
+        .filter((c) => c.tagName === 'span')
+        .map((c) => c.textContent)
+        .join(' ');
+      const dismiss = (notice?.children ?? []).find((c) => c.tagName === 'button');
+      expect(copy).toBe(WIN_DE.boot.custodyNotice);
+      expect(copy).not.toContain('OS credential storage unavailable');
+      expect(dismiss?.textContent).toBe('Verwerfen');
+    } finally {
+      setWindowLocale('en');
+    }
+  });
+
   it('is idempotent by element id — a re-boot never stacks copies', () => {
     const doc = makeFakeDocument();
-    expect(mountPlaintextCustodyNotice(asDocument(doc))).not.toBeNull();
-    expect(mountPlaintextCustodyNotice(asDocument(doc))).toBeNull();
+    expect(mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc))).not.toBeNull();
+    expect(mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc))).toBeNull();
     expect(doc.body.children.filter((c) => c.id === CUSTODY_NOTICE_ID)).toHaveLength(1);
   });
 
   it('Dismiss removes the bar — the disclosure was made, nagging is not the goal', () => {
     const doc = makeFakeDocument();
-    const notice = mountPlaintextCustodyNotice(asDocument(doc)) as unknown as FakeElement | null;
+    const notice = mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc)) as unknown as FakeElement | null;
     const dismiss = (notice?.children ?? []).find((c) => c.tagName === 'button');
     expect(dismiss).toBeDefined();
     expect(dismiss?.classes).toContain('phlix-recovery-btn');
@@ -615,8 +646,8 @@ describe('one-time plaintext-custody boot notice (S-windows-06 visible disclosur
 
   it('injects the shared <style> sheet into the host document exactly once', () => {
     const doc = makeFakeDocument();
-    mountPlaintextCustodyNotice(asDocument(doc));
-    mountPlaintextCustodyNotice(asDocument(doc)); // no-op arm; sheet must still be single
+    mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc));
+    mountPlaintextCustodyNotice(WIN_EN.boot.custodyNotice, WIN_EN.boot.custodyDismiss, asDocument(doc)); // no-op arm; sheet must still be single
     const sheets = doc.body.children.filter((c) => c.id === 'phlix-boot-screen-style');
     expect(sheets).toHaveLength(1);
   });

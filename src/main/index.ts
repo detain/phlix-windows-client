@@ -740,9 +740,12 @@ export function enforceTitleProvenance(
  * 'Phlix' title while displaying foreign content — accepted for the OIDC/
  * GitHub redirect chains (see the gate's rejected-narrowing note), but the
  * admission should be VISIBLE. A foreign committed document therefore labels
- * the chrome 'Phlix — external page: <origin>': the app identity stays first,
- * and the REAL origin rides with it, so the spoof dies on the truthful host
- * the user can read. Only the parsed ORIGIN is shown — never href: redirect
+ * the chrome through the catalog's chrome.externalPage template (S-win-022 /
+ * windows-027: a deliberate trust-boundary signal must speak the user's
+ * language — the EN value is byte-identical to the pre-catalog literal): the
+ * app identity stays first, and the REAL origin rides with it, so the spoof
+ * dies on the truthful host the user can read. Only the parsed ORIGIN is
+ * shown — never href: redirect
  * chains carry codes/tokens in query strings, and a window title is durable
  * surface (taskbar, Alt-Tab, screenshots) that must not launder them. Own
  * documents return null (no forcing — the gate's pass arm owns their labels);
@@ -755,7 +758,10 @@ export function foreignChromeTitle(documentUrl: string, dev: boolean = isDev): s
   }
   try {
     const parsed = new URL(documentUrl);
-    return `Phlix — external page: ${parsed.origin}`;
+    // S-win-022 (windows-027): the label template resolves through the
+    // main-process catalog; {origin} is network evidence and stays
+    // unlocalized by law — the interpolation carries it verbatim.
+    return t('chrome.externalPage', { origin: parsed.origin });
   } catch {
     return null;
   }

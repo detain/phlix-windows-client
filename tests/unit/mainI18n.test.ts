@@ -172,7 +172,14 @@ const ORIGINAL_MAIN_PROCESS_STRINGS: Record<MainMessageKey, string> = {
   'appError.unavailableDetail': 'The packaged renderer could not supply this address.',
   'appError.unreadableTitle': 'Renderer unreadable',
   'appError.unreadableDetail': 'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.',
-  'appError.reloadLink': 'Reload Phlix'
+  'appError.reloadLink': 'Reload Phlix',
+  // S-win-022 (windows-027) addition (born in the catalog from a template
+  // literal, M-WINDOWS-12 precedent): the foreign-page chrome label. The EN
+  // value is byte-identical to the template it replaced in
+  // foreignChromeTitle (`Phlix — external page: ${parsed.origin}`), with the
+  // {origin} seam carrying the parsed origin verbatim — network evidence is
+  // never a translation target.
+  'chrome.externalPage': 'Phlix — external page: {origin}'
 };
 
 function flattenedCatalogKeys(): MainMessageKey[] {
@@ -412,6 +419,37 @@ describe('app:// error documents + boot sentinel localization [S-windows-22]', (
     expect(MAIN_JA.boot.unknownVersion).toBe('不明');
     expect(t('boot.unknownVersion')).toBe('不明');
     expect(t('appError.reloadLink')).toBe('Phlix を再読み込み');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// windows-027 (S-win-022): the foreign-page chrome label was a template
+// literal inside foreignChromeTitle — a deliberate trust-boundary signal that
+// ignored the resolved locale while every sibling security surface was
+// catalog-localized. The cure routes the label through chrome.externalPage;
+// these pins hold the call site and prove {origin} stays unlocalized.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('foreign-page chrome label localization [S-win-022]', () => {
+  afterEach(() => {
+    setMainLocale('en');
+  });
+
+  it('the pre-catalog template literal no longer exists in the main source', () => {
+    expect(MAIN_SOURCE).not.toContain('`Phlix — external page:');
+    expect(MAIN_SOURCE).toContain("t('chrome.externalPage', { origin: parsed.origin })");
+  });
+
+  it('the label resolves per locale with the origin carried verbatim', () => {
+    setMainLocale('de');
+    expect(t('chrome.externalPage', { origin: 'https://evil.example' }))
+      .toBe('Phlix — externe Seite: https://evil.example');
+    setMainLocale('ja');
+    expect(t('chrome.externalPage', { origin: 'https://evil.example' }))
+      .toBe('Phlix — 外部ページ: https://evil.example');
+    setMainLocale('en');
+    expect(t('chrome.externalPage', { origin: 'https://evil.example' }))
+      .toBe('Phlix — external page: https://evil.example');
   });
 });
 

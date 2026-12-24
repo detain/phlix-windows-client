@@ -114,5 +114,10 @@ export const de = {
     unreadableTitle: 'Renderer nicht lesbar',
     unreadableDetail: 'Phlix konnte die installierten Oberflächendateien nicht lesen. Ein Neuladen kann helfen; andernfalls installieren Sie Phlix for Windows neu.',
     reloadLink: 'Phlix neu laden'
+  },
+  // S-win-022 (windows-027): foreign-document chrome label; {origin} stays
+  // unlocalized (network evidence, never translated).
+  chrome: {
+    externalPage: 'Phlix — externe Seite: {origin}'
   }
 } satisfies MainCatalog;

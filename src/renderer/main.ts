@@ -697,6 +697,26 @@ export async function boot(): Promise<void> {
 
   const { app: appMode, apiBase } = resolveAppConfig({ hub, serverUrl, envUrl });
 
+  // i18n: resolve the locale (VITE_PHLIX_LOCALE → navigator.language → 'en') and
+  // hand @phlix/ui only the client's override map for it. Undefined means
+  // "nothing to override" — the key is omitted so ui renders its English
+  // defaults untouched (byte-identical to every pre-seam build).
+  // S-win-014 (windows-012): this block MOVED — it now runs BEFORE the version
+  // gate because the pre-verdict boot shell carries a localized status label,
+  // and tWin() reads the catalog pinned here. Same seam, same values, earlier.
+  // S-win-022 (windows-026): the plaintext-custody disclosure below now rides
+  // on top of this pass — it is catalog copy too, so the pin moved ahead of
+  // it rather than the notice losing its locale.
+  const locale = resolveLocale();
+  const messages = messagesForLocale(locale);
+  // Same tag drives the windows-own nav catalog (buildMenu labels the ui seam
+  // cannot reach) BEFORE the menu is assembled below.
+  const windowLocale = setWindowLocale(locale);
+  log.info(`[Boot] UI locale: ${locale}${messages ? ' (client message overrides applied)' : ''}`);
+  if (windowLocale !== 'en') {
+    log.info(`[Boot] Windows-own nav catalog: ${windowLocale}`);
+  }
+
   // S-windows-06 (APPSEC R-002 / WEB-AUTH R-003 / XPLAT R-004): one-time
   // VISIBLE disclosure of plaintext secret custody. Main's custody warns in
   // the log; a log line is not a user-facing reply — on Linux without a
@@ -719,25 +739,10 @@ export async function boot(): Promise<void> {
     }
     if (!vaultAvailable) {
       log.warn('[Boot] OS credential storage unavailable — values persist not protected at rest; showing the one-time boot notice');
-      mountPlaintextCustodyNotice();
+      // S-win-022 (windows-026): the disclosure and its Dismiss label are
+      // catalog copy — a security notice a user cannot read is no consent.
+      mountPlaintextCustodyNotice(tWin('boot.custodyNotice'), tWin('boot.custodyDismiss'));
     }
-  }
-
-  // i18n: resolve the locale (VITE_PHLIX_LOCALE → navigator.language → 'en') and
-  // hand @phlix/ui only the client's override map for it. Undefined means
-  // "nothing to override" — the key is omitted so ui renders its English
-  // defaults untouched (byte-identical to every pre-seam build).
-  // S-win-014 (windows-012): this block MOVED — it now runs BEFORE the version
-  // gate because the pre-verdict boot shell carries a localized status label,
-  // and tWin() reads the catalog pinned here. Same seam, same values, earlier.
-  const locale = resolveLocale();
-  const messages = messagesForLocale(locale);
-  // Same tag drives the windows-own nav catalog (buildMenu labels the ui seam
-  // cannot reach) BEFORE the menu is assembled below.
-  const windowLocale = setWindowLocale(locale);
-  log.info(`[Boot] UI locale: ${locale}${messages ? ' (client message overrides applied)' : ''}`);
-  if (windowLocale !== 'en') {
-    log.info(`[Boot] Windows-own nav catalog: ${windowLocale}`);
   }
 
   // W7.6: Enforce minimum server version (1.1.0) before mounting the renderer.
@@ -1201,6 +1206,9 @@ export function renderBootFailure(): void {
   // The catch may fire before boot()'s own locale pass ran — pin it first,
   // exactly as the incompatible-server early-return does.
   setWindowLocale(resolveLocale());
+  // windows-058 (S-win-022): like the incompatible screen, set the localized
+  // document.title — read after the pin above.
+  document.title = tWin('boot.failTitle');
   document.getElementById('boot-splash')?.remove();
   // S-win-014: a boot that died AT the gate await leaves the shell mounted —
   // this panel owns the window now and retires it in the same task.

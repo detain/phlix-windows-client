@@ -139,5 +139,14 @@ export const en = {
     unreadableTitle: 'Renderer unreadable',
     unreadableDetail: 'Phlix could not read its installed interface files. Reloading may help; otherwise reinstall.',
     reloadLink: 'Reload Phlix'
+  },
+  // S-win-022 (windows-027): the foreign-document chrome label — a deliberate
+  // trust-boundary signal that was hardcoded English while every sibling
+  // security surface was catalog-localized. EN value is byte-identical to the
+  // template literal it replaces in src/main/index.ts (foreignChromeTitle);
+  // {origin} is the parsed origin and stays UNLOCALIZED by law — it is network
+  // evidence shown verbatim, never a string to translate.
+  chrome: {
+    externalPage: 'Phlix — external page: {origin}'
   }
 } as const;

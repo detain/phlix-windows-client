@@ -18,14 +18,11 @@ export const CUSTODY_NOTICE_ID = 'phlix-custody-notice';
 /** S-win-014 (windows-012): element id the pre-gate boot shell is deduplicated by. */
 export const BOOT_SHELL_ID = 'phlix-boot-shell';
 
-/**
- * S-windows-06 (APPSEC R-002): fixed literal — the i18n catalogs live
- * outside this module's lock set, and the bootScreenStyle contract admits
- * only fixed literals and caller-handed catalog labels.
- */
-const CUSTODY_NOTICE_TEXT =
-  'OS credential storage unavailable — saved sign-ins are stored unencrypted on this machine';
-
+// S-win-022 (windows-026): the custody notice text and its Dismiss label are
+// NO LONGER fixed literals here — the module contract admits only fixed
+// literals and CALLER-HANDED catalog labels, and a security disclosure must
+// speak the user's locale. boot() hands both through from the windows-own
+// catalog (tWin('boot.custodyNotice') / tWin('boot.custodyDismiss')).
 const SHEET = [
   `.${RECOVERY_BUTTON_CLASS}{padding:10px 22px;font-size:14px;font-family:inherit;color:#e8e8f0;`
     + 'background:#26264a;border:1px solid #3a3a5e;border-radius:6px;cursor:pointer;}',
@@ -96,9 +93,17 @@ export function setRecoveryBusy(button: HTMLButtonElement, busy: boolean, busyLa
  * made; nagging is not the goal, visibility is.
  *
  * `doc` is injectable so the chrome is pinned in a node-environment test
- * without a DOM library. All copy is fixed literals (module contract).
+ * without a DOM library. S-win-022 (windows-026): the disclosure copy and
+ * its Dismiss label are CALLER-HANDED catalog labels (tWin('boot.custodyNotice')
+ * / tWin('boot.custodyDismiss') in boot()) — a security disclosure must speak
+ * the user's locale, and this module still admits only fixed chrome and
+ * caller-handed labels, never catalog text of its own.
  */
-export function mountPlaintextCustodyNotice(doc: Document = document): HTMLElement | null {
+export function mountPlaintextCustodyNotice(
+  noticeText: string,
+  dismissLabel: string,
+  doc: Document = document
+): HTMLElement | null {
   if (doc.getElementById(CUSTODY_NOTICE_ID)) {
     return null; // a copy is already on screen — re-boots never stack disclosures
   }
@@ -117,14 +122,14 @@ export function mountPlaintextCustodyNotice(doc: Document = document): HTMLEleme
   ].join(';') + ';');
 
   const label = doc.createElement('span');
-  label.textContent = CUSTODY_NOTICE_TEXT;
+  label.textContent = noticeText;
   bar.appendChild(label);
 
   // Class affordance is applied directly (styleRecoveryButton would pull the
   // sheet from the GLOBAL document, which an injected fake doc does not own).
   const dismiss = doc.createElement('button');
   dismiss.type = 'button';
-  dismiss.textContent = 'Dismiss';
+  dismiss.textContent = dismissLabel;
   dismiss.classList.add(RECOVERY_BUTTON_CLASS);
   dismiss.addEventListener('click', () => {
     bar.remove();

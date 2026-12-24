@@ -112,5 +112,10 @@ export const ja = {
     unreadableTitle: 'レンダラーを読み取れません',
     unreadableDetail: 'Phlix はインストール済みのインターフェースファイルを読み取れませんでした。再読み込みで解決する場合があります。解決しない場合は再インストールしてください。',
     reloadLink: 'Phlix を再読み込み'
+  },
+  // S-win-022 (windows-027): foreign-document chrome label; {origin} stays
+  // unlocalized (network evidence, never translated).
+  chrome: {
+    externalPage: 'Phlix — 外部ページ: {origin}'
   }
 } satisfies MainCatalog;

@@ -1483,6 +1483,11 @@ describe('m7 boot-failure surface (renderBootFailure)', () => {
       expect(button, 'panel must carry a Retry affordance').toBeTruthy();
       expect(button!.textContent).toBe('Try again');
       expect(panel!.getAttribute('role')).toBe('alert');
+      // windows-058 (S-win-022): the two mutually-exclusive boot screens treat
+      // the window title alike — the incompatible screen has always set a
+      // localized document.title; the boot-failure panel now sets its own
+      // (the catalog failTitle), never leaving the default.
+      expect(document.title).toBe('Phlix could not start');
       // windows__gameux 5[m] (MW-089): same focus-by-construction law as the
       // incompatible screen — the panel's Retry owns the keyboard.
       expect(document.activeElement, 'Retry must own keyboard focus at render').toBe(button);

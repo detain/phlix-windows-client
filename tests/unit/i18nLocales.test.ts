@@ -532,14 +532,15 @@ describe.skipIf(!SIBLING_PRESENT)(
 // ---------------------------------------------------------------------------
 
 describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leaks', () => {
-  it('every locale table has EXACTLY the 46 English keys — 17 nav + 13 boot + 3 deeplink + 13 overlay (both directions)', () => {
+  it('every locale table has EXACTLY the 48 English keys — 17 nav + 15 boot + 3 deeplink + 13 overlay (both directions)', () => {
     const reference = keySet(WIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(WIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
     // S-win-011 (windows-068) grew the overlay group 12 -> 13 with the
-    // pipFailed notice copy: 45 -> 46.
-    expect(EN_WIN.size).toBe(46);
+    // pipFailed notice copy: 45 -> 46. S-win-022 (windows-026) grew the
+    // boot group 13 -> 15 with custodyNotice/custodyDismiss: 46 -> 48.
+    expect(EN_WIN.size).toBe(48);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {
@@ -715,16 +716,19 @@ describe('fr typographic apostrophe law (windows-own + main catalogs)', () => {
 // windows-001 (S-win-001) grew it 71 → 73 with updater.storeManagedTitle/
 // storeManagedBody (the honest Store-identity reply that replaced the
 // unguarded GitHub-feed check).
+// unguarded GitHub-feed check), and S-win-022 (windows-027) grew it 73 → 74
+// with chrome.externalPage (the foreign-page window title localizes; {origin}
+// stays unlocalized — network evidence, never a translation target).
 // the count below is the rotating pin, the key-set equality is the law)
 // ---------------------------------------------------------------------------
 
 describe('main-process catalog ×6 — key-set, placeholders, sanity', () => {
-  it('every locale carries EXACTLY the 73 English keys (both directions)', () => {
+  it('every locale carries EXACTLY the 74 English keys (both directions)', () => {
     const reference = keySet(MAIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(MAIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_MAIN.size).toBe(73);
+    expect(EN_MAIN.size).toBe(74);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {

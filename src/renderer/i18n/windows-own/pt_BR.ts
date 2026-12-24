@@ -57,7 +57,11 @@ export const WIN_PT_BR = {
     failMessage: 'O aplicativo não conseguiu carregar o que é necessário para abrir. O armazenamento seguro pode estar indisponível ou a instalação danificada. Tentar novamente geralmente resolve; caso contrário, reinstale o Phlix for Windows.',
     failRetry: 'Tentar novamente',
     checking: 'Verificando…',
-    checkingServer: 'Verificando o servidor…'
+    checkingServer: 'Verificando o servidor…',
+    // S-win-022 (windows-026): the plaintext-custody disclosure bar + its
+    // Dismiss control, handed to mountPlaintextCustodyNotice by boot().
+    custodyNotice: 'O armazenamento de credenciais do sistema está indisponível — as sessões salvas ficam armazenadas sem criptografia neste computador.',
+    custodyDismiss: 'Descartar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).
