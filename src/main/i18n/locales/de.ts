@@ -110,9 +110,9 @@ export const de = {
     forbiddenTitle: 'Zugriff nicht erlaubt',
     forbiddenDetail: 'Diese Adresse liegt außerhalb der Phlix-Anwendung.',
     unavailableTitle: 'Seite nicht verfügbar',
-    unavailableDetail: 'Der gepackte Renderer konnte diese Adresse nicht bereitstellen.',
+    unavailableDetail: 'Der gebündelte Renderer konnte diese Adresse nicht bereitstellen.',
     unreadableTitle: 'Renderer nicht lesbar',
-    unreadableDetail: 'Phlix konnte die installierten Interface-Dateien nicht lesen. Ein Neuladen kann helfen; andernfalls installieren Sie Phlix for Windows neu.',
+    unreadableDetail: 'Phlix konnte die installierten Oberflächendateien nicht lesen. Ein Neuladen kann helfen; andernfalls installieren Sie Phlix for Windows neu.',
     reloadLink: 'Phlix neu laden'
   }
 } satisfies MainCatalog;

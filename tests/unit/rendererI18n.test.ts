@@ -240,10 +240,14 @@ describe('windows-own brand posture census [S-windows-21]', () => {
     expect(WIN_PT_BR.boot.unknownVersion).toBe('desconhecida');
     expect(WIN_JA.boot.unknownVersion).toBe('不明');
 
-    expect(WIN_EN.boot.failMessage).toBe('The application failed to load what it needs to open. Secure storage may be unavailable, or the installation damaged. Trying again often helps; otherwise reinstall Phlix for Windows.');
+    // S-win-021 (windows-029): the modal scope restored — "may be damaged",
+    // not an assertion that the installation IS damaged.
+    expect(WIN_EN.boot.failMessage).toBe('The application failed to load what it needs to open. Secure storage may be unavailable, or the installation may be damaged. Trying again often helps; otherwise reinstall Phlix for Windows.');
     expect(WIN_DE.boot.failMessage).toBe('Die Anwendung konnte die zum Start benötigten Daten nicht laden. Möglicherweise ist der sichere Speicher nicht verfügbar oder die Installation beschädigt. Ein erneuter Versuch hilft oft; sonst Phlix for Windows neu installieren.');
     expect(WIN_ES.boot.failMessage).toBe('La aplicación no pudo cargar lo necesario para abrirse. Puede que el almacenamiento seguro no esté disponible o que la instalación esté dañada. Reintentar suele ayudar; si no, reinstala Phlix for Windows.');
-    expect(WIN_FR.boot.failMessage).toBe('L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix for Windows.');
+    // S-win-021 (windows-029): the EN modal scope restored in fr too —
+    // "est peut-être endommagée" (the bare "est endommagée" asserted damage).
+    expect(WIN_FR.boot.failMessage).toBe('L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est peut-être endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix for Windows.');
     expect(WIN_IT.boot.failMessage).toBe('L’applicazione non è riuscita a caricare i dati necessari all’avvio. L’archivio sicuro potrebbe non essere disponibile o l’installazione danneggiata. Riprovare spesso risolve; in caso contrario reinstalla Phlix for Windows.');
     expect(WIN_PT_BR.boot.failMessage).toBe('O aplicativo não conseguiu carregar o que é necessário para abrir. O armazenamento seguro pode estar indisponível ou a instalação danificada. Tentar novamente geralmente resolve; caso contrário, reinstale o Phlix for Windows.');
     expect(WIN_JA.boot.failMessage).toBe('アプリは起動に必要なデータを読み込めませんでした。安全なストレージが利用できないか、インストールが破損している可能性があります。再度試すと解決することがあります。解決しない場合は Phlix for Windows を再インストールしてください。');

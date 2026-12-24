@@ -48,7 +48,9 @@ describe('windows-own overlay catalog (M-WINDOWS-11)', () => {
     expect(WIN_EN.overlay.cancelSleepTimer).toBe('Cancel sleep timer');
     expect(WIN_EN.overlay.expiredNotice).toBe('Sleep timer expired — playback stopped');
     expect(WIN_EN.overlay.sleepTimer).toBe('Sleep timer');
-    expect(WIN_EN.overlay.menuHeading).toBe('Sleep Timer');
+    // S-win-021 (windows-057): casing unified on sentence case — deliberate
+    // post-extraction copy fix, not an extraction drift.
+    expect(WIN_EN.overlay.menuHeading).toBe('Sleep timer');
     expect(WIN_EN.overlay.cancelMenuItem).toBe('Cancel timer');
     expect(WIN_EN.overlay.presetMinutes).toBe('{value} min');
     expect(WIN_EN.overlay.presetHour).toBe('{value} hr');

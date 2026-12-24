@@ -20,7 +20,7 @@ export const WIN_JA = {
     myServers: 'マイサーバー',
     federation: 'フェデレーション',
     shares: '共有',
-    sharedWithMe: '自分と共有',
+    sharedWithMe: '自分との共有',
     inviteLinks: '招待リンク',
     history: '視聴履歴',
     explore: '見つける',

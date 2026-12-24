@@ -27,7 +27,7 @@ export const it = {
     show: 'Mostra Phlix',
     playPause: 'Riproduci/Pausa',
     stop: 'Stop',
-    minimizeToTray: 'Riduci a icona nella barra delle applicazioni',
+    minimizeToTray: 'Riduci a icona nell’area di notifica',
     quit: 'Esci',
     tooltip: 'Phlix',
     tooltipPlaying: 'Phlix — riproduzione in corso'

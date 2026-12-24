@@ -215,15 +215,16 @@ const FORMER_AHEAD_KEYS: readonly string[] = [
 // composes it CJK-side ('SyncPlay同期視聴', the ui-ja 'SyncPlayルーム…' style),
 // so ja passes the 100%-CJK law WITHOUT a leak-list entry.
 // overlay.presetMinutes carries the SI time symbol 'min' — written identically in these
-// orthographies (ja uses 分, de too keeps 'min'); it's overlay.sleepTimer
-// 'Sleep timer' is the established Italian loanword (menuHeading renders the
-// native 'Timer per dormire'). EN 'hr'/'hrs' are NOT mirrored anywhere
-// (de 'Std', the rest 'h', ja '時間').
+// orthographies (ja uses 分, de too keeps 'min'). EN 'hr'/'hrs' are NOT mirrored anywhere
+// (de 'Std.', the rest 'h', ja '時間'). S-win-021 (windows-028) retired the it
+// 'Sleep timer' loanword entry: the it sleep-timer group is unified on the
+// native 'Timer per dormire', so it keeps only the brand + SI exceptions and
+// its docblock law is enforced by the EN-equality scan below.
 const WIN_EN_LEAK_OK: Record<Locale, readonly string[]> = {
   es: ['overlay.presetMinutes', 'nav.syncPlay'],
   fr: ['nav.photos', 'overlay.presetMinutes', 'nav.syncPlay'],
   de: ['nav.admin', 'overlay.presetMinutes', 'nav.syncPlay'],
-  it: ['overlay.presetMinutes', 'overlay.sleepTimer', 'nav.syncPlay'],
+  it: ['overlay.presetMinutes', 'nav.syncPlay'],
   pt_BR: ['overlay.presetMinutes', 'nav.syncPlay'],
   ja: [],
 };
@@ -557,6 +558,21 @@ describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leak
   it('nav values honor the no-English-leak allow-lists (both directions)', () => {
     for (const locale of LOCALES) {
       assertLeakLaw(`nav ${locale}`, flat(WIN_TABLES[locale]), EN_WIN, WIN_EN_LEAK_OK[locale]);
+    }
+  });
+
+  it('EN-equality scan (S-win-021 / windows-028): no windows-own value equals its English counterpart outside the allow-list', () => {
+    // The it.ts docblock law ("No value here equals its English counterpart",
+    // save the brand + SI allow-list) is executed, not just declared: a
+    // planted EN-identical IT value reddens this scan. The both-directions
+    // assertLeakLaw above additionally requires every allow-listed key to
+    // ACTUALLY equal English, so the list can never hide a real translation.
+    for (const locale of LOCALES) {
+      const table = flat(WIN_TABLES[locale]);
+      for (const [key, value] of table) {
+        if (WIN_EN_LEAK_OK[locale].includes(key)) continue;
+        expect(value, `${locale}: ${key} is byte-identical to its English counterpart`).not.toBe(EN_WIN.get(key));
+      }
     }
   });
 

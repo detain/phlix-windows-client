@@ -57,7 +57,7 @@ export const WIN_EN = {
     // so the next boot lands on the Connect screen instead of the locked server.
     incompatibleChange: 'Use a different server',
     failTitle: 'Phlix could not start',
-    failMessage: 'The application failed to load what it needs to open. Secure storage may be unavailable, or the installation damaged. Trying again often helps; otherwise reinstall Phlix for Windows.',
+    failMessage: 'The application failed to load what it needs to open. Secure storage may be unavailable, or the installation may be damaged. Trying again often helps; otherwise reinstall Phlix for Windows.',
     failRetry: 'Try again',
     checking: 'Checking…',
     // S-win-014 (windows-012): the boot shell's pre-verdict status line —
@@ -74,7 +74,7 @@ export const WIN_EN = {
   // composition is CATALOG-OWNED — the preset labels interpolate {value}
   // (locale decides spacing: en '{value} min', ja '{value}分' no space) and
   // the component passes an Intl.NumberFormat-LOCALIZED decimal string, so de
-  // reads '1,5 Std'. Code never concatenates value+unit. Pinned by
+  // reads '1,5 Std.'. Code never concatenates value+unit. Pinned by
   // tests/unit/i18nConsistency.test.mjs.
   deeplink: {
     hubOnlyTitle: 'This link belongs to a Phlix Hub',
@@ -85,7 +85,10 @@ export const WIN_EN = {
     sleepTimer: 'Sleep timer',
     cancelSleepTimer: 'Cancel sleep timer',
     expiredNotice: 'Sleep timer expired — playback stopped',
-    menuHeading: 'Sleep Timer',
+    // S-win-021 (windows-057): heading casing unified on the sentence-case
+    // 'Sleep timer' used by sleepTimer/expiredNotice (Windows HIG sentence
+    // case); the pre-i18n literal was title-case 'Sleep Timer'.
+    menuHeading: 'Sleep timer',
     cancelMenuItem: 'Cancel timer',
     presetMinutes: '{value} min',
     presetHour: '{value} hr',

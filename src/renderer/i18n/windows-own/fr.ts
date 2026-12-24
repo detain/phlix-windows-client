@@ -54,7 +54,7 @@ export const WIN_FR = {
 ,
     incompatibleChange: 'Utiliser un autre serveur',
     failTitle: "Phlix n’a pas pu démarrer",
-    failMessage: "L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix for Windows.",
+    failMessage: "L’application n’a pas pu charger les données nécessaires à son ouverture. Le stockage sécurisé est peut-être indisponible ou l’installation est peut-être endommagée. Réessayer aide souvent ; sinon, réinstallez Phlix for Windows.",
     failRetry: 'Réessayer',
     checking: 'Vérification…',
     checkingServer: 'Vérification du serveur…'

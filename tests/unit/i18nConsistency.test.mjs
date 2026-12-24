@@ -4,7 +4,7 @@
  * The finding's substance was that per-string drift kept re-entering the two
  * client catalogs because no executable law watched the CROSS-STRING shapes:
  * unit composition (SleepTimer concatenated `${value} ${unit}` in code, so ja
- * rendered '2 時間' with an ASCII space and de '1.5 Std' with a dot decimal),
+ * rendered '2 時間' with an ASCII space and de '1.5 Std.' with a dot decimal),
  * verb drift inside one dialog (the consent trio asked to OPEN but the accept
  * button said FOLLOW, in every locale), punctuation living outside the catalog
  * (French needs its space BEFORE the colon — 'version : {version}' — and the
@@ -103,7 +103,7 @@ describe('S-windows-23: unit composition is catalog-owned', () => {
     expect(code).toContain('Intl.NumberFormat(windowLocaleToBcp47(getWindowLocale())');
   });
 
-  it('the composition seam yields de 1,5 Std / en 1.5 hrs / ja 2時間 at the catalog shapes', () => {
+  it('the composition seam yields de 1,5 Std. / en 1.5 hrs / ja 2時間 at the catalog shapes', () => {
     // Mirror what SleepTimer does for PRESETS_MINUTES members: Intl formats
     // the fraction, tWin interpolates {value} (catalogs already carry the
     // interpolation seam; the component passes the string).
@@ -111,7 +111,7 @@ describe('S-windows-23: unit composition is catalog-owned', () => {
       const fmt = new Intl.NumberFormat(windowLocaleToBcp47(tag), { maximumFractionDigits: 2 }).format(hours);
       return OWN_FLAT[tag][key].replace('{value}', fmt);
     };
-    expect(compose('de', 'overlay.presetHours', 1.5)).toBe('1,5 Std');
+    expect(compose('de', 'overlay.presetHours', 1.5)).toBe('1,5 Std.');
     expect(compose('en', 'overlay.presetHours', 1.5)).toBe('1.5 hrs');
     expect(compose('ja', 'overlay.presetHours', 2)).toBe('2時間');
     expect(compose('fr', 'overlay.presetHour', 1)).toBe('1 h');

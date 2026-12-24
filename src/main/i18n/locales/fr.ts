@@ -110,7 +110,7 @@ export const fr = {
     forbiddenTitle: 'Accès non autorisé',
     forbiddenDetail: "Cette adresse est en dehors du périmètre de l’application Phlix.",
     unavailableTitle: 'Page indisponible',
-    unavailableDetail: "Le moteur de rendu packagé n’a pas pu fournir cette adresse.",
+    unavailableDetail: "Le moteur de rendu intégré n’a pas pu fournir cette adresse.",
     unreadableTitle: 'Moteur de rendu illisible',
     unreadableDetail: "Phlix n’a pas pu lire les fichiers d’interface installés. Un rechargement peut aider ; sinon, réinstallez l’application.",
     reloadLink: 'Recharger Phlix'

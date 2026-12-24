@@ -6,7 +6,12 @@
  * shell.browse 'Sfoglia', shell.explore 'Esplora', shell.watchHistory
  * 'Cronologia', shell.settings 'Impostazioni', music.nav 'Musica';
  * search root follows common.searchPlaceholder 'Cerca…' → 'Cerca'.
- * No value here equals its English counterpart.
+ * No value here equals its English counterpart — the estate brand term
+ * 'SyncPlay' (nav.syncPlay) and the SI unit form '{value} min'
+ * (overlay.presetMinutes) are the two allow-listed exceptions; the
+ * EN-equality scan in tests/unit/i18nLocales.test.ts enforces the law
+ * (S-win-021 / windows-028: the sleep-timer group unified on the native
+ * 'Timer per dormire' — the loanword 'Sleep timer' was the leak).
  *
  * Register census (S-windows-21 / phlix-windows-023): every body that
  * addresses the user keeps the declared informal "tu" register — no formal
@@ -63,9 +68,9 @@ export const WIN_IT = {
     serverBody: 'I link delle schede server appartengono a un Phlix Hub. Questa finestra è connessa direttamente al tuo server, quindi qui non c’è nulla da aprire.'
   },
   overlay: {
-    sleepTimer: 'Sleep timer',
-    cancelSleepTimer: 'Annulla sleep timer',
-    expiredNotice: 'Sleep timer scaduto — riproduzione interrotta',
+    sleepTimer: 'Timer per dormire',
+    cancelSleepTimer: 'Annulla timer per dormire',
+    expiredNotice: 'Timer per dormire scaduto — riproduzione interrotta',
     menuHeading: 'Timer per dormire',
     cancelMenuItem: 'Annulla timer',
     presetMinutes: '{value} min',
