@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import * as path from 'path';
 import log from 'electron-log';
-import { BOOT_SHELL_ID, CUSTODY_NOTICE_ID, removeBootShell } from '@/bootScreenStyle';
+import { BOOT_SHELL_ID, CLEARTEXT_NOTICE_ID, CUSTODY_NOTICE_ID, removeBootShell } from '@/bootScreenStyle';
 import { WIN_EN } from '@/i18n/windows-own/en';
 
 // --- Module mocks -----------------------------------------------------------
@@ -1569,6 +1569,143 @@ describe('seal-refusal boot notice (windows-069 / S-win-028)', () => {
     expect(bar, 'a refusal the store survives must reach the user, not just the log').not.toBeNull();
     expect(bar!.textContent).toContain(WIN_EN.boot.sealRefusalNotice);
     expect(bar!.textContent).not.toContain('LEAKCANARY.rotated.tok'); // key names only, never values
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-027 (windows-036): the app disclosed plaintext custody AT REST yet
+// silently paired with an http:// server (secrets in transit unencrypted) —
+// the asymmetry the finding names. boot() now shows a one-time dismissible
+// cleartext notice when the resolved base is http:, re-shows it on a base
+// CHANGE, and boots https/wss bases silently. Red-first on both arms: at the
+// parent NO cleartext bar ever mounts. The chrome contract (idempotent,
+// top-anchored, caller-handed copy) lives in bootScreenStyle.test.ts.
+// ---------------------------------------------------------------------------
+describe('cleartext-http pairing notice (windows-036 / S-win-027)', () => {
+  // A compatible server-mode boot on `serverUrl`, vault sealed (so the
+  // AVAILABILITY and SEAL bars both stay quiet — any bar here is the cleartext
+  // one). The bridge carries no vault* failure, so the only disclosure left is
+  // the http: pairing this step adds.
+  function makeCleartextApi(serverUrl: string | null) {
+    return {
+      hubGetConfig: vi.fn(async () => ({ hubUrl: null, activeServerId: null, connectionMode: 'server' })),
+      getDeviceId: vi.fn(async () => 'device-cleartext'),
+      getServerUrl: vi.fn(async () => serverUrl),
+      checkServerVersion: vi.fn(async () => ({ compatible: true, serverVersion: '2.0.0', minimumVersion: '1.1.0' })),
+      setServerUrl: vi.fn(async () => true),
+      vaultGet: () => null,
+      vaultSet: () => true,
+      vaultDelete: () => true,
+      vaultIsAvailable: () => true // sealed vault — the cleartext bar is the only one in play
+    };
+  }
+
+  function cleartextBar(): HTMLElement | null {
+    return document.getElementById(CLEARTEXT_NOTICE_ID);
+  }
+
+  function lastBootConfig(): { onConnectionChange: (url: string | null) => void } {
+    return (createPhlixApp.mock.calls as any).at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+  }
+
+  beforeEach(() => {
+    cleartextBar()?.remove();
+  });
+
+  afterEach(() => {
+    cleartextBar()?.remove();
+  });
+
+  it('isCleartextApiBase: http: true, https/wss/empty/garbage false', async () => {
+    const mod = await import('@/main');
+    expect(mod.isCleartextApiBase('http://my-server:8096')).toBe(true);
+    expect(mod.isCleartextApiBase('https://media.example.com')).toBe(false);
+    expect(mod.isCleartextApiBase('')).toBe(false);
+    expect(mod.isCleartextApiBase('not a url')).toBe(false);
+    expect(mod.isCleartextApiBase('ws://my-server:8097')).toBe(false);
+    expect(mod.isCleartextApiBase('file:///etc/passwd')).toBe(false);
+  });
+
+  it('persisted http: base → the one-time notice names the cleartext risk', async () => {
+    setElectronApi(makeCleartextApi('http://my-server:8096'));
+    const mod = await import('@/main');
+    await mod.boot();
+
+    const bar = cleartextBar();
+    expect(bar, 'a cleartext pairing must surface the one-time notice').not.toBeNull();
+    expect(bar!.getAttribute('role')).toBe('status');
+    // Active-locale catalog copy (boot pins 'en' here) that says what the
+    // finding says: tokens + media cross the wire unencrypted.
+    expect(bar!.textContent).toContain(WIN_EN.boot.cleartextNotice);
+    expect(bar!.textContent).toContain('unencrypted');
+  });
+
+  it('https: base boots silently (the healthy path stays quiet)', async () => {
+    setElectronApi(makeCleartextApi('https://media.example.com'));
+    const mod = await import('@/main');
+    await mod.boot();
+
+    expect(cleartextBar()).toBeNull();
+  });
+
+  it('wss-only is never a base; a same-base connection echo never stacks a second bar', async () => {
+    setElectronApi(makeCleartextApi('http://my-server:8096'));
+    const mod = await import('@/main');
+    await mod.boot();
+    expect(cleartextBar()).not.toBeNull();
+
+    // The Connect screen can hand back the SAME base; boot already disclosed it
+    // — the tracker must not stack a second copy.
+    lastBootConfig().onConnectionChange('http://my-server:8096');
+    expect([...document.querySelectorAll(`#${CLEARTEXT_NOTICE_ID}`)]).toHaveLength(1);
+  });
+
+  it('a base change to a DIFFERENT http: server re-shows the bar even after Dismiss', async () => {
+    setElectronApi(makeCleartextApi('http://first.example:8096'));
+    const mod = await import('@/main');
+    await mod.boot();
+
+    const first = cleartextBar();
+    expect(first).not.toBeNull();
+    // The user dismissed the first disclosure.
+    first!.querySelector('button')!.dispatchEvent(new Event('click'));
+    expect(cleartextBar()).toBeNull();
+
+    // A fresh pairing decision — a DIFFERENT cleartext server — re-discloses.
+    lastBootConfig().onConnectionChange('http://second.example:8096');
+    const second = cleartextBar();
+    expect(second, 'a new cleartext base must re-show the notice').not.toBeNull();
+    expect(second!.textContent).toContain(WIN_EN.boot.cleartextNotice);
+    expect([...document.querySelectorAll(`#${CLEARTEXT_NOTICE_ID}`)]).toHaveLength(1);
+  });
+
+  it('switching to an https: base retires a stale cleartext bar', async () => {
+    setElectronApi(makeCleartextApi('http://insecure.example:8096'));
+    const mod = await import('@/main');
+    await mod.boot();
+    expect(cleartextBar()).not.toBeNull();
+
+    lastBootConfig().onConnectionChange('https://secure.example');
+    expect(cleartextBar(), 'an encrypted base leaves no cleartext bar standing').toBeNull();
+  });
+
+  it('the cleartext bar and the bottom custody bar coexist without hiding one another', async () => {
+    // A vault-UNAVAILABLE boot on an http: base fires both disclosures at once
+    // — cleartext owns top:0, custody owns bottom:0, so the user reads both.
+    const api = makeCleartextApi('http://my-server:8096');
+    (api as Record<string, unknown>).vaultIsAvailable = () => false;
+    setElectronApi(api);
+    const mod = await import('@/main');
+    await mod.boot();
+
+    expect(cleartextBar()).not.toBeNull();
+    const custody = document.getElementById(CUSTODY_NOTICE_ID);
+    expect(custody, 'the at-rest disclosure still fires').not.toBeNull();
+    expect(cleartextBar()!.getAttribute('style')).toContain('top:0');
+    expect(custody!.getAttribute('style')).toContain('bottom:0');
+    document.getElementById(CUSTODY_NOTICE_ID)?.remove();
   });
 });
 

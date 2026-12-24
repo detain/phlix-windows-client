@@ -63,6 +63,8 @@ export const WIN_FR = {
     custodyNotice: 'Le stockage des identifiants par le système est indisponible — les sessions enregistrées sont conservées non chiffrées sur cet ordinateur.',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'La session n’a pas pu être enregistrée en toute sécurité sur cet appareil — elle ne survivra pas à un redémarrage.',
+    // S-win-027 (windows-036): divulgation du cleartext en transit — voir la note de loi dans en.ts.
+    cleartextNotice: 'Ce serveur est atteint via une connexion non chiffrée — les jetons de connexion et les médias transitent en clair',
     custodyDismiss: 'Ignorer'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

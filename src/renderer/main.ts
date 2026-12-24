@@ -34,7 +34,7 @@ import type { WindowOwnMessageKey } from './i18n/windows-own';
 import log from 'electron-log';
 import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
-import { applyFailureScreenContainer, mountBootShell, mountPlaintextCustodyNotice, removeBootShell, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
+import { applyFailureScreenContainer, CLEARTEXT_NOTICE_ID, mountBootShell, mountCleartextNotice, mountPlaintextCustodyNotice, removeBootShell, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
 import { startLaunchThemeReporter } from './launchThemeReporter';
 import {
   SafeStorageTokenStore,
@@ -53,6 +53,16 @@ let _cleanupDeeplink: (() => void) | null = null;
 // its unsubscribe lives in this registry like its siblings, so re-boot flows
 // (gate-failure teardown -> Retry) dispose the prior observer instead of stacking.
 let _cleanupThemeReporter: (() => void) | null = null;
+
+/**
+ * S-win-027 (windows-036): the cleartext base the user has ALREADY been
+ * warned about this session. boot() resets it (every boot re-discloses the
+ * base it is about to pair with); onConnectionChange consults it so the SAME
+ * base the boot disclosure already named never stacks a second bar, while a
+ * DIFFERENT cleartext base — a fresh pairing decision — is re-disclosed even
+ * after a Dismiss. One tracker per renderer session is the whole state.
+ */
+let _cleartextDisclosedBase: string | null = null;
 
 /**
  * S-windows-11 (phlix-windows-065): announce the receiver's removal to main
@@ -275,6 +285,46 @@ export function deriveSyncPlayWsUrl(serverBase: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * S-win-027 (windows-036): true when this base pairs over cleartext http —
+ * sign-in tokens and media would cross the wire unencrypted. Shape law only,
+ * mirroring `isFetchableApiBase` in src/main/urlValidator.ts (which admits
+ * http: deliberately — self-hosted Phlix on localhost IS the product): the
+ * cure for a cleartext base is a DISCLOSURE, never a block, so loopback and
+ * LAN addresses disclose exactly like any other http: host. An empty or
+ * unparseable base is false: nothing is being paired with, so nothing to
+ * disclose (the empty base routes to the Connect screen by M-WINDOWS-07 law).
+ */
+export function isCleartextApiBase(base: string): boolean {
+  try {
+    return new URL(base).protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * S-win-027 (windows-036): show the one-time cleartext disclosure for `base`
+ * unless this session already disclosed THAT base. A base change is a fresh
+ * pairing decision — the prior bar (dismissed or still up) is retired and a
+ * new one mounts, so switching from one http: server to another never rides
+ * the old notice. An https/wss base retires any stale cleartext bar: the
+ * disclosure describes the connection, not the past. Copy is catalog copy in
+ * every locale (S-win-022 law), Dismiss label shared with the custody bars.
+ */
+function discloseCleartextBase(base: string): void {
+  if (_cleartextDisclosedBase === base) {
+    return; // this session's bar for THIS base was already made
+  }
+  _cleartextDisclosedBase = base;
+  document.getElementById(CLEARTEXT_NOTICE_ID)?.remove(); // a base change re-discloses
+  if (!isCleartextApiBase(base)) {
+    return; // encrypted (or no base at all): nothing to disclose, stale bar retired
+  }
+  log.warn('[Boot] API base is cleartext http — sign-in tokens and media cross the wire unencrypted; showing the one-time notice');
+  mountCleartextNotice(tWin('boot.cleartextNotice'), tWin('boot.custodyDismiss'));
 }
 
 /**
@@ -660,6 +710,12 @@ export function deviceIdentity(platform: string | undefined): {
 export async function boot(): Promise<void> {
   const api = window.electronAPI;
 
+  // S-win-027 (windows-036): every boot re-discloses the base it is about to
+  // pair with, so the session tracker starts empty. (Retry/Change-server
+  // re-boots share this entry — the bar's own id keeps a same-base re-boot
+  // from stacking a second copy; see discloseCleartextBase.)
+  _cleartextDisclosedBase = null;
+
   // Deep link queue: stores URLs that arrived before router was ready
   const deeplinkQueue: string[] = [];
 
@@ -744,6 +800,19 @@ export async function boot(): Promise<void> {
       mountPlaintextCustodyNotice(tWin('boot.custodyNotice'), tWin('boot.custodyDismiss'));
     }
   }
+
+  // S-win-027 (windows-036): one-time VISIBLE disclosure of a cleartext-http
+  // pairing. The asymmetry the finding names: the app shows the custody bar
+  // when secrets persist UNENCRYPTED AT REST, yet silently pairs with an
+  // http:// server where those same secrets cross the wire UNENCRYPTED IN
+  // TRANSIT. Same disclosure pattern (catalog copy, dismissible bar,
+  // idempotent by its own element id) on its own surface — a top-anchored bar,
+  // so the two security disclosures never hide one another. Shape law only,
+  // never a block: http: stays fetchable (localhost self-hosting IS the
+  // product, src/main/urlValidator.ts law); the cure for a cleartext base is
+  // a disclosure. https/wss bases boot silently. The hub-mode base is the hub
+  // URL, which carries its own scheme — an http: hub discloses too.
+  discloseCleartextBase(apiBase);
 
   // W7.6: Enforce minimum server version (1.1.0) before mounting the renderer.
   // Design decision, UNCHANGED by M-WINDOWS-02: fail-open for unknown servers.
@@ -1025,6 +1094,14 @@ export async function boot(): Promise<void> {
       // silently. An empty base (a clear) re-runs the gate's own inactive
       // fail-open probe: no-op by construction, identical to boot.
       recheckConnectionGate(base);
+      // S-win-027 (windows-036): the Connect screen decides its base AFTER
+      // mount, so a cleartext pairing chosen there is exactly as unencrypted
+      // as one persisted before boot — and must disclose the same way. The
+      // tracker makes this one-time per base (the boot-time call already
+      // disclosed the persisted base, so a same-base echo never stacks), while
+      // a switch to a DIFFERENT http: server re-shows the bar over the prior
+      // one and a switch to https/wss retires a stale bar.
+      discloseCleartextBase(base);
     },
     // In hub mode, land on the servers directory (not the media-server Browse page,
     // whose server-only endpoints 404 on the hub) and skip continue-watching.

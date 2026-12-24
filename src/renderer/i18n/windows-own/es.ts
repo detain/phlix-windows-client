@@ -60,6 +60,8 @@ export const WIN_ES = {
     custodyNotice: 'El almacenamiento de credenciales del sistema no está disponible — las sesiones guardadas se almacenan sin cifrar en este equipo.',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'No se pudo guardar la sesión de forma segura en este equipo — esta sesión no sobrevivirá a un reinicio.',
+    // S-win-027 (windows-036): disclosure of cleartext in transit — see the legal note in en.ts.
+    cleartextNotice: 'Este servidor está conectado mediante una conexión sin cifrar — los tokens de inicio de sesión y los medios viajan en texto claro',
     custodyDismiss: 'Descartar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

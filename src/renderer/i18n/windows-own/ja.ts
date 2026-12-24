@@ -55,6 +55,8 @@ export const WIN_JA = {
     custodyNotice: 'OS の資格情報ストレージが利用できないため、保存されたサインインはこのマシンで暗号化されずに格納されます',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'サインインをこのマシン上で安全に保存できませんでした — このセッションは再起動後も維持されません',
+    // S-win-027 (windows-036): cleartext-in-transit disclosure — see en.ts law note.
+    cleartextNotice: 'このサーバーは暗号化されていない接続で利用されています — サインイントークンとメディアは平文で送信されます',
     custodyDismiss: '閉じる'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

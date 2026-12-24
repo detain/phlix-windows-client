@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   BOOT_SHELL_ID,
+  CLEARTEXT_NOTICE_ID,
   CUSTODY_NOTICE_ID,
   RECOVERY_BUTTON_CLASS,
   applyFailureScreenContainer,
   mountBootShell,
+  mountCleartextNotice,
   mountPlaintextCustodyNotice,
   removeBootShell,
   setRecoveryBusy,
@@ -133,5 +135,54 @@ describe('custody notice takes caller-handed catalog labels (S-win-022)', () => 
     const source = readFileSync(resolve(__dirname, '../../src/renderer/bootScreenStyle.ts'), 'utf8');
     expect(source).not.toContain('OS credential storage unavailable —');
     expect(source).not.toContain("textContent = 'Dismiss'");
+  });
+});
+
+// S-win-027 (review windows-036): the cleartext-in-transit disclosure reuses
+// the custody-notice pattern — fixed chrome + CALLER-HANDED catalog labels,
+// idempotent BY ELEMENT ID, dismissible. The behavior (which base mounts it,
+// the re-show on a base change, https silence) is pinned in main.test.ts;
+// these pins hold the chrome contract only.
+describe('cleartext notice chrome (S-win-027)', () => {
+  it('renders the handed notice text and Dismiss label verbatim in a status region', () => {
+    const bar = mountCleartextNotice('Connexion non chiffrée', 'Ignorer');
+    expect(bar).not.toBeNull();
+    expect(bar!.id).toBe(CLEARTEXT_NOTICE_ID);
+    expect(bar!.getAttribute('role')).toBe('status');
+    expect(bar!.getAttribute('aria-live')).toBe('polite');
+    expect(bar!.querySelector('span')!.textContent).toBe('Connexion non chiffrée');
+    expect(bar!.querySelector('button')!.textContent).toBe('Ignorer');
+    expect(bar!.parentElement).toBe(document.body);
+  });
+
+  it('is idempotent by element id — re-boots never stack copies', () => {
+    expect(mountCleartextNotice('x', 'Dismiss')).not.toBeNull();
+    expect(mountCleartextNotice('x', 'Dismiss'), 'second mount must no-op').toBeNull();
+    expect(document.querySelectorAll(`#${CLEARTEXT_NOTICE_ID}`).length).toBe(1);
+  });
+
+  it('a Dismiss click removes the bar for good (visibility, not nagging)', () => {
+    const bar = mountCleartextNotice('Unencrypted', 'Dismiss')!;
+    const dismiss = bar.querySelector('button')!;
+    dismiss.dispatchEvent(new Event('click'));
+    expect(document.getElementById(CLEARTEXT_NOTICE_ID)).toBeNull();
+  });
+
+  it('anchors to the TOP so it never hides the bottom-anchored custody bar', () => {
+    const cleartext = mountCleartextNotice('a', 'Dismiss');
+    const custody = mountPlaintextCustodyNotice('b', 'Dismiss');
+    expect(cleartext).not.toBeNull();
+    expect(custody).not.toBeNull();
+    // Both live at once (distinct ids) — the two disclosures never hide one
+    // another: cleartext owns top:0, custody owns bottom:0.
+    expect(cleartext!.getAttribute('style')).toContain('top:0');
+    expect(cleartext!.getAttribute('style')).not.toContain('bottom:0');
+    expect(custody!.getAttribute('style')).toContain('bottom:0');
+  });
+
+  it('no English disclosure copy is hardcoded in this module for the cleartext bar either', () => {
+    const source = readFileSync(resolve(__dirname, '../../src/renderer/bootScreenStyle.ts'), 'utf8');
+    expect(source).not.toContain('unencrypted connection');
+    expect(source).not.toContain('clear text');
   });
 });

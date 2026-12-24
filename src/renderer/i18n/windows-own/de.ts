@@ -61,6 +61,8 @@ export const WIN_DE = {
     custodyNotice: 'Der Anmeldespeicher des Betriebssystems ist nicht verfügbar — gespeicherte Anmeldungen werden auf diesem Gerät unverschlüsselt gespeichert.',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'Die Anmeldung konnte auf diesem Gerät nicht sicher gespeichert werden — diese Sitzung übersteht keinen Neustart.',
+    // S-win-027 (windows-036): cleartext-in-transit disclosure — see en.ts law note.
+    cleartextNotice: 'Dieser Server ist über eine unverschlüsselte Verbindung erreichbar — Anmeldetoken und Medien werden im Klartext übertragen',
     custodyDismiss: 'Verwerfen'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

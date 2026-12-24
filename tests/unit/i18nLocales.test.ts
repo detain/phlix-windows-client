@@ -532,7 +532,7 @@ describe.skipIf(!SIBLING_PRESENT)(
 // ---------------------------------------------------------------------------
 
 describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leaks', () => {
-  it('every locale table has EXACTLY the 49 English keys — 17 nav + 16 boot + 3 deeplink + 13 overlay (both directions)', () => {
+  it('every locale table has EXACTLY the 50 English keys — 17 nav + 17 boot + 3 deeplink + 13 overlay (both directions)', () => {
     const reference = keySet(WIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(WIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
@@ -542,7 +542,9 @@ describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leak
     // boot group 13 -> 15 with custodyNotice/custodyDismiss: 46 -> 48.
     // S-win-028 (windows-069) grew boot 15 -> 16 with sealRefusalNotice:
     // 48 -> 49 (the seal-refusal disclosure; custodyDismiss is reused).
-    expect(EN_WIN.size).toBe(49);
+    // S-win-027 (windows-036) grew boot 16 -> 17 with cleartextNotice:
+    // 49 -> 50 (the cleartext-in-transit disclosure; custodyDismiss is reused).
+    expect(EN_WIN.size).toBe(50);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {

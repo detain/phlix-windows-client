@@ -63,6 +63,8 @@ export const WIN_PT_BR = {
     custodyNotice: 'O armazenamento de credenciais do sistema está indisponível — as sessões salvas ficam armazenadas sem criptografia neste computador.',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'A sessão não pôde ser salva com segurança neste computador — ela não sobreviverá a uma reinicialização.',
+    // S-win-027 (windows-036): divulgação de texto em claro em trânsito — ver a nota legal em en.ts.
+    cleartextNotice: 'Este servidor é acessado por uma conexão não criptografada — os tokens de login e as mídias trafegam em texto claro',
     custodyDismiss: 'Descartar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

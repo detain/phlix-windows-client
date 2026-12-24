@@ -77,6 +77,12 @@ export const WIN_EN = {
     // wording differs because the cause differs: nothing is stored unencrypted
     // on disk here — the session simply is not persisted at all.
     sealRefusalNotice: 'Sign-in could not be saved securely on this device — this session will not survive a restart',
+    // S-win-027 (windows-036): the cleartext-in-transit disclosure — the API
+    // base this boot pairs with is http:, so tokens and media cross the wire
+    // unencrypted. Same bar family as the custody disclosures (idempotent by
+    // its OWN id, Dismiss label shared), but it names the risk in transit
+    // rather than at rest — the asymmetry the finding caught.
+    cleartextNotice: 'This server is reached over an unencrypted connection — sign-in tokens and media travel in clear text',
     custodyDismiss: 'Dismiss'
   },
   // M-WINDOWS-11 (review windows__casualgamer m11): the player-overlay surface

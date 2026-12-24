@@ -64,6 +64,8 @@ export const WIN_IT = {
     custodyNotice: 'L’archivio delle credenziali di sistema non è disponibile — gli accessi salvati sono memorizzati senza crittografia su questo computer.',
     // S-win-028 (windows-069): seal-REFUSAL disclosure — see en.ts law note.
     sealRefusalNotice: 'L’accesso non è stato salvato in modo sicuro su questo computer — questa sessione non sopravvivrà a un riavvio.',
+    // S-win-027 (windows-036): divulgazione del testo in chiaro in transito — vedi la nota in en.ts.
+    cleartextNotice: 'Questo server è raggiungibile tramite una connessione non crittografata — i token di accesso e i media vengono trasmessi in chiaro',
     custodyDismiss: 'Chiudi'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are

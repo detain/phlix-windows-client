@@ -15,6 +15,9 @@ export const RECOVERY_BUTTON_CLASS = 'phlix-recovery-btn';
 /** S-windows-06: element id the plaintext-custody notice is deduplicated by. */
 export const CUSTODY_NOTICE_ID = 'phlix-custody-notice';
 
+/** S-win-027 (windows-036): element id the cleartext-connection notice is deduplicated by. */
+export const CLEARTEXT_NOTICE_ID = 'phlix-cleartext-notice';
+
 /** S-win-014 (windows-012): element id the pre-gate boot shell is deduplicated by. */
 export const BOOT_SHELL_ID = 'phlix-boot-shell';
 
@@ -118,6 +121,64 @@ export function mountPlaintextCustodyNotice(
     'display:flex', 'align-items:center', 'justify-content:center', 'gap:16px',
     'padding:10px 24px', 'box-sizing:border-box', 'background:#26264a',
     'color:#e8e8f0', 'border-top:1px solid #3a3a5e', 'text-align:center',
+    'font-family:system-ui,-apple-system,"Segoe UI",sans-serif', 'font-size:13px'
+  ].join(';') + ';');
+
+  const label = doc.createElement('span');
+  label.textContent = noticeText;
+  bar.appendChild(label);
+
+  // Class affordance is applied directly (styleRecoveryButton would pull the
+  // sheet from the GLOBAL document, which an injected fake doc does not own).
+  const dismiss = doc.createElement('button');
+  dismiss.type = 'button';
+  dismiss.textContent = dismissLabel;
+  dismiss.classList.add(RECOVERY_BUTTON_CLASS);
+  dismiss.addEventListener('click', () => {
+    bar.remove();
+  });
+  bar.appendChild(dismiss);
+
+  doc.body.appendChild(bar);
+  return bar;
+}
+
+/**
+ * S-win-027 (windows-036): one-time VISIBLE disclosure that the API base this
+ * boot pairs with is cleartext http — sign-in tokens and media ride the wire
+ * unencrypted. Pre-fix the app surfaced the plaintext-CUSTODY bar (values at
+ * rest) yet silently paired with an http server (values in transit) — the
+ * asymmetry the finding names. This reuses the custody-notice pattern: fixed
+ * chrome + CALLER-HANDED catalog labels (this module admits no prose of its
+ * own), idempotent BY ELEMENT ID so a re-boot never stacks copies, and a
+ * Dismiss click that removes the bar for good — visibility is the goal, not
+ * nagging. boot() re-shows it on a base CHANGE by retiring the prior bar
+ * first (see the caller), so a fresh cleartext server always re-discloses.
+ *
+ * It anchors to the TOP (the custody bar owns bottom:0) so the two security
+ * disclosures never hide one another when both fire on the same boot. `doc` is
+ * injectable so the chrome is pinned in a node-environment test without a DOM
+ * library.
+ */
+export function mountCleartextNotice(
+  noticeText: string,
+  dismissLabel: string,
+  doc: Document = document
+): HTMLElement | null {
+  if (doc.getElementById(CLEARTEXT_NOTICE_ID)) {
+    return null; // a copy is already on screen — re-boots never stack disclosures
+  }
+  ensureSheetIn(doc);
+
+  const bar = doc.createElement('div');
+  bar.id = CLEARTEXT_NOTICE_ID;
+  bar.setAttribute('role', 'status');
+  bar.setAttribute('aria-live', 'polite');
+  bar.setAttribute('style', [
+    'position:fixed', 'left:0', 'right:0', 'top:0', 'z-index:2147483646',
+    'display:flex', 'align-items:center', 'justify-content:center', 'gap:16px',
+    'padding:10px 24px', 'box-sizing:border-box', 'background:#3a2e12',
+    'color:#f0e6d2', 'border-bottom:1px solid #6e5a2e', 'text-align:center',
     'font-family:system-ui,-apple-system,"Segoe UI",sans-serif', 'font-size:13px'
   ].join(';') + ';');
 
