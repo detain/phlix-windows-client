@@ -475,7 +475,19 @@ export function wireElectronBridge(player: BridgePlayer, router: BridgeRouter): 
 
   cleanups.push(
     api.onOpenSettings(() => {
-      router.push('/app/settings');
+      // S-win-046 (windows-067): the push verdict used to be discarded — a
+      // navigation the router rejects (guard abort, missing record) was a
+      // dead click off the tray/menu with no trace. Log it and fall back to
+      // the app root; the fallback's own verdict is caught in turn so it
+      // cannot become the new swallowed promise. `Promise.resolve`
+      // normalises a push that returns a non-promise (BridgeRouter's
+      // contract is `unknown`).
+      Promise.resolve(router.push('/app/settings')).catch((err: unknown) => {
+        log.error('[electronBridge] open-settings navigation rejected:', err);
+        Promise.resolve(router.push('/app')).catch((fallbackErr: unknown) => {
+          log.error('[electronBridge] open-settings fallback navigation rejected:', fallbackErr);
+        });
+      });
     })
   );
 

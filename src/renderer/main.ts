@@ -1045,13 +1045,36 @@ export async function boot(): Promise<void> {
 
   // Flush deep link queue once router is ready
   const router = app.config?.globalProperties?.$router as { isReady?: () => Promise<void>; push: (to: string) => unknown } | undefined;
+  // S-win-046 (windows-067): a discarded push verdict made a rejected
+  // navigation a dead click — no log line, no visible state, the window just
+  // stays where it was. Every shell-side push now runs through this helper:
+  // the rejection is logged and the window falls back to the mode's home
+  // route, so a link the router refuses (unregistered record, aborted guard)
+  // lands the user somewhere real instead of nowhere. `Promise.resolve`
+  // normalises a push that returns a non-promise (the contract here is
+  // `unknown`), and the fallback push is caught in turn — a rejecting
+  // fallback must not become the new swallowed promise.
+  const homeRoute = isHub ? '/app/servers' : '/app';
+  const navigateWithFallback = (to: string): void => {
+    if (!router) return;
+    Promise.resolve(router.push(to)).catch((err: unknown) => {
+      log.error(`[deeplink] navigation to ${to} rejected:`, err);
+      Promise.resolve(router.push(homeRoute)).catch((fallbackErr: unknown) => {
+        log.error(`[deeplink] fallback navigation to ${homeRoute} rejected:`, fallbackErr);
+      });
+    });
+  };
   if (router) {
     if (router.isReady) {
       router.isReady().then(() => {
         for (const path of deeplinkQueue) {
-          router.push(path);
+          navigateWithFallback(path);
         }
         deeplinkQueue.length = 0;
+      }).catch((err: unknown) => {
+        // S-win-046: readiness itself can reject — without this the parked
+        // links were lost with no trace at all.
+        log.error('[deeplink] router.isReady() rejected before the queue flush:', err);
       });
     }
   }
@@ -1078,9 +1101,16 @@ export async function boot(): Promise<void> {
         return;
       }
     }
-    if (router && router.isReady && router.push) {
-      router.isReady().then(() => {
-        router.push(path);
+    // The `typeof` form keeps the runtime guard honest without tripping
+    // TS2774 (a bare `router.push` truthiness test on a REQUIRED member only
+    // stayed silent while the same statement called it directly).
+    if (router && router.isReady && typeof router.push === 'function') {
+      // S-win-046: navigateWithFallback owns the push verdict; the isReady
+      // chain needs its own catch so a rejected readiness cannot vanish
+      // either — the link then falls back to the home route.
+      router.isReady().then(() => navigateWithFallback(path)).catch((err: unknown) => {
+        log.error(`[deeplink] router.isReady() rejected before routing ${path}:`, err);
+        navigateWithFallback(homeRoute);
       });
     } else {
       deeplinkQueue.push(path);
@@ -1114,6 +1144,13 @@ export async function boot(): Promise<void> {
   overlayLoaded = true;
   void import('./overlay').then((overlay) => {
     if (overlayAlreadyLoaded) overlay.remount();
+  }).catch((err: unknown) => {
+    // S-win-046 (windows-067): a failed overlay chunk-load left the player
+    // surfaces unmounted with no trace at all. The import verdict now has a
+    // visible boot-error path: the same boot-failure panel the auto-boot
+    // catch renders — explanation + Retry, never a silent featureless shell.
+    log.error('[Boot] overlay import failed:', err);
+    renderBootFailure();
   });
 }
 

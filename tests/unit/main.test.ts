@@ -57,7 +57,10 @@ vi.mock('@/electronBridge', () => ({
 // overlay.tsx has module-level router creation (createWebHashHistory)
 // that requires a DOM environment (window/location), which is not available
 // during main.test.ts module import before jsdom is fully initialized.
-// The overlay is tested in overlay.test.ts.
+// The overlay is tested in overlay.test.ts. The chunk-load REJECTION case
+// (S-win-046) lives in its own file — overlayImportRejection.test.ts — because
+// vitest caches a resolved mock per file, so a factory-state toggle could not
+// make a later import in THIS file reject.
 vi.mock('@/overlay', () => ({ remount: vi.fn() }));
 
 type WindowLike = { electronAPI?: unknown };
@@ -1711,5 +1714,92 @@ describe('m3 hub-only deep-link refusal (server mode never 404s a link)', () => 
     await Promise.resolve(); await Promise.resolve();
     expect(pushSpy).toHaveBeenCalledWith('/app/Accept-Invite/MixedCase-Secret-9');
     expect(api.showNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('S-win-046 (windows-067): navigation/import rejections surface, never swallow', () => {
+  // A discarded promise is a dead click: a deep link whose navigation the
+  // router rejects (unregistered record, aborted guard) used to vanish — no
+  // log line, no visible state — and so did a failed overlay chunk-load. The
+  // cure: every router.isReady()/push chain and the overlay import carry a
+  // .catch that logs and, for navigation, falls back to the mode's home
+  // route. RED on landing: the planted rejection goes unhandled and the
+  // asserted log/fallback calls never fire.
+  let pushSpy: ReturnType<typeof vi.fn>;
+  let routerApp: unknown;
+
+  beforeEach(() => {
+    vi.resetModules();
+    pushSpy = vi.fn();
+    routerApp = {
+      mount: mountSpy,
+      config: { globalProperties: { $router: { isReady: () => Promise.resolve(), push: pushSpy } } }
+    };
+    createPhlixApp.mockClear().mockReturnValue(routerApp as never);
+    buildPhlixHeaders.mockClear().mockReturnValue(FAKE_HEADERS);
+    installElectronBridge.mockClear().mockReturnValue((() => {}) as any);
+    document.getElementById('boot-failure')?.remove();
+  });
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window;
+    document.getElementById('boot-failure')?.remove();
+  });
+
+  function linkApi(mode: 'server' | 'hub') {
+    const listeners: Array<(path: string) => void> = [];
+    const api = {
+      hubGetConfig: vi.fn(async () => ({
+        hubUrl: mode === 'hub' ? 'https://hub.example.com' : null,
+        activeServerId: null,
+        connectionMode: mode
+      })),
+      getDeviceId: vi.fn(async () => 'device-swin046'),
+      getServerUrl: vi.fn(async () => 'http://srv.example:8096'),
+      checkServerVersion: vi.fn(async () => ({ compatible: true, serverVersion: '2.0.0', minimumVersion: '1.1.0' })),
+      setServerUrl: vi.fn(async () => {}),
+      onDeeplink: vi.fn((cb: (path: string) => void) => {
+        listeners.push(cb);
+        return () => {};
+      }),
+      notifyDeeplinkReady: vi.fn()
+    };
+    setElectronApi(api);
+    return { api, listeners };
+  }
+
+  it('a rejected deep-link push is logged and falls back to the home route', async () => {
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    pushSpy.mockImplementation((to: string) =>
+      to === '/app/media/dead' ? Promise.reject(new Error('unregistered record')) : Promise.resolve());
+    const { listeners } = linkApi('server');
+    try {
+      const mod = await import('@/main');
+      await mod.boot();
+      listeners[0]('/app/media/dead');
+      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledWith(
+        '[deeplink] navigation to /app/media/dead rejected:',
+        expect.objectContaining({ message: 'unregistered record' })
+      ));
+      // The window lands somewhere real instead of nowhere.
+      expect(pushSpy).toHaveBeenCalledWith('/app');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('source pin: every isReady chain, the queue flush and the overlay import carry a .catch', () => {
+    // The deeplinkQueue flush site is only reachable when the router object
+    // gains isReady between boot arms (no live path), so it is pinned on the
+    // source shape like the m7 auto-boot pin above does the same job.
+    const source = readFileSync(path.resolve(__dirname, '../../src/renderer/main.ts'), 'utf8');
+    // Queue flush: block-form then terminated by its own .catch.
+    expect(source).toMatch(/router\.isReady\(\)\.then\(\(\) => \{[\s\S]*?\}\)\.catch\(/);
+    // routeDeepLink: expression-form then terminated by .catch.
+    expect(source).toMatch(/\.isReady\(\)\.then\(\(\) => navigateWithFallback\(path\)\)\.catch\(/);
+    // Overlay import.
+    expect(source).toMatch(/import\('\.\/overlay'\)\.then\([\s\S]*?\}\)\.catch\(/);
+    // Fallback pushes are wrapped too — a rejecting fallback must not become
+    // the new swallowed promise.
+    expect((source.match(/Promise\.resolve\(router\.push\(/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -10,6 +10,7 @@ import {
 } from '@/electronBridge';
 import type { App as VueApp } from 'vue';
 import { reactive, nextTick } from 'vue';
+import log from 'electron-log';
 
 // Mock the @/main module to expose playbackMenuTemplate for accelerator testing
 vi.mock('@/main', () => ({
@@ -166,6 +167,29 @@ describe('wireElectronBridge', () => {
     wireElectronBridge(player, router);
     fakeApi.fire('open-settings');
     expect(push).toHaveBeenCalledWith('/app/settings');
+  });
+
+  it('S-win-046 (windows-067): a rejected open-settings push logs and falls back to the app root', async () => {
+    // The tray/menu Settings command used to discard router.push's verdict:
+    // a navigation the router rejects (guard abort, missing record) was a
+    // dead click with no trace. RED on landing: the planted rejection goes
+    // unhandled and neither the log line nor the fallback push appears.
+    const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+    const player = makePlayer();
+    const push = vi.fn((to: string) =>
+      to === '/app/settings' ? Promise.reject(new Error('guard aborted')) : Promise.resolve());
+    const router: BridgeRouter = { push };
+    try {
+      wireElectronBridge(player, router);
+      fakeApi.fire('open-settings');
+      await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledWith(
+        '[electronBridge] open-settings navigation rejected:',
+        expect.objectContaining({ message: 'guard aborted' })
+      ));
+      expect(push).toHaveBeenCalledWith('/app');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('rewind/forward relative-seek the player via the command bus', () => {
