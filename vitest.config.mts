@@ -43,7 +43,20 @@ export default defineConfig({
         // recorded floor or is raised without rotating that record in the
         // same commit. Bumps are measured-from-red: run --coverage, read the
         // number, rotate config + guard + docs/ci-baseline.md together.
-        lines: 85
+        lines: 85,
+        // S-win-041 (windows-023): per-file floor for the preload bridge —
+        // the global 85% is computed over ALL sources and historically hid
+        // this file's real ~34% line share behind over-covered siblings.
+        // The relay surface IS the contextIsolation boundary, so it gets its
+        // own ratchet: tests/unit/preloadSurface.test.ts now executes every
+        // exposed member, lifting src/preload/index.ts from ~34% to 98.86%
+        // lines (measured-from-red 2026-12-24) — the floor sits under the
+        // measurement so it cannot be red on day one. Rotating this number
+        // follows the same ritual as the global floor and is pinned by
+        // tests/unit/coverageFloorGuard.test.mjs.
+        'src/preload/index.ts': {
+          lines: 95
+        }
       }
     }
   },

@@ -26,6 +26,15 @@
  *  4. RECORDED_FLOOR stays honest to its provenance: it is below the
  *     measured value it was derived from (a floor at or above the measurement
  *     would be red on day one, which is the definition of not-measured).
+ *  5. S-win-041 (windows-023): the GLOBAL floor above is a mean over every
+ *     source file — it can hide a security-boundary file far below itself
+ *     (src/preload/index.ts sat at ~34% lines while 'All files' read 87). So
+ *     vitest.config.mts carries a PER-FILE `thresholds` row for that exact
+ *     path, and PRELOAD_FILE/PRELOAD_RECORDED_FLOOR record it here under the
+ *     same equality + measured-from-below law as the global ratchet. The
+ *     execution cure that earned the number is tests/unit/preloadSurface.
+ *     test.ts — its presence and table shape are pinned too, so deleting the
+ *     spec while keeping the floor (or vice versa) fails.
  *
  * ROTATION RITUAL (the only lawful way to bump the floor):
  *  a. `npm run build && npx vitest run --coverage --no-file-parallelism`
@@ -50,6 +59,14 @@ const PROVENANCE =
   '87.27% lines measured 2026-12-04 on a clean clone of origin/master ' +
   'c93b149d (node 24.22.3) via `npm run build && ' +
   'npx vitest run --coverage --no-file-parallelism`';
+
+// ---- the per-file record (S-win-041 / windows-023) — rotate together with
+// the `'src/preload/index.ts'` block in vitest.config.mts. The global floor is
+// a mean and hid this boundary file at ~34%; the surface spec pulled it to
+// 98.86% and this floor (95) locks the gain in below the measurement.
+const PRELOAD_FILE = 'src/preload/index.ts';
+const PRELOAD_RECORDED_FLOOR = 95;
+const PRELOAD_MEASURED_LINES = 98.86;
 
 const vitestConfig = read('vitest.config.mts');
 const ciBaseline = read('docs/ci-baseline.md');
@@ -113,5 +130,71 @@ describe('coverage floor ratchet (phlix-windows-064)', () => {
       `${MEASURED_LINES}%`,
     );
     expect(PROVENANCE).toContain('87.27%');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-041 (windows-023): the per-file ratchet for the preload bridge.
+//
+// WHY the global floor is not enough: `thresholds.lines: 85` is a MEAN over
+// every covered source, so a file at ~34% (src/preload/index.ts before this
+// step) passes green while its siblings are over-covered. That file is the
+// contextIsolation boundary — the exact surface the M-WINDOWS-10 trust gate
+// exists to police — so its decay is invisible to the global number and must
+// be caught by a floor on the file itself. Vitest 5 supports a glob-keyed
+// `thresholds` entry that applies per matching file; the config row and this
+// record are rotated together, exactly like the global pair.
+// ---------------------------------------------------------------------------
+
+describe('per-file coverage floor for the preload bridge (windows-023)', () => {
+  it(`vitest.config.mts declares a '${PRELOAD_FILE}' per-file lines floor`, () => {
+    const m = vitestConfig.match(
+      /['"]src\/preload\/index\.ts['"]:\s*\{[^}]*?\n\s*lines:\s*(\d+)/s,
+    );
+    expect(m, 'a per-file thresholds row for the preload bridge must exist').not.toBeNull();
+    expect(Number.isInteger(Number(m[1]))).toBe(true);
+  });
+
+  it('the config per-file floor equals the recorded value — drops AND unrotated raises fail', () => {
+    const configFloor = Number(
+      vitestConfig.match(/['"]src\/preload\/index\.ts['"]:\s*\{[^}]*?\n\s*lines:\s*(\d+)/s)[1],
+    );
+    expect(
+      configFloor,
+      `vitest.config.mts '${PRELOAD_FILE}' floor moved to ${configFloor} but ` +
+        `${PRELOAD_RECORDED_FLOOR} is the recorded value — lowering it is forbidden, and ` +
+        `raising it requires rotating PRELOAD_RECORDED_FLOOR in the same commit`,
+    ).toBe(PRELOAD_RECORDED_FLOOR);
+  });
+
+  it('the recorded per-file floor is below its measurement, not fabricated', () => {
+    expect(
+      PRELOAD_RECORDED_FLOOR,
+      'the per-file floor must leave headroom under the measurement',
+    ).toBeLessThan(PRELOAD_MEASURED_LINES);
+    expect(PRELOAD_RECORDED_FLOOR).toBeGreaterThan(0);
+    expect(PRELOAD_MEASURED_LINES).toBeLessThanOrEqual(100);
+    // The config comment must name the measurement it was derived from, the
+    // same honesty law as the global floor.
+    expect(vitestConfig, 'config comment must record the per-file measurement').toContain(
+      `${PRELOAD_MEASURED_LINES}%`,
+    );
+  });
+
+  it('the execution cure (preloadSurface.test.ts) exists and is table-driven', () => {
+    // The floor is only meaningful while the surface spec runs every member;
+    // deleting or gutting the spec must redden here, not silently strand the
+    // ratchet above a vacuous suite.
+    const spec = read('tests/unit/preloadSurface.test.ts');
+    expect(spec, 'spec must pin the relay table (channel/payload per member)').toMatch(/RELAY_ROWS/);
+    expect(spec, 'spec must pin the listener table (register/fan-out/cleanup)').toMatch(/LISTENER_ROWS/);
+    expect(spec, 'spec must assert table↔surface exhaustiveness both directions').toMatch(
+      /Object\.keys\(api\)\.sort\(\)/,
+    );
+    // It exercises against a RECORDING ipcRenderer, not a regex over source.
+    expect(spec, 'spec must mock electron with a recording ipcRenderer').toMatch(
+      /vi\.mock\('electron'/,
+    );
+    expect(spec, 'spec must capture the surface off exposeInMainWorld').toMatch(/exposeInMainWorld/);
   });
 });
