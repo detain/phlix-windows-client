@@ -53,7 +53,7 @@ retired wrapper left behind both redden the suite.
 | `media-rewind` | push | none | — | `webContents.send` (1203,1642)| `onMediaRewind` | `src/renderer/electronBridge.ts:453` |
 | `media-forward` | push | none | — | `webContents.send` (1216,1643)| `onMediaForward` | `src/renderer/electronBridge.ts:466` |
 | `open-settings` | push | none | — | `webContents.send` (1915)| `onOpenSettings` | `src/renderer/electronBridge.ts:477` |
-| `power:resume` | push | — | — | `webContents.send` (3328)| `onPowerResume` | `src/renderer/electronBridge.ts:497` (phlix-windows-006 / S-windows-04: the bridge subscribes — on wake it re-derives media truth with `player.playing && hasPlayableMedia(player)` and re-asserts the display-sleep blocker through the validated `power:update` send; a ghost `playing` flag with no media loaded can no longer re-arm the blocker, and main dropped its blind `ensurePowerBlocker(true)` re-arm) |
+| `power:resume` | push | — | — | `webContents.send` (3476)| `onPowerResume` | `src/renderer/electronBridge.ts:497` (phlix-windows-006 / S-windows-04: the bridge subscribes — on wake it re-derives media truth with `player.playing && hasPlayableMedia(player)` and re-asserts the display-sleep blocker through the validated `power:update` send; a ghost `playing` flag with no media loaded can no longer re-arm the blocker, and main dropped its blind `ensurePowerBlocker(true)` re-arm) |
 
 ## Behavioral Tests
 

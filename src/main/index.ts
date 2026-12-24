@@ -2912,8 +2912,12 @@ protocol.registerSchemesAsPrivileged([
       corsEnabled: true,
       // phlix-windows-046 (S-win-009): without `stream` Chromium buffers the
       // handler's full body before handing it to the page, so media/subtitle
-      // fetches could never do HTTP Range partial loads. With it — and the
-      // handler's 206 support below — app:// behaves like http for seeking.
+      // fetches could never do HTTP Range partial loads. Necessary, not
+      // sufficient — the handler's 206 arm is what answers a Range, and it
+      // fetches only the requested window once a file's digest is known. The
+      // first range touch of a cold asset still reads it whole (that read is
+      // how the byte-derived ETag gets computed once per path+mtime), so what
+      // stops re-buffering is the seek, not the first fetch of a file.
       stream: true
     }
   }
@@ -2990,19 +2994,38 @@ export function appErrorDocument(title: string, detail: string): string {
 // content-hashed Vite filename never changes its bytes in place anyway. The
 // map is capped (oldest-inserted eviction) so a long-lived session touching
 // many distinct files cannot grow main's memory without bound.
-const APP_ETAG_CACHE_MAX = 64;
+// Exported for the cap pin in tests/unit/appProtocol.test.ts (windows-008
+// review r1: a cap no test drives is a cap a later edit can drop or mis-size
+// without the suite noticing).
+export const APP_ETAG_CACHE_MAX = 64;
+
+// WIN-40 law, named once: the only Cache-Control this handler ever pairs with
+// an ETag on a file response (the document arm uses 'no-cache'), and the value
+// the bodyless 304s repeat on their way back.
+const APP_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const appEtagCache = new Map<string, { mtimeMs: number; etag: string }>();
 
 /**
+ * The cached digest for (filePath, mtimeMs), or null when it has to be
+ * recomputed. Split out of appEtagFor so the handler can ask BEFORE it reads:
+ * a known digest is what licenses a windowed range read, because the 206 can
+ * then carry its representation's validator without re-fetching the body.
+ * A null mtime (stat raced away, or a mocked fs in tests) is never a hit.
+ */
+function appEtagCached(filePath: string, mtimeMs: number | null): string | null {
+  if (mtimeMs === null) return null;
+  const cached = appEtagCache.get(filePath);
+  return cached && cached.mtimeMs === mtimeMs ? cached.etag : null;
+}
+
+/**
  * sha1 ETag for `bytes` at `filePath`, computed once per (path, mtime).
- * A null mtime (stat raced away, or a mocked fs in tests) is honest but
- * uncached: the digest is still byte-derived, just recomputed next time.
+ * A null mtime is honest but uncached: the digest is still byte-derived,
+ * just recomputed next time.
  */
 function appEtagFor(filePath: string, bytes: Buffer, mtimeMs: number | null): string {
-  if (mtimeMs !== null) {
-    const cached = appEtagCache.get(filePath);
-    if (cached && cached.mtimeMs === mtimeMs) return cached.etag;
-  }
+  const known = appEtagCached(filePath, mtimeMs);
+  if (known !== null) return known;
   const etag = `"${createHash('sha1').update(bytes).digest('hex')}"`;
   if (mtimeMs !== null) {
     if (appEtagCache.size >= APP_ETAG_CACHE_MAX) {
@@ -3012,6 +3035,42 @@ function appEtagFor(filePath: string, bytes: Buffer, mtimeMs: number | null): st
     appEtagCache.set(filePath, { mtimeMs, etag });
   }
   return etag;
+}
+
+/**
+ * windows-008 (S-win-009 review r1): If-None-Match is a weak-comparison
+ * list — `*`, or comma-separated entity tags where a `W/`-prefixed tag
+ * matches its strong form. A null header (or a junk one matching nothing)
+ * is simply "no validator offered".
+ */
+function appValidatorsMatch(ifNoneMatch: string | null, etag: string): boolean {
+  if (ifNoneMatch === null) return false;
+  const offered = ifNoneMatch.trim();
+  if (offered === '*') return true;
+  return offered.split(',').some((tag) => {
+    const value = tag.trim();
+    return value === etag || value.replace(/^W\//, '') === etag;
+  });
+}
+
+/**
+ * windows-008 (S-win-009 review r1): the bodyless 304 a matching
+ * If-None-Match earns. Without this arm the validators the handler ships
+ * made every revalidation round-trip the full representation — the saving
+ * the comments promised did not exist. CSP rides it (M11: every app://
+ * answer carries the framing law, and a 304 is an app:// answer);
+ * Cache-Control repeats because the client re-uses its stored body under
+ * the freshness rules it must not lose.
+ */
+function appNotModified(etag: string, cacheControl: string): Response {
+  return new Response(null, {
+    status: 304,
+    headers: {
+      ETag: etag,
+      'Cache-Control': cacheControl,
+      'Content-Security-Policy': APP_FRAME_CSP
+    }
+  });
 }
 
 /**
@@ -3116,19 +3175,34 @@ export function setupAppProtocolHandler(): void {
       // made revalidation work — for the document that claim was false.
       const indexPath = path.join(RENDERER_DIST_DIR, 'index.html');
       try {
-        const indexContent = await fs.promises.readFile(indexPath);
+        // stat BEFORE the read: the cache key wants the mtime the bytes were
+        // fetched under, not one measured after them (see the file arm's
+        // ordering law below the same way).
         let indexMtime: number | null = null;
         try {
           indexMtime = (await fs.promises.stat(indexPath)).mtimeMs;
         } catch {
           indexMtime = null;
         }
+        const inm = request.headers?.get('if-none-match') ?? null;
+        const warmEtag = appEtagCached(indexPath, indexMtime);
+        if (warmEtag !== null && appValidatorsMatch(inm, warmEtag)) {
+          // Warm validator + matching conditional: the revalidation costs a
+          // stat and no body read at all — that is the saving no-cache
+          // revalidation is supposed to buy (review r1).
+          return appNotModified(warmEtag, 'no-cache');
+        }
+        const indexContent = await fs.promises.readFile(indexPath);
+        const indexEtag = appEtagFor(indexPath, indexContent, indexMtime);
+        if (appValidatorsMatch(inm, indexEtag)) {
+          return appNotModified(indexEtag, 'no-cache');
+        }
         return new Response(indexContent, {
           headers: {
             'Content-Type': 'text/html',
             'Content-Security-Policy': APP_FRAME_CSP,
             'Cache-Control': 'no-cache',
-            ETag: appEtagFor(indexPath, indexContent, indexMtime)
+            ETag: indexEtag
           }
         });
       } catch (err) {
@@ -3152,13 +3226,20 @@ export function setupAppProtocolHandler(): void {
 
     const absoluteFilePath = path.resolve(RENDERER_DIST_DIR, relativePath);
 
-    // MW-113: the former fs.existsSync probe + readFileSync pair collapsed
-    // into one async read with errno classification — ENOENT takes the SPA
-    // fallback exactly as the exists===false arm did; a directory or a
-    // permission error falls to the 500 arm exactly as the old
-    // exists-then-throw race did. One stat fewer, no TOCTOU window.
+    // MW-113 [review windows__crossfe 5], ordered stat-then-read since
+    // review r1: every fs touch here is async, and the ENOENT classification
+    // below answers an extension-bearing miss with an honest 404
+    // (phlix-windows-008 / S-win-009 — the old silent SPA fallback turned a
+    // renamed chunk into a poisoned module script); a directory or a
+    // permission error falls to the 500 arm. The leading stat is NOT the
+    // retired existsSync probe: its failure never refuses the read, it only
+    // means the digest is uncached and no windowed read is possible. The
+    // ORDER is the point — bytes fetched between two mtimes can cache their
+    // digest under the OLDER mtime (self-healing at the next stat), where
+    // read-then-stat could cache an OLD digest under the NEW mtime and serve
+    // it as fresh. One stat, before the bytes: no poisoned-window claim left
+    // in this comment.
     try {
-      const fileContent = await fs.promises.readFile(absoluteFilePath);
       const ext = path.extname(absoluteFilePath).toLowerCase();
       const mimeTypes: Record<string, string> = {
         '.js': 'application/javascript',
@@ -3177,25 +3258,90 @@ export function setupAppProtocolHandler(): void {
         '.ico': 'image/x-icon'
       };
       const contentType = mimeTypes[ext] || 'application/octet-stream';
-      // phlix-windows-008 (S-win-009): mtime rides the ETag cache key. A stat
-      // that fails (the file raced away between read and stat, or a test-mock
-      // surface with no such path) is not a reason to refuse the bytes we
-      // already hold — it just means this digest is uncached.
+      // WIN-40: Vite emits content-hashed filenames under assets/ — safe to
+      // cache forever. Only those files carry validators, so only they take
+      // the cache probe, the 304 arm and the windowed read below.
+      const isAsset = relativePath.startsWith('assets/');
+
       let mtimeMs: number | null = null;
+      let sizeBytes: number | null = null;
       try {
-        mtimeMs = (await fs.promises.stat(absoluteFilePath)).mtimeMs;
+        const st = await fs.promises.stat(absoluteFilePath);
+        mtimeMs = st.mtimeMs;
+        sizeBytes = Number.isFinite(st.size) ? st.size : null;
       } catch {
         mtimeMs = null;
+        sizeBytes = null;
       }
-      const cacheHeaders: Record<string, string> = relativePath.startsWith('assets/')
-        ? {
-            // WIN-40: Vite emits content-hashed filenames under assets/ — safe
-            // to cache forever; the byte-derived ETag (windows-008: computed
-            // once per path+mtime, not once per request) lets revalidation 304.
-            'Cache-Control': 'public, max-age=31536000, immutable',
-            ETag: appEtagFor(absoluteFilePath, fileContent, mtimeMs)
+
+      const inm = request.headers?.get('if-none-match') ?? null;
+      const ifRange = request.headers?.get('if-range') ?? null;
+      const cachedEtag = isAsset ? appEtagCached(absoluteFilePath, mtimeMs) : null;
+
+      if (cachedEtag !== null && appValidatorsMatch(inm, cachedEtag)) {
+        return appNotModified(cachedEtag, APP_ASSET_CACHE_CONTROL);
+      }
+
+      // phlix-windows-046 (S-win-009 review r1): the windowed read — a range
+      // over a WARM asset moves exactly the requested bytes (fs.promises.open
+      // + positioned filehandle.read) instead of allocating the whole file in
+      // the browser process, which is what windows-046's "large local/seek
+      // flows" harm actually needs. Warm-only because the 206 must carry the
+      // representation's validator (and If-Range must be checkable against
+      // it), and a cold file needs the full read anyway to derive the digest
+      // once per (path, mtime). RFC 7233 §3.2: a Range whose If-Range does
+      // not match the current representation MUST be ignored — fall through
+      // to the full 200 below, never a 206 of bytes from another copy. A
+      // date-form If-Range can never match (this handler emits no
+      // Last-Modified), so it lands on the ignore side too — the safe one.
+      if (
+        cachedEtag !== null &&
+        sizeBytes !== null &&
+        (ifRange === null || ifRange === cachedEtag)
+      ) {
+        const range = parseByteRange(request.headers?.get('range') ?? null, sizeBytes);
+        if (range) {
+          const length = range.end - range.start + 1;
+          const window = Buffer.allocUnsafe(length);
+          let handle: Awaited<ReturnType<typeof fs.promises.open>> | undefined;
+          try {
+            handle = await fs.promises.open(absoluteFilePath, 'r');
+            const { bytesRead } = await handle.read(window, 0, length, range.start);
+            if (bytesRead === length) {
+              return new Response(window.subarray(0, length), {
+                status: 206,
+                headers: {
+                  'Content-Type': contentType,
+                  'Content-Security-Policy': APP_FRAME_CSP,
+                  'Accept-Ranges': 'bytes',
+                  'Cache-Control': APP_ASSET_CACHE_CONTROL,
+                  ETag: cachedEtag,
+                  'Content-Range': `bytes ${range.start}-${range.end}/${sizeBytes}`
+                }
+              });
+            }
+            // Short read = the file shrank under us; the full read below
+            // re-measures and answers honestly from the bytes it holds.
+          } catch {
+            // raced away or unreadable — the full read below classifies the
+            // errno exactly as the non-range path has always done.
+          } finally {
+            try {
+              await handle?.close();
+            } catch {
+              // fd already gone — nothing to refuse over.
+            }
           }
-        : {};
+        }
+      }
+
+      const fileContent = await fs.promises.readFile(absoluteFilePath);
+      const etag = isAsset ? appEtagFor(absoluteFilePath, fileContent, mtimeMs) : null;
+      if (etag !== null && appValidatorsMatch(inm, etag)) {
+        return appNotModified(etag, APP_ASSET_CACHE_CONTROL);
+      }
+      const cacheHeaders: Record<string, string> =
+        etag !== null ? { 'Cache-Control': APP_ASSET_CACHE_CONTROL, ETag: etag } : {};
       const headers: Record<string, string> = {
         'Content-Type': contentType,
         'Content-Security-Policy': APP_FRAME_CSP,
@@ -3206,7 +3352,9 @@ export function setupAppProtocolHandler(): void {
         ...cacheHeaders
       };
       const range = parseByteRange(request.headers?.get('range') ?? null, fileContent.length);
-      if (range) {
+      // Cold-digest range arm: the full read is already in hand, so the 206
+      // slices it. Same If-Range law as the windowed arm above.
+      if (range && (ifRange === null || (etag !== null && ifRange === etag))) {
         return new Response(fileContent.subarray(range.start, range.end + 1), {
           status: 206,
           headers: {

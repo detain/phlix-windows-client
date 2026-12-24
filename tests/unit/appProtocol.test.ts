@@ -10,8 +10,17 @@
  *    extensionless SPA fallback keeps serving index.html (pin flip lives in
  *    protocolHandler.test.ts; the rider pins here);
  *  - the boot document ships no-cache validators (Cache-Control: no-cache +
- *    byte-derived ETag) so the documented revalidation story is true;
- *  - Range requests get 206 partial bodies with Content-Range;
+ *    byte-derived ETag) AND answers a matching If-None-Match with a bodyless
+ *    304 — the arm review r1 demanded for the documented revalidation to be
+ *    real rather than a full round-trip;
+ *  - Range requests get 206 partial bodies with Content-Range, an If-Range
+ *    that no longer matches the current digest is IGNORED (RFC 7233 §3.2 →
+ *    full 200, never foreign bytes), and a range over a digest-warm asset
+ *    moves only the requested window (fs.promises.open + positioned read —
+ *    windows-046's named harm was the whole-file allocation per seek);
+ *  - the 64-entry cache cap is pinned executably: the 65th distinct path
+ *    evicts the first, so its reuse probe reddens (review r1: an undriven
+ *    eviction branch is a cap that silently rots);
  *  - the app scheme is registered with stream:true (windows-046: without it
  *    Chromium buffers whole bodies and Range is meaningless over app://).
  *
@@ -165,7 +174,7 @@ vi.mock('crypto', async (importOriginal) => {
   };
 });
 
-const { setupAppProtocolHandler, PROD_BOOT_URL, parseByteRange } = await import('../../src/main/index');
+const { setupAppProtocolHandler, PROD_BOOT_URL, parseByteRange, APP_ETAG_CACHE_MAX } = await import('../../src/main/index');
 
 /** Real sha1 hex digest (quoted form) computed OUTSIDE the probe counter. */
 function sha1Tag(bytes: Buffer): string {
@@ -186,29 +195,71 @@ beforeEach(() => {
 });
 
 /**
- * Serve a fake content-hashed asset: readFile hands back `bytes` and stat
- * reports the live value of `mtime` (mutable so a test can "edit" the file).
- * Everything else falls through to the real fs (the SPA fallback and the
- * document pins need the real src/renderer/index.html).
+ * Serve a fake content-hashed asset: readFile hands back `bytes`, stat
+ * reports the live value of `mtime` (mutable so a test can "edit" the file)
+ * and open hands back a positioned-read handle over the same bytes — the
+ * windowed 206 arm's surface. `stats` counts which surface each request
+ * moved bytes through, which is how the windowed-read pin proves the full
+ * readFile did NOT run. Everything else falls through to the real fs (the
+ * SPA fallback and the document pins need the real src/renderer/index.html).
  */
-function fakeAsset(bytes: Buffer, mtime: { value: number | null }): { url: string; name: string; restore: () => void } {
+function fakeAsset(bytes: Buffer, mtime: { value: number | null }): {
+  url: string;
+  name: string;
+  stats: { readFile: number; open: number };
+  restore: () => void;
+} {
   const name = `hashed-${Math.random().toString(36).slice(2)}.js`;
+  const isMine = (p: unknown) => String(p).replace(/\\/g, '/').endsWith(`/assets/${name}`);
   const realRead = fsPromises.readFile.bind(fsPromises);
   const realStat = fsPromises.stat.bind(fsPromises);
-  const readSpy = vi.spyOn(fsPromises, 'readFile').mockImplementation(((p: unknown, ...rest: unknown[]) =>
-    String(p).replace(/\\/g, '/').endsWith(`/assets/${name}`)
-      ? Promise.resolve(bytes)
-      : (realRead as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsPromises.readFile);
+  const realOpen = fsPromises.open.bind(fsPromises);
+  const stats = { readFile: 0, open: 0 };
+  const readSpy = vi.spyOn(fsPromises, 'readFile').mockImplementation(((p: unknown, ...rest: unknown[]) => {
+    if (!isMine(p)) {
+      return (realRead as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }
+    stats.readFile++;
+    return Promise.resolve(bytes);
+  }) as typeof fsPromises.readFile);
   const statSpy = vi.spyOn(fsPromises, 'stat').mockImplementation(((p: unknown, ...rest: unknown[]) => {
-    if (!String(p).replace(/\\/g, '/').endsWith(`/assets/${name}`)) {
+    if (!isMine(p)) {
       return (realStat as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
     }
     if (mtime.value === null) {
       return Promise.reject(Object.assign(new Error('ENOENT: no such file, stat'), { code: 'ENOENT' }));
     }
-    return Promise.resolve({ mtimeMs: mtime.value });
+    return Promise.resolve({ mtimeMs: mtime.value, size: bytes.length });
   }) as unknown as typeof fsPromises.stat);
-  return { url: `app://-/app/assets/${name}`, name, restore: () => { readSpy.mockRestore(); statSpy.mockRestore(); } };
+  const openSpy = vi.spyOn(fsPromises, 'open').mockImplementation(((p: unknown, ...rest: unknown[]) => {
+    if (!isMine(p)) {
+      return (realOpen as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }
+    stats.open++;
+    return Promise.resolve(fakeHandle(bytes));
+  }) as unknown as typeof fsPromises.open);
+  return {
+    url: `app://-/app/assets/${name}`,
+    name,
+    stats,
+    restore: () => {
+      readSpy.mockRestore();
+      statSpy.mockRestore();
+      openSpy.mockRestore();
+    }
+  };
+}
+
+/** FileHandle stand-in: a positioned read over `bytes`, nothing else. */
+function fakeHandle(bytes: Buffer) {
+  return {
+    read: (buffer: Buffer, offset: number, length: number, position: number) => {
+      const slice = bytes.subarray(position, position + length);
+      slice.copy(buffer, offset, 0, slice.length);
+      return Promise.resolve({ bytesRead: slice.length, buffer });
+    },
+    close: () => Promise.resolve()
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -273,6 +324,89 @@ describe('S-win-009 windows-008 — ETag cache probe (sha1 once per path+mtime)'
     }
   });
 
+  it('the 64-entry cap evicts oldest-inserted: the 65th path reddens the first path\'s reuse probe (review r1)', async () => {
+    // The cap is law the commit message sells ("capped (64-entry,
+    // oldest-evicted) map") — an undriven eviction branch is a cap a later
+    // edit can drop or mis-size without the suite noticing. Every cold path
+    // hashes once; after the 65th insert, the FIRST is evicted (its rehash
+    // probe reddens) while the newest entries stay warm.
+    const names = Array.from(
+      { length: APP_ETAG_CACHE_MAX + 1 },
+      (_, i) => `hashed-cap${i}-${Math.random().toString(36).slice(2)}.js`
+    );
+    const bytes = Buffer.from('cap-probe-body');
+    const mtimeMs = 1_700_000_000_020;
+    const isMine = (p: unknown) => names.some((n) => String(p).replace(/\\/g, '/').endsWith(`/assets/${n}`));
+    const realRead = fsPromises.readFile.bind(fsPromises);
+    const realStat = fsPromises.stat.bind(fsPromises);
+    const readSpy = vi.spyOn(fsPromises, 'readFile').mockImplementation(((p: unknown, ...rest: unknown[]) =>
+      isMine(p)
+        ? Promise.resolve(bytes)
+        : (realRead as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsPromises.readFile);
+    const statSpy = vi.spyOn(fsPromises, 'stat').mockImplementation(((p: unknown, ...rest: unknown[]) =>
+      isMine(p)
+        ? Promise.resolve({ mtimeMs, size: bytes.length })
+        : (realStat as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as unknown as typeof fsPromises.stat);
+    try {
+      cryptoProbe.calls = 0;
+      for (const name of names) {
+        const response = await handler()({ url: `app://-/app/assets/${name}` });
+        expect(response.status).toBe(200);
+      }
+      expect(cryptoProbe.calls, 'every cold path hashes exactly once').toBe(names.length);
+
+      cryptoProbe.calls = 0;
+      const evicted = await handler()({ url: `app://-/app/assets/${names[0]}` });
+      expect(evicted.status).toBe(200);
+      expect(cryptoProbe.calls, `APP_ETAG_CACHE_MAX (${APP_ETAG_CACHE_MAX}) eviction dropped — the map grew unbounded`).toBe(1);
+
+      cryptoProbe.calls = 0;
+      await handler()({ url: `app://-/app/assets/${names[names.length - 1]}` });
+      expect(cryptoProbe.calls, 'the newest entries must survive the eviction').toBe(0);
+    } finally {
+      readSpy.mockRestore();
+      statSpy.mockRestore();
+    }
+  });
+
+  it('a matching If-None-Match on a warm asset earns a bodyless 304 with no read at all (review r1)', async () => {
+    const bytes = Buffer.from('revalidate-me');
+    const mtime = { value: 1_700_000_000_011 };
+    const asset = fakeAsset(bytes, mtime);
+    try {
+      const warm = await handler()({ url: asset.url });
+      expect(warm.status).toBe(200);
+      const etag = warm.headers.get('ETag');
+      expect(etag).toBe(sha1Tag(bytes));
+      const readsAfterWarm = asset.stats.readFile;
+
+      const revalidated = await handler()({
+        url: asset.url,
+        headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? etag : null) }
+      });
+      expect(revalidated.status).toBe(304);
+      expect(revalidated.headers.get('ETag')).toBe(etag);
+      expect(revalidated.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+      // M11: a 304 is still an app:// answer — the framing law rides it.
+      expect(revalidated.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'");
+      expect(await revalidated.text()).toBe('');
+      // The saving itself: the warm validator answered without moving body
+      // bytes through ANY surface.
+      expect(asset.stats.readFile, 'a 304 must not re-read the body').toBe(readsAfterWarm);
+      expect(asset.stats.open, 'a 304 must not open a read window').toBe(0);
+
+      // A stale validator matches nothing: full 200, full body, as before.
+      const stale = await handler()({
+        url: asset.url,
+        headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? '"not-the-current-digest"' : null) }
+      });
+      expect(stale.status).toBe(200);
+      expect(Buffer.from(await stale.arrayBuffer()).toString()).toBe('revalidate-me');
+    } finally {
+      asset.restore();
+    }
+  });
+
   it('non-assets/ files carry no cache validators, assets/ keep immutable (WIN-40 law intact)', async () => {
     const bytes = Buffer.from('plain-body');
     const mtime = { value: 1_700_000_000_003 };
@@ -311,6 +445,46 @@ describe('S-win-009 windows-008 — document validators, honest 404, kept fallba
     expect(response.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'");
   });
 
+  it('the boot document answers a matching If-None-Match with a bodyless 304 (review r1)', async () => {
+    // First use warms the validator; the revalidation arm must then answer
+    // 304 — the whole point of shipping no-cache + ETag, and the promise
+    // review r1 found missing from the code.
+    const warm = await handler()({ url: PROD_BOOT_URL });
+    expect(warm.status).toBe(200);
+    const etag = warm.headers.get('ETag');
+    expect(etag).not.toBeNull();
+
+    const revalidated = await handler()({
+      url: PROD_BOOT_URL,
+      headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? etag : null) }
+    });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get('ETag')).toBe(etag);
+    expect(revalidated.headers.get('Cache-Control')).toBe('no-cache');
+    expect(revalidated.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'");
+    expect(await revalidated.text()).toBe('');
+
+    // Weak-form and '*' revalidation match the strong digest per RFC 7232 §3.
+    const weak = await handler()({
+      url: PROD_BOOT_URL,
+      headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? `W/${etag}` : null) }
+    });
+    expect(weak.status).toBe(304);
+    const star = await handler()({
+      url: PROD_BOOT_URL,
+      headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? '*' : null) }
+    });
+    expect(star.status).toBe(304);
+
+    // A stale validator gets the full document back, as before.
+    const stale = await handler()({
+      url: PROD_BOOT_URL,
+      headers: { get: (name) => (name.toLowerCase() === 'if-none-match' ? '"old-digest"' : null) }
+    });
+    expect(stale.status).toBe(200);
+    expect(await stale.text()).toContain('<!DOCTYPE html>');
+  });
+
   it('extensionless deep routes still get the index.html SPA fallback', async () => {
     const response = await handler()({ url: 'app://-/app/player/3/episode/7' });
     expect(response.status).toBe(200);
@@ -335,7 +509,8 @@ describe('S-win-009 windows-008 — document validators, honest 404, kept fallba
 });
 
 // ---------------------------------------------------------------------------
-// windows-046: stream privilege + Range → 206
+// windows-046: stream privilege + Range → 206 (+ review r1: If-Range law,
+// windowed read over a digest-warm asset)
 // ---------------------------------------------------------------------------
 describe('S-win-009 windows-046 — stream privilege + Range/206', () => {
   it('the app scheme is registered with stream:true alongside the founding privileges', () => {
@@ -421,6 +596,87 @@ describe('S-win-009 windows-046 — stream privilege + Range/206', () => {
         expect(response.status, header).toBe(200);
         expect(response.headers.get('Content-Range'), header).toBeNull();
       }
+    } finally {
+      asset.restore();
+    }
+  });
+
+  it('a range over a digest-warm asset moves ONLY the window — no full-file read (review r1: windows-046 named harm)', async () => {
+    // windows-046's finding indicts the handler reading the full body for
+    // every seek. Once the file's digest is cached (the second and later
+    // requests for a path), the 206 arm reads its bytes through
+    // fs.promises.open + a positioned filehandle.read — the whole-file
+    // readFile must not run at all on that leg.
+    const bytes = Buffer.from('0123456789'.repeat(100)); // 1000 bytes
+    const mtime = { value: 1_700_000_000_010 };
+    const asset = fakeAsset(bytes, mtime);
+    try {
+      const warm = await handler()({ url: asset.url });
+      expect(warm.status).toBe(200);
+      expect(asset.stats.readFile).toBe(1);
+      expect(asset.stats.open).toBe(0);
+
+      const partial = await handler()({
+        url: asset.url,
+        headers: { get: (name) => (name.toLowerCase() === 'range' ? 'bytes=200-299' : null) }
+      });
+      expect(partial.status).toBe(206);
+      expect(partial.headers.get('Content-Range')).toBe('bytes 200-299/1000');
+      expect(partial.headers.get('ETag')).toBe(warm.headers.get('ETag'));
+      expect(Buffer.from(await partial.arrayBuffer()).toString()).toBe('0123456789'.repeat(10));
+      // The proof the full body was never allocated for this request:
+      expect(asset.stats.open, 'the warm 206 must read through open+positioned read').toBe(1);
+      expect(asset.stats.readFile, 'a warm range hit must NOT re-read the whole file').toBe(1);
+    } finally {
+      asset.restore();
+    }
+  });
+
+  it('a stale If-Range is ignored: full 200 body, never a 206 of foreign bytes (RFC 7233 §3.2, review r1)', async () => {
+    const bytes = Buffer.from('if-range-current-representation');
+    const mtime = { value: 1_700_000_000_012 };
+    const asset = fakeAsset(bytes, mtime);
+    try {
+      const warm = await handler()({ url: asset.url });
+      const etag = warm.headers.get('ETag');
+
+      // The client holds a DIFFERENT copy (its validator no longer matches):
+      // Range must be ignored outright — a 206 here would splice bytes that
+      // do not belong to the client's baseline.
+      const stale = await handler()({
+        url: asset.url,
+        headers: {
+          get: (name) =>
+            name.toLowerCase() === 'range' ? 'bytes=0-4' : name.toLowerCase() === 'if-range' ? '"digest-the-client-lost"' : null
+        }
+      });
+      expect(stale.status).toBe(200);
+      expect(stale.headers.get('Content-Range')).toBeNull();
+      expect(Buffer.from(await stale.arrayBuffer()).toString()).toBe('if-range-current-representation');
+
+      // A date-form If-Range can never match (the handler emits no
+      // Last-Modified): same ignore posture.
+      const dated = await handler()({
+        url: asset.url,
+        headers: {
+          get: (name) =>
+            name.toLowerCase() === 'range' ? 'bytes=0-4' : name.toLowerCase() === 'if-range' ? 'Wed, 21 Oct 2015 07:28:00 GMT' : null
+        }
+      });
+      expect(dated.status).toBe(200);
+      expect(dated.headers.get('Content-Range')).toBeNull();
+
+      // A matching If-Range keeps the 206.
+      const fresh = await handler()({
+        url: asset.url,
+        headers: {
+          get: (name) =>
+            name.toLowerCase() === 'range' ? 'bytes=0-4' : name.toLowerCase() === 'if-range' ? etag : null
+        }
+      });
+      expect(fresh.status).toBe(206);
+      expect(fresh.headers.get('Content-Range')).toBe('bytes 0-4/31');
+      expect(Buffer.from(await fresh.arrayBuffer()).toString()).toBe('if-ra');
     } finally {
       asset.restore();
     }
