@@ -74,6 +74,7 @@ export const WIN_IT = {
     enterPip: 'Attiva picture-in-picture',
     exitPip: 'Esci dal picture-in-picture',
     titlePip: 'Picture-in-picture',
-    titlePipExit: 'Esci dal PiP'
+    titlePipExit: 'Esci dal PiP',
+    pipFailed: 'Impossibile avviare la picture-in-picture'
   }
 } satisfies WindowOwnCatalog;

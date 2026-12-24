@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { mount, flushPromises } from '@vue/test-utils';
 import { reactive, nextTick } from 'vue';
 import log from 'electron-log';
+import { tWin } from '@/i18n/windows-own';
 import PiPButton, { peekPiPVideoCache } from '@/components/PiPButton';
 
 // electron-log is module-mocked repo-style so the auto-PiP rejection paths can
@@ -476,5 +477,300 @@ describe('PiPButton auto-PiP rejection classes (phlix-windows-051)', () => {
     expect(requestMock, 'cleared preference: no further auto-PiP attempts').toHaveBeenCalledTimes(1);
 
     wrapper.unmount();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-011 (findings windows-010 + windows-068).
+//
+// windows-010: the auto-arm check ran ONLY on the `playing` edge, and
+// getActiveVideo() answers null for an element that has not attached (or is
+// still readyState 0). The vendored player mounts its <video> a beat AFTER the
+// store flips to playing, so the one edge that mattered arrived, found nothing
+// to pop, and nothing ever re-ran the check — the saved opt-in sat there
+// unfulfilled with no retry, on exactly the sessions the user set it up for.
+// Law now: the attempt re-runs on every availability signal — the play edge,
+// the item watch, mount, and the element's own play/loadeddata events (heard at
+// the document in the CAPTURE phase, which is what lets a listener registered
+// before the element existed still see them: neither event bubbles). And the
+// preference never leaves the mount orphaned — it is either fulfilled (the PiP
+// window is live) or gone.
+//
+// windows-068: a manual click the browser rejected printed nothing the user
+// could see (log.warn only). Law now: a transient visible notice.
+// ---------------------------------------------------------------------------
+describe('PiPButton auto-arm reliability + click feedback (windows-010/068)', () => {
+  const STORAGE_KEY = 'phlix-pip-enabled';
+  const NOTICE_MS = 5000;
+  let querySpy: ReturnType<typeof vi.spyOn> | undefined;
+
+  function supportPiP(): void {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'pictureInPictureElement', { value: null, writable: true, configurable: true });
+  }
+
+  /** The real signature the component calls (vue-tsc -p tsconfig.test.json). */
+  type PipRequest = () => Promise<PictureInPictureWindow>;
+
+  /** A jsdom <video> with the browser entry point the component calls. */
+  function makeVideo(
+    request: PipRequest = () => Promise.resolve({} as PictureInPictureWindow)
+  ): HTMLVideoElement & { requestPictureInPicture: Mock<PipRequest> } {
+    const v = document.createElement('video') as HTMLVideoElement & {
+      requestPictureInPicture: Mock<PipRequest>;
+    };
+    Object.defineProperty(v, 'readyState', { value: 4, configurable: true });
+    v.requestPictureInPicture = vi.fn(request);
+    return v;
+  }
+
+  /**
+   * setImmediate is faked under vi.useFakeTimers(), so vitest's flushPromises
+   * would never settle — drain the microtask queue by hand instead (Vue's
+   * nextTick is promise-based and is unaffected by the timer mock).
+   */
+  async function drainMicrotasks(): Promise<void> {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  }
+
+  /**
+   * Every mount this spec makes is tracked so afterEach can tear it down: a
+   * test that fails BEFORE its own unmount would otherwise leave the instance
+   * live, still watching the shared reactive store, firing auto-PiP attempts
+   * into the NEXT test's video (measured: a red run counted 2 requests where
+   * the law says 1). The store mock is module-level, so a leaked instance is a
+   * leak into every later spec in the file.
+   */
+  const live = new Set<ReturnType<typeof mount>>();
+
+  function mountPip(): ReturnType<typeof mount> {
+    const w = mount(PiPButton, { global: { stubs: { teleport: true } } });
+    live.add(w);
+    return w;
+  }
+
+  function release(w: ReturnType<typeof mount>): void {
+    live.delete(w);
+    try {
+      w.unmount();
+    } catch {
+      // Already torn down by a failing path — nothing to assert against.
+    }
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockPlayer.playing = false;
+    mockPlayer.current = null;
+    document.body.innerHTML = '';
+    vi.mocked(log.warn).mockClear();
+  });
+
+  afterEach(() => {
+    for (const w of [...live]) release(w);
+    querySpy?.mockRestore();
+    querySpy = undefined;
+    document.body.innerHTML = '';
+    Object.defineProperty(document, 'pictureInPictureElement', { value: null, writable: true, configurable: true });
+    vi.useRealTimers();
+  });
+
+  it('re-runs the auto-arm when the <video> attaches late — loadeddata (windows-010)', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    const video = makeVideo();
+
+    // Mount with NO video in the document: the play edge and the mount check
+    // can only find nothing, and pre-cure that was the end of the story.
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(null);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'late-1', name: 'late-1', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await flushPromises();
+
+    expect(video.requestPictureInPicture, 'nothing to pop at mount: no attempt yet').not.toHaveBeenCalled();
+
+    // The player attaches the element a beat later and it starts loading.
+    document.body.appendChild(video);
+    querySpy.mockReturnValue(video);
+    video.dispatchEvent(new Event('loadeddata'));
+    await flushPromises();
+
+    expect(
+      video.requestPictureInPicture,
+      'the late-attaching element must re-trigger the saved auto-PiP attempt'
+    ).toHaveBeenCalledTimes(1);
+
+    release(wrapper);
+  });
+
+  it('re-runs the auto-arm when the <video> attaches late — play (windows-010)', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    const video = makeVideo();
+
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(null);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'late-2', name: 'late-2', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await flushPromises();
+
+    document.body.appendChild(video);
+    querySpy.mockReturnValue(video);
+    video.dispatchEvent(new Event('play'));
+    await flushPromises();
+
+    expect(
+      video.requestPictureInPicture,
+      'a late element that starts playing must be popped without another store edge'
+    ).toHaveBeenCalledTimes(1);
+
+    release(wrapper);
+  });
+
+  it('attaches the enter/leave listeners to a late element too (windows-010)', async () => {
+    supportPiP();
+    const video = makeVideo();
+    const addSpy = vi.spyOn(video, 'addEventListener');
+
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(null);
+    mockPlayer.current = { id: 'late-3', name: 'late-3', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    expect(addSpy, 'no element existed at mount').not.toHaveBeenCalled();
+
+    // Quiesce the still-mounted instances of earlier specs before measuring:
+    // they watch the same module-level store mock, so an item change while the
+    // lookup still answers null makes them re-resolve (to nothing) and the
+    // clear below leaves the spy counting ONLY this mount's late attach.
+    mockPlayer.current = { id: 'late-3-idle', name: 'late-3-idle', type: 'movie', poster_url: null };
+    await nextTick();
+    addSpy.mockClear();
+
+    document.body.appendChild(video);
+    querySpy.mockReturnValue(video);
+    video.dispatchEvent(new Event('loadeddata'));
+    await nextTick();
+
+    expect(addSpy).toHaveBeenCalledWith('enterpictureinpicture', expect.any(Function));
+    expect(addSpy).toHaveBeenCalledWith('leavepictureinpicture', expect.any(Function));
+
+    release(wrapper);
+  });
+
+  it('drops an unfulfilled opt-in on unmount instead of orphaning it (windows-010)', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    // The attempt fires and is rejected TRANSIENTLY: the 051 retry law keeps the
+    // preference alive across plays — but the mount itself is going away.
+    const video = makeVideo(() => Promise.reject(new DOMException('window not focused', 'NotAllowedError')));
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'orphan', name: 'orphan', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await flushPromises();
+
+    expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(STORAGE_KEY), 'a rejected play keeps the opt-in (051 law)').toBe('true');
+    expect(
+      wrapper.find('.pip-notice').exists(),
+      'an AUTO rejection stays log-only — the notice belongs to the user’s own click'
+    ).toBe(false);
+
+    release(wrapper);
+
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'windows-010: an opt-in this mount never fulfilled must not survive it'
+    ).toBeNull();
+  });
+
+  it('keeps the opt-in it FULFILLED: unmounting while the PiP window is open is not an opt-out (windows-010)', async () => {
+    supportPiP();
+    localStorage.setItem(STORAGE_KEY, 'true');
+    const video = makeVideo();
+    // Already in PiP when the overlay (re)mounts: the promise was kept.
+    Object.defineProperty(document, 'pictureInPictureElement', { value: video, writable: true, configurable: true });
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'fulfilled', name: 'fulfilled', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await nextTick();
+
+    expect(video.requestPictureInPicture, 'already in PiP: nothing to re-request').not.toHaveBeenCalled();
+
+    release(wrapper);
+
+    expect(
+      localStorage.getItem(STORAGE_KEY),
+      'README law: the PiP choice persists across sessions — a fulfilled opt-in survives teardown'
+    ).toBe('true');
+  });
+
+  it('a rejected manual click surfaces a transient user-visible notice (windows-068)', async () => {
+    vi.useFakeTimers();
+    supportPiP();
+    const video = makeVideo(() => Promise.reject(new DOMException('no user activation', 'NotAllowedError')));
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'click-1', name: 'click-1', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await nextTick();
+
+    await wrapper.find('button.pip-button').trigger('click');
+    await drainMicrotasks();
+
+    const notice = wrapper.find('.pip-notice');
+    expect(notice.exists(), 'windows-068: the click failed — the user must be told on screen').toBe(true);
+    expect(notice.attributes('role'), 'a notice is announced, not painted').toBe('status');
+    expect(notice.text(), 'the copy is catalog-owned (M-WINDOWS-11), never a hardcoded literal').toBe(
+      tWin('overlay.pipFailed')
+    );
+    expect(notice.text()).not.toBe('');
+
+    // Transient: it retires itself rather than haunting the overlay.
+    vi.advanceTimersByTime(NOTICE_MS + 100);
+    await nextTick();
+    expect(wrapper.find('.pip-notice').exists(), 'the notice fades on its own').toBe(false);
+
+    release(wrapper);
+  });
+
+  it('a click that finds no ready video is reported, not swallowed (windows-068)', async () => {
+    supportPiP();
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(null);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'click-2', name: 'click-2', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await nextTick();
+
+    await wrapper.find('button.pip-button').trigger('click');
+    await flushPromises();
+
+    expect(
+      wrapper.find('.pip-notice').exists(),
+      'the click appeared to do nothing — that IS the finding'
+    ).toBe(true);
+
+    release(wrapper);
+  });
+
+  it('a click that works prints no notice (windows-068)', async () => {
+    supportPiP();
+    const video = makeVideo();
+    querySpy = vi.spyOn(document, 'querySelector').mockReturnValue(video);
+    mockPlayer.playing = true;
+    mockPlayer.current = { id: 'click-3', name: 'click-3', type: 'movie', poster_url: null };
+    const wrapper = mountPip();
+    await nextTick();
+
+    await wrapper.find('button.pip-button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.pip-notice').exists(), 'a click that worked prints no notice').toBe(false);
+    expect(
+      localStorage.getItem('phlix-pip-enabled'),
+      'a successful manual entry still saves the opt-in'
+    ).toBe('true');
+
+    release(wrapper);
   });
 });

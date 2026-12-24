@@ -70,6 +70,7 @@ export const WIN_JA = {
     enterPip: 'ピクチャー・イン・ピクチャーを開始',
     exitPip: 'ピクチャー・イン・ピクチャーを終了',
     titlePip: 'ピクチャー・イン・ピクチャー',
-    titlePipExit: 'PiP 終了'
+    titlePipExit: 'PiP 終了',
+    pipFailed: 'ピクチャー・イン・ピクチャーを開始できませんでした'
   }
 } satisfies WindowOwnCatalog;

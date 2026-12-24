@@ -76,6 +76,7 @@ export const WIN_DE = {
     enterPip: 'Bild-im-Bild aktivieren',
     exitPip: 'Bild-im-Bild beenden',
     titlePip: 'Bild-im-Bild',
-    titlePipExit: 'PiP beenden'
+    titlePipExit: 'PiP beenden',
+    pipFailed: 'Bild-im-Bild konnte nicht gestartet werden'
   }
 } satisfies WindowOwnCatalog;

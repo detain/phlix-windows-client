@@ -531,12 +531,14 @@ describe.skipIf(!SIBLING_PRESENT)(
 // ---------------------------------------------------------------------------
 
 describe('windows-own catalog (nav + boot + overlay) — key-set, baseline, leaks', () => {
-  it('every locale table has EXACTLY the 45 English keys — 17 nav + 13 boot + 3 deeplink + 12 overlay (both directions)', () => {
+  it('every locale table has EXACTLY the 46 English keys — 17 nav + 13 boot + 3 deeplink + 13 overlay (both directions)', () => {
     const reference = keySet(WIN_EN as unknown as Table);
     for (const locale of LOCALES) {
       expect(keySet(WIN_TABLES[locale]), `${locale} key set differs from en`).toBe(reference);
     }
-    expect(EN_WIN.size).toBe(45);
+    // S-win-011 (windows-068) grew the overlay group 12 -> 13 with the
+    // pipFailed notice copy: 45 -> 46.
+    expect(EN_WIN.size).toBe(46);
   });
 
   it('the registry carries precisely the catalog files that exist', () => {

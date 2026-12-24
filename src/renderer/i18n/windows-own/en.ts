@@ -93,6 +93,9 @@ export const WIN_EN = {
     enterPip: 'Enter picture-in-picture',
     exitPip: 'Exit picture-in-picture',
     titlePip: 'Picture-in-Picture',
-    titlePipExit: 'Exit PiP'
+    titlePipExit: 'Exit PiP',
+    // S-win-011 (windows-068): a PiP request the browser rejected used to print
+    // only a log line the user never sees. New copy — no pre-i18n literal.
+    pipFailed: 'Picture-in-picture could not start'
   }
 } as const;

@@ -38,7 +38,9 @@ const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(
 
 const OVERLAY_KEYS = [
   'sleepTimer', 'cancelSleepTimer', 'expiredNotice', 'menuHeading', 'cancelMenuItem',
-  'presetMinutes', 'presetHour', 'presetHours', 'enterPip', 'exitPip', 'titlePip', 'titlePipExit'
+  'presetMinutes', 'presetHour', 'presetHours', 'enterPip', 'exitPip', 'titlePip', 'titlePipExit',
+  // S-win-011 (windows-068): the transient notice a rejected PiP click shows.
+  'pipFailed'
 ] as const;
 
 describe('windows-own overlay catalog (M-WINDOWS-11)', () => {
