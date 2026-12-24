@@ -31,8 +31,13 @@ import PiPButton from './PiPButton';
  * @phlix/ui route for /app/player/:id), never by the presence of params.id —
  * any other route carrying an :id param (media detail, etc.) used to flip the
  * overlay on.
+ *
+ * windows-047 tripwire (S-win-018): exported so tests/unit/routeReachability
+ * .test.ts can pin this constant against the INSTALLED @phlix/ui router — a
+ * re-pin that renames or drops the 'player' route reddens that guard instead
+ * of letting the whole supplement layer go silently dark.
  */
-const PLAYER_ROUTE_NAME = 'player';
+export const PLAYER_ROUTE_NAME = 'player';
 
 /** WIN-51: pointer-idle delay before the overlay column fades out. */
 export const OVERLAY_IDLE_MS = 3000;

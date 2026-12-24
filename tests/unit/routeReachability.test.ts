@@ -16,6 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPhlixApp } from '@phlix/ui';
 import { buildMenu, buildExtraRoutes } from '@/main';
+import { PLAYER_ROUTE_NAME } from '@/components/PlayerSupplement';
 
 // Pages that are intentionally NOT reachable from the menu.
 // Each entry is a route prefix (or full path pattern) + reason.
@@ -84,18 +85,23 @@ const DEEP_LINK_ALLOW_LIST: Array<{ pattern: RegExp; reason: string }> = [
   // Server-mode pages that appear in hub router but are not in hub menu.
   // These are registered by createPhlixApp but are not hub pages - they're
   // either irrelevant in hub context or would redirect to a selected server.
-  // phlix-windows-027 currency note (v1.0.3; census RE-CONFIRMED at v1.1.0, 2026-12-12): the books/audiobooks/photo-albums
-  // rows below are INERT at this pin — the shell registers none of those routes
-  // in either mode, and buildMenu no longer advertises them (dead nav removed;
+  // phlix-windows-027 currency note (v1.0.3; census RE-CONFIRMED at v1.1.0,
+  // 2026-12-12; RE-DERIVED at the installed v1.1.1 pin for windows-076 /
+  // S-win-018, 2026-12-24): the books/audiobooks/photo-albums rows that used
+  // to sit below were INERT — the shell registers none of those routes in
+  // either mode, and buildMenu no longer advertises them (dead nav removed;
   // the nav-liveness guard at the bottom of this file enforces the class).
-  // Kept as forward-looking allowances in case upstream re-registers them
-  // without a menu entry; drop them if that never materializes.
+  // The v1.1.1 re-derivation confirmed the forward-looking re-registration
+  // never materialized, so those rows are dropped exactly as the old note
+  // directed. If a future re-pin registers /app/books, /app/audiobooks or
+  // /app/photo/albums without a menu entry, the reachability guard reddens
+  // and a fresh evidence-backed row goes in then. /app/search is likewise
+  // absent from the pinned ui entirely (zero 'app/search' strings in the
+  // installed dist) — any search-parity gap is upstream @phlix/ui work, not
+  // a desktop-side omission.
   { pattern: /^\/app\/settings$/, reason: 'server settings page, not a hub navigation target' },
   { pattern: /^\/app\/mcp-tokens$/, reason: 'hub MCP tokens page, exposed via mcpTokensMenuItem in hub web-ui only' },
   { pattern: /^\/app\/music$/, reason: 'music page is server-mode, hub has no music libraries' },
-  { pattern: /^\/app\/books$/, reason: 'books page is server-mode, hub has no book libraries' },
-  { pattern: /^\/app\/audiobooks$/, reason: 'audiobooks page is server-mode, hub has no audiobook libraries' },
-  { pattern: /^\/app\/photo\/albums$/, reason: 'photo albums page is server-mode, hub has no photo libraries' },
 
   // The root /app path is the browse page - in hub mode home is /app/servers
   { pattern: /^\/app$/, reason: 'browse page root, hub uses /app/servers as home instead' },
@@ -226,7 +232,8 @@ describe('route reachability guard', () => {
 // `/app/search` stayed advertised in the server menu after the vendored
 // router stopped carrying them (docs/ui-surface.md flagged DEAD NAV at the
 // v0.98.39 era; at v1.0.3 the live router census convicts a fourth —
-// re-convicted at v1.1.0 (2026-12-12 census: still no route record) —
+// re-convicted at v1.1.0 (2026-12-12 census) and at v1.1.1 (2026-12-24
+// re-derivation, windows-076: still no route record in either mode) —
 // `/app/photo/albums`: the finding's 'photos IS present' note matched only
 // component-internal router.push literals inside dist chunks, never a route
 // record). Extract every nav `to` route and cross-check it against
@@ -288,6 +295,48 @@ describe('nav route liveness guard (phlix-windows-027)', () => {
         `Dead nav routes (advertised by buildMenu, absent from the vendored router — ` +
           `each lands on the catch-all NotFound):\n${dead.join('\n')}`
       ).toHaveLength(0);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// windows-047 [S-win-018] — the ROUTE-NAME tripwire. The guards above are
+// path-shaped; PlayerSupplement gates the whole overlay layer on a route
+// NAME (WIN-36: PLAYER_ROUTE_NAME === 'player'), and the reachability tests
+// never read names, so a re-pin that renames or drops the vendored player
+// route used to disable the supplement layer with nothing reddening. This
+// pin closes that: it reads the LIVE installed @phlix/ui router (the same
+// createPhlixApp inputs boot() uses) and cross-checks the route record at
+// /app/player/:id against the constant the overlay actually gates on.
+// Measured green at the installed pin #v1.1.1 (2026-12-24 census: both
+// modes register /app/player/:id under name 'player'); by design it rotates
+// to measured red on any future re-pin that renames the route — the rename
+// must then either update PLAYER_ROUTE_NAME in the same commit or explain
+// why the overlay gating moves. A stub-rename mutation on either side
+// (constant or vendored record) reddens it.
+// ---------------------------------------------------------------------------
+
+const PLAYER_ROUTE_PATH = '/app/player/:id';
+
+describe('player route-name tripwire (windows-047)', () => {
+  for (const appMode of ['server', 'hub'] as const) {
+    it(`${appMode} mode: the installed @phlix/ui router still names ${PLAYER_ROUTE_PATH} '${PLAYER_ROUTE_NAME}'`, () => {
+      const app = createPhlixApp({
+        app: appMode,
+        apiBase: 'http://localhost:8096',
+        menu: [],
+        extraRoutes: buildExtraRoutes(appMode),
+        requireConnection: true,
+      });
+      const router = app.config.globalProperties.$router as import('vue-router').Router;
+      const record = router.getRoutes().find((r) => r.path === PLAYER_ROUTE_PATH);
+
+      expect(record, `${PLAYER_ROUTE_PATH} vanished from the ${appMode} router`).toBeDefined();
+      expect(
+        record?.name,
+        `vendored ${appMode} router renamed the player route (overlay gates on ` +
+          `PLAYER_ROUTE_NAME='${PLAYER_ROUTE_NAME}' — update it in the same commit)`
+      ).toBe(PLAYER_ROUTE_NAME);
     });
   }
 });

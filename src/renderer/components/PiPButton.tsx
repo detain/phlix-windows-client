@@ -105,8 +105,12 @@ const PiPButton = defineComponent({
   name: 'PiPButton',
   setup() {
     // The pinned @phlix/ui player store exposes a TYPED `current` media item
-    // alongside `playing` (pin #v0.99.22: dist/usePlayerStore-BpohCwDP.js
-    // setup-store return; dist/stores/usePlayerStore.d.ts — Pick list :417).
+    // alongside `playing` (pin #v1.1.1, symbol-form cite per the repo's
+    // coordinates-rot law: dist/stores/usePlayerStore.d.ts declares
+    // `usePlayerStore` as a SetupStoreDefinition whose state object carries
+    // `current: Ref<…>` — :58; the content-hashed runtime chunk at this pin
+    // is dist/usePlayerStore-Bo859OIS.js, and the hash rotates on every
+    // rebuild, so the durable cite is the .d.ts symbol, not a chunk hash).
     // The former `as any` cast claimed `currentItem` existed at runtime but
     // untyped — false on both halves (zero `currentItem` occurrences in any
     // shipped .js/.cjs/.d.ts; the cast was cargo-cult). Typed access from
