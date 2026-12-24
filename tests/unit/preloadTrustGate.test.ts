@@ -34,6 +34,21 @@
  * table, through the argv channel in the wiring legs, and at the main-side
  * conditional in the posture section.
  *
+ * S-win-025 (windows-037 + windows-044) rotates two laws: the dev arm of the
+ * trust table becomes the shared loopback × strict-port law
+ * (src/shared/loopback.ts) fed to this sandboxed script through the window's
+ * additionalArguments — a sandboxed preload's require() resolves nothing
+ * local (probed on Electron 45: `require('./lib/helper')` fails "module not
+ * found" while `require('electron')` works), so main stamps
+ * `--phlix-dev-origins=<origins>` iff the shell is NOT packaged, and the
+ * predicate trusts an http: document only on that list. All three loopback
+ * spellings on the strict port now receive the bridge exactly like the
+ * permission guard already treated them — one law, two sites. An absent
+ * stamp trusts NO http: document (fail closed). And the WIN-S30 launch-bg
+ * injector moves BEHIND the predicate: a foreign in-window page gets an
+ * inert, observer-free preload (the red-first legs in the applyLaunchBg
+ * section).
+ *
  * Mutation law: deleting the gate (always expose), flipping the predicate,
  * or editing the boot-URL posture each reddens named tests below.
  *
@@ -43,8 +58,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { devServerOrigins, PHLIX_DEV_ORIGINS_ARGV_PREFIX } from '../../src/shared/loopback';
 
 const PROJECT_ROOT = resolve(__dirname, '../..');
+
+/** The canonical dev trust set — exactly what main stamps in a dev shell. */
+const DEV_ORIGINS = devServerOrigins();
 
 // ---------------------------------------------------------------------------
 // electron module mock — capture every exposeInMainWorld call the preload
@@ -64,11 +83,13 @@ vi.mock('electron', () => ({
 }));
 
 type PreloadModule = typeof import('../../src/preload/index');
-type PreloadContext = { href: string; isMainFrame: boolean; isPackagedShell?: boolean };
+type PreloadContext = { href: string; isMainFrame: boolean; isPackagedShell?: boolean; devOrigins?: readonly string[] };
 
 let isTrustedPreloadContext: (context: PreloadContext) => boolean;
 let TRUSTED_BOOT_TARGETS: ReadonlyArray<{ protocol: string; host: string }>;
 let PHLIX_PACKAGED_ARGV_FLAG: string;
+let PHLIX_DEV_ORIGINS_ARGV_PREFIX_PRELOAD: string;
+let devOriginsFromArgv: (argv: readonly string[]) => string[];
 
 beforeAll(async () => {
   // Load once in a NEUTRAL context (no window stub, no isMainFrame) — the
@@ -77,13 +98,16 @@ beforeAll(async () => {
   isTrustedPreloadContext = mod.isTrustedPreloadContext;
   TRUSTED_BOOT_TARGETS = mod.TRUSTED_BOOT_TARGETS;
   PHLIX_PACKAGED_ARGV_FLAG = mod.PHLIX_PACKAGED_ARGV_FLAG;
+  PHLIX_DEV_ORIGINS_ARGV_PREFIX_PRELOAD = mod.PHLIX_DEV_ORIGINS_ARGV_PREFIX;
+  devOriginsFromArgv = mod.devOriginsFromArgv;
 });
 
 /** Stub the document/process facts a sandboxed preload can observe. */
 function setPreloadEnv(
   href: string | undefined,
   isMainFrame: boolean | undefined,
-  packagedShell = false
+  packagedShell = false,
+  devOrigins: readonly string[] | undefined = undefined
 ): void {
   const g = globalThis as unknown as { window?: { location?: { href?: string } } };
   if (href === undefined) {
@@ -105,6 +129,16 @@ function setPreloadEnv(
   }
   if (packagedShell) {
     process.argv.push('--phlix-packaged');
+  }
+  // S-win-025 argv channel: same strip-then-plant discipline for the dev
+  // origins stamp (prefix-matched, since the value varies per leg).
+  for (let i = process.argv.length - 1; i >= 0; i--) {
+    if (process.argv[i].startsWith('--phlix-dev-origins=')) {
+      process.argv.splice(i, 1);
+    }
+  }
+  if (devOrigins !== undefined) {
+    process.argv.push(`${PHLIX_DEV_ORIGINS_ARGV_PREFIX}${devOrigins.join(',')}`);
   }
 }
 
@@ -133,11 +167,53 @@ describe('isTrustedPreloadContext (pure trust predicate)', () => {
     expect(isTrustedPreloadContext({ href: 'app://-/app/settings', isMainFrame: true })).toBe(true);
   });
 
-  it('trusts the dev-server document http://localhost:5173', () => {
-    expect(isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true })).toBe(true);
+  it('trusts the dev-server document on EVERY loopback spelling (S-win-025)', () => {
+    // windows-037 cure: the permission guard already admitted these spellings
+    // on the strict port; the preload now consumes the SAME law (main stamps
+    // devServerOrigins() from src/shared/loopback.ts into argv), so a dev
+    // document is privileged at both trust sites or at neither.
     expect(
-      isTrustedPreloadContext({ href: 'http://localhost:5173/src/renderer/main.ts', isMainFrame: true })
+      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })
     ).toBe(true);
+    expect(
+      isTrustedPreloadContext({ href: 'http://localhost:5173/src/renderer/main.ts', isMainFrame: true, devOrigins: DEV_ORIGINS })
+    ).toBe(true);
+    expect(
+      isTrustedPreloadContext({ href: 'http://127.0.0.1:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })
+    ).toBe(true);
+    expect(
+      isTrustedPreloadContext({ href: 'http://127.0.0.1:5173/app/', isMainFrame: true, devOrigins: DEV_ORIGINS })
+    ).toBe(true);
+    expect(
+      isTrustedPreloadContext({ href: 'http://[::1]:5173/app/', isMainFrame: true, devOrigins: DEV_ORIGINS })
+    ).toBe(true);
+    // WHATWG normalization folds every IPv6-loopback writing onto [::1].
+    expect(
+      isTrustedPreloadContext({ href: 'http://[0:0:0:0:0:0:0:1]:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })
+    ).toBe(true);
+  });
+
+  it('S-win-025: an http: document is trusted ONLY against a stamped dev origin list (fail closed)', () => {
+    // No stamp = no dev trust, even for the canonical localhost spelling —
+    // the argv channel is the sole feed, so a shell main never stamped (or a
+    // malformed/absent value) cannot receive the bridge on a loopback page.
+    expect(isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true })).toBe(false);
+    expect(
+      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true, devOrigins: [] })
+    ).toBe(false);
+    // A stamp that does not name the document's origin does not trust it.
+    expect(
+      isTrustedPreloadContext({ href: 'http://127.0.0.1:5173/', isMainFrame: true, devOrigins: ['http://localhost:5173'] })
+    ).toBe(false);
+  });
+
+  it('S-win-025: devOriginsFromArgv parses the stamp, and ignores a missing one', () => {
+    expect(devOriginsFromArgv(['node', 'electron'])).toEqual([]);
+    expect(devOriginsFromArgv([`${PHLIX_DEV_ORIGINS_ARGV_PREFIX}`])).toEqual([]);
+    expect(
+      devOriginsFromArgv([`${PHLIX_DEV_ORIGINS_ARGV_PREFIX}http://a:1, http://b:2 ,,http://c:3`])
+    ).toEqual(['http://a:1', 'http://b:2', 'http://c:3']);
+    expect(devOriginsFromArgv([`${PHLIX_DEV_ORIGINS_ARGV_PREFIX}${DEV_ORIGINS.join(',')}`])).toEqual(DEV_ORIGINS);
   });
 
   it('does NOT trust an attacker-controlled https page (the M10 vector)', () => {
@@ -145,11 +221,19 @@ describe('isTrustedPreloadContext (pure trust predicate)', () => {
     expect(isTrustedPreloadContext({ href: 'http://evil.test/', isMainFrame: true })).toBe(false);
   });
 
-  it('does NOT trust near-miss localhost origins (scheme/port/host all matter)', () => {
-    expect(isTrustedPreloadContext({ href: 'https://localhost:5173/', isMainFrame: true })).toBe(false);
-    expect(isTrustedPreloadContext({ href: 'http://localhost:5174/', isMainFrame: true })).toBe(false);
-    expect(isTrustedPreloadContext({ href: 'http://127.0.0.1:5173/', isMainFrame: true })).toBe(false);
-    expect(isTrustedPreloadContext({ href: 'http://localhost.evil.test:5173/', isMainFrame: true })).toBe(false);
+  it('does NOT trust near-miss origins (scheme/port/host-set all matter)', () => {
+    // Every leg carries the FULL dev stamp — rejection is the scheme/port/
+    // host-set law doing the work, not a missing feed.
+    expect(isTrustedPreloadContext({ href: 'https://localhost:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
+    expect(isTrustedPreloadContext({ href: 'http://localhost:5174/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
+    expect(isTrustedPreloadContext({ href: 'http://localhost.evil.test:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
+    // S-win-025: the loopback SET is closed, not prefix-matched — a host that
+    // merely starts with a loopback spelling is out, and the IPv4-mapped ::1
+    // alias normalizes onto [::ffff:7f00:1], which is untrusted at BOTH
+    // trust sites (the guard's own table pins the same exclusion).
+    expect(isTrustedPreloadContext({ href: 'http://127.0.0.1.evil.test:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
+    expect(isTrustedPreloadContext({ href: 'http://[::ffff:127.0.0.1]:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
+    expect(isTrustedPreloadContext({ href: 'http://[::2]:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })).toBe(false);
   });
 
   it('does NOT trust a foreign host on the app: scheme', () => {
@@ -158,7 +242,7 @@ describe('isTrustedPreloadContext (pure trust predicate)', () => {
 
   it('does NOT trust the trusted origin inside a child frame (main-frame law)', () => {
     expect(isTrustedPreloadContext({ href: 'app://-/app/', isMainFrame: false })).toBe(false);
-    expect(isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: false })).toBe(false);
+    expect(isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: false, devOrigins: DEV_ORIGINS })).toBe(false);
   });
 
   it('does NOT trust file:, javascript:, data: or opaque documents', () => {
@@ -175,19 +259,29 @@ describe('isTrustedPreloadContext (pure trust predicate)', () => {
 
   it('R-WINDOWS-08: a packaged shell denies the dev-server entry but keeps the prod boot', () => {
     expect(
-      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true, isPackagedShell: true })
+      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true, isPackagedShell: true, devOrigins: DEV_ORIGINS })
     ).toBe(false);
     expect(
       isTrustedPreloadContext({
-        href: 'http://localhost:5173/src/renderer/main.ts', isMainFrame: true, isPackagedShell: true,
+        href: 'http://localhost:5173/src/renderer/main.ts', isMainFrame: true, isPackagedShell: true, devOrigins: DEV_ORIGINS,
       })
+    ).toBe(false);
+    // S-win-025: the deny covers EVERY loopback spelling the widened dev arm
+    // now admits — packaged shells reject the whole http: class, not just
+    // the localhost form. The stamp is present in these legs on purpose: the
+    // packaged deny must outrank it (and main never stamps it in that mode).
+    expect(
+      isTrustedPreloadContext({ href: 'http://127.0.0.1:5173/', isMainFrame: true, isPackagedShell: true, devOrigins: DEV_ORIGINS })
+    ).toBe(false);
+    expect(
+      isTrustedPreloadContext({ href: 'http://[::1]:5173/', isMainFrame: true, isPackagedShell: true, devOrigins: DEV_ORIGINS })
     ).toBe(false);
     expect(
       isTrustedPreloadContext({ href: 'app://-/app/', isMainFrame: true, isPackagedShell: true })
     ).toBe(true);
     // The flag is the ONLY difference — same href stays trusted without it.
     expect(
-      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true })
+      isTrustedPreloadContext({ href: 'http://localhost:5173/', isMainFrame: true, devOrigins: DEV_ORIGINS })
     ).toBe(true);
   });
 });
@@ -244,13 +338,27 @@ describe('preload module wiring (fresh evaluation per committed document)', () =
   });
 
   it('exposes the bridge for the dev boot document', async () => {
+    setPreloadEnv('http://localhost:5173/', true, false, DEV_ORIGINS);
+    await loadPreload();
+    expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('S-win-025: the argv stamp is the feed — no stamp, dev boot exposes NOTHING', async () => {
+    // The wiring leg for the fail-closed law: readPreloadContext() finds no
+    // --phlix-dev-origins entry, so the canonical dev URL is inert.
     setPreloadEnv('http://localhost:5173/', true);
+    await loadPreload();
+    expect(exposeInMainWorld).not.toHaveBeenCalled();
+  });
+
+  it('S-win-025: exposes the bridge for the 127.0.0.1 dev spelling too', async () => {
+    setPreloadEnv('http://127.0.0.1:5173/app/', true, false, DEV_ORIGINS);
     await loadPreload();
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
   });
 
   it('R-WINDOWS-08: packaged argv flag reaches the gate — dev boot exposes NOTHING', async () => {
-    setPreloadEnv('http://localhost:5173/', true, true);
+    setPreloadEnv('http://localhost:5173/', true, true, DEV_ORIGINS);
     await loadPreload();
     expect(exposeInMainWorld).not.toHaveBeenCalled();
   });
@@ -262,6 +370,111 @@ describe('preload module wiring (fresh evaluation per committed document)', () =
     const [name, api] = exposeInMainWorld.mock.calls[0] as [string, Record<string, unknown>];
     expect(name).toBe('electronAPI');
     expect(typeof api['getVersion']).toBe('function');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-win-025 (windows-044): the WIN-S30 launch-bg injector rides the trust
+// gate. RED-FIRST law: on a foreign in-window document the module must not
+// touch the document's style AND must not construct a MutationObserver at
+// all — before this step applyLaunchBg() ran unconditionally at module
+// scope, leaking the theme color and observing the DOM of any page the
+// navigation posture admits.
+// ---------------------------------------------------------------------------
+
+describe('applyLaunchBg is gated on the same trust predicate (S-win-025)', () => {
+  const setProperty = vi.fn();
+  const observe = vi.fn();
+  // Must be a FUNCTION expression, not an arrow: the preload does
+  // `new g.MutationObserver(cb)`, and `new` on an arrow throws (which
+  // applyLaunchBg's try/catch would swallow, hiding the arm).
+  const MutationObserverSpy = vi.fn(function () {
+    return { observe, disconnect: vi.fn() };
+  });
+
+  function setFakeDom(withDocumentElement: boolean): void {
+    const g = globalThis as unknown as Record<string, unknown>;
+    g.MutationObserver = MutationObserverSpy;
+    if (withDocumentElement) {
+      g.document = { documentElement: { style: { setProperty } } };
+    } else {
+      g.document = { documentElement: null };
+    }
+  }
+
+  function clearFakeDom(): void {
+    const g = globalThis as unknown as Record<string, unknown>;
+    delete g.document;
+    delete g.MutationObserver;
+  }
+
+  beforeEach(() => {
+    setProperty.mockClear();
+    observe.mockClear();
+    MutationObserverSpy.mockClear();
+    // Plant the launch-bg stamp the way main does (additionalArguments).
+    const idx = process.argv.findIndex((x) => x.startsWith('--phlix-launch-bg='));
+    if (idx !== -1) process.argv.splice(idx, 1);
+    process.argv.push('--phlix-launch-bg=#102030');
+  });
+
+  afterEach(() => {
+    clearFakeDom();
+    const idx = process.argv.findIndex((x) => x.startsWith('--phlix-launch-bg='));
+    if (idx !== -1) process.argv.splice(idx, 1);
+  });
+
+  it('trusted boot document: the --launch-bg property is set from argv', async () => {
+    setFakeDom(true);
+    setPreloadEnv('app://-/app/', true);
+    await loadPreload();
+    expect(setProperty).toHaveBeenCalledWith('--launch-bg', '#102030');
+    // documentElement was present, so no observer was ever constructed.
+    expect(MutationObserverSpy).not.toHaveBeenCalled();
+  });
+
+  it('RED-FIRST: foreign in-window page — style untouched and NO observer constructed', async () => {
+    setFakeDom(true);
+    setPreloadEnv('https://evil.test/phlix', true);
+    await loadPreload();
+    expect(exposeInMainWorld).not.toHaveBeenCalled(); // the bridge law, same gate
+    expect(setProperty).not.toHaveBeenCalled();
+    expect(MutationObserverSpy).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
+  });
+
+  it('RED-FIRST: a foreign page on a loopback port that is NOT the strict port stays inert', async () => {
+    setFakeDom(true);
+    // Full stamp planted: the rejection is the strict-port law, not a
+    // missing feed.
+    setPreloadEnv('http://127.0.0.1:8096/', true, false, DEV_ORIGINS);
+    await loadPreload();
+    expect(setProperty).not.toHaveBeenCalled();
+    expect(MutationObserverSpy).not.toHaveBeenCalled();
+  });
+
+  it('S-win-025: the dev boot document (stamped) gets the launch bg too', async () => {
+    setFakeDom(true);
+    setPreloadEnv('http://127.0.0.1:5173/app/', true, false, DEV_ORIGINS);
+    await loadPreload();
+    expect(setProperty).toHaveBeenCalledWith('--launch-bg', '#102030');
+  });
+
+  it('trusted document with no <html> yet: the observer arms exactly once', async () => {
+    setFakeDom(false);
+    setPreloadEnv('app://-/app/', true);
+    await loadPreload();
+    expect(MutationObserverSpy).toHaveBeenCalledTimes(1);
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it('law pin: the module-scope injector call is gated — no bare applyLaunchBg() survives', () => {
+    const preloadSource = readFileSync(resolve(PROJECT_ROOT, 'src/preload/index.ts'), 'utf8');
+    expect(preloadSource).toMatch(
+      /if\s*\(isTrustedPreloadContext\(readPreloadContext\(\)\)\)\s*\{\s*applyLaunchBg\(\);\s*\}/
+    );
+    const bareCall = preloadSource.match(/^applyLaunchBg\(\);$/m);
+    expect(bareCall, 'the ungated module-scope call must be extinct').toBeNull();
   });
 });
 
@@ -288,6 +501,25 @@ describe('main-process posture the preload gate relies on', () => {
     expect(PHLIX_PACKAGED_ARGV_FLAG).toBe('--phlix-packaged');
   });
 
+  it('S-win-025: main stamps the shared dev-origin list into argv, dev-only', () => {
+    // The argv feed is the ONLY way the shared loopback × strict-port law
+    // reaches the sandboxed preload (a sandboxed preload cannot require a
+    // local module — see the file header), so the wiring is load-bearing:
+    // main must plant the stamp, and must NOT plant it in a packaged shell.
+    expect(mainSource).toMatch(
+      /\.\.\.\(app\.isPackaged \? \[\] : \[`\$\{PHLIX_DEV_ORIGINS_ARGV_PREFIX\}\$\{devServerOrigins\(\)\.join\(','\)\}`\]\)/
+    );
+    expect(mainSource).toMatch(/import \{ devServerOrigins, PHLIX_DEV_ORIGINS_ARGV_PREFIX \} from '\.\.\/shared\/loopback';/);
+    // Cross-file string identity (the R-WINDOWS-08 idiom): the preload's
+    // parse prefix and the shared law's stamp prefix are the SAME token — a
+    // rename on either side reddens this pin, because a mismatched prefix
+    // silently degrades the dev boot to no-bridge (fail closed, but broken).
+    expect(PHLIX_DEV_ORIGINS_ARGV_PREFIX_PRELOAD).toBe(PHLIX_DEV_ORIGINS_ARGV_PREFIX);
+    // And the stamped set is exactly the three loopback spellings on the
+    // strict port, in URL.origin form.
+    expect(DEV_ORIGINS).toEqual(['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173']);
+  });
+
   it('covers EVERY boot URL the main process navigates to with the trust predicate', () => {
     // Enumerate every literal navigation target in main: direct loadURL
     // strings + the PROD_BOOT_URL constant (dev branch + prod branch).
@@ -300,17 +532,32 @@ describe('main-process posture the preload gate relies on', () => {
     literals.push(prodBoot![1]);
 
     // Every navigable boot document must be trusted by the predicate…
+    // (S-win-025: with the dev stamp planted, exactly as main's argv wiring
+    // does it in a dev shell — otherwise the dev boot URL fails closed here.)
     for (const href of literals) {
-      expect(isTrustedPreloadContext({ href, isMainFrame: true }), href).toBe(true);
+      expect(isTrustedPreloadContext({ href, isMainFrame: true, devOrigins: DEV_ORIGINS }), href).toBe(true);
     }
     // …and no trusted entry may be dead weight (stale-list guard, both
     // directions): each TRUSTED_BOOT_TARGETS entry must match some boot URL.
+    // S-win-025: the table holds the app: arm only — the dev arm is the
+    // stamped origin set, pinned against the boot URLs just below.
     for (const target of TRUSTED_BOOT_TARGETS) {
       const covered = literals.some((href) => {
         const parsed = new URL(href);
         return parsed.protocol === target.protocol && parsed.host === target.host;
       });
       expect(covered, `${target.protocol}//${target.host} has no boot URL`).toBe(true);
+    }
+    // The stamped feed must cover every http: boot URL the shell actually
+    // navigates to (no boot document left bridge-less). The reverse
+    // direction deliberately does NOT hold for this feed: the three spellings
+    // are ONE dev server origin written three ways, and a developer may load
+    // the same bundle via 127.0.0.1/[::1] even though main's own loadURL uses
+    // the localhost form — so "stamped but never navigated to" is the design,
+    // not dead weight. (The table arm above keeps its no-dead-entry law: a
+    // scheme+host TABLE row really is pointless when nothing loads it.)
+    for (const href of literals.filter((h) => h.startsWith('http:'))) {
+      expect(DEV_ORIGINS, href).toContain(new URL(href).origin);
     }
   });
 
@@ -342,5 +589,32 @@ describe('main-process posture the preload gate relies on', () => {
     expect(preloadSource).toMatch(
       /if\s*\(isTrustedPreloadContext\(readPreloadContext\(\)\)\)\s*\{\s*contextBridge\.exposeInMainWorld\(/
     );
+  });
+
+  it('S-win-025: the dev trust law is single-sourced — the composite literal exists exactly once', () => {
+    // Acceptance law (windows-037): across src/, `localhost:5173` may survive
+    // ONLY as main's own dev navigation target (the boot URL it loads). A
+    // trust site spelling the dev entry by hand is exactly the drift this
+    // step retired: the preload consumes the argv stamp, the guard calls the
+    // shared predicate, and the shared module DERIVES the origins from
+    // LOOPBACK_HOSTS × DEV_SERVER_PORT rather than writing a literal.
+    const preloadSource = readFileSync(resolve(PROJECT_ROOT, 'src/preload/index.ts'), 'utf8');
+    const guardSource = readFileSync(resolve(PROJECT_ROOT, 'src/main/permissionGuard.ts'), 'utf8');
+    const sharedSource = readFileSync(resolve(PROJECT_ROOT, 'src/shared/loopback.ts'), 'utf8');
+    const allSrc = [mainSource, preloadSource, guardSource, sharedSource].join('\n');
+    expect(allSrc.match(/localhost:5173/g) ?? []).toHaveLength(1);
+    expect(mainSource.match(/localhost:5173/g) ?? []).toHaveLength(1); // the loadURL site
+    expect(preloadSource).not.toContain('localhost:5173');
+    expect(guardSource).not.toContain('localhost:5173');
+    expect(sharedSource).not.toContain('localhost:5173');
+    // Both trust sites route through the shared law: the guard calls the
+    // predicate directly, the preload receives its effect via the stamp.
+    expect(guardSource).toMatch(/return isDevServerUrl\(url\);/);
+    expect(sharedSource).toMatch(/export function isDevServerUrl\(url: URL\): boolean/);
+    expect(preloadSource).toMatch(/return \(context\.devOrigins \?\? \[\]\)\.includes\(parsed\.origin\);/);
+    // And the sandboxed preload must NOT try to import the shared module —
+    // that import fails closed at runtime (module not found) and would kill
+    // the dev AND prod bridge. The argv feed is the sanctioned path.
+    expect(preloadSource).not.toMatch(/from '\.\.\/shared\//);
   });
 });

@@ -27,6 +27,7 @@
 
 import log from 'electron-log';
 import { summarizeUrlForLog } from './urlValidator';
+import { isDevServerUrl, isLoopbackHostname } from '../shared/loopback';
 
 /** Minimal structural view of the parts of Electron's `Session` we touch. */
 export interface PermissionGuardSession {
@@ -53,25 +54,17 @@ export function allowPermission(permission: unknown): boolean {
 }
 
 /**
- * I-w1 (review windows__iw1, 2026-11-04): WHATWG URL puts IPv6 hostnames in
- * brackets — `new URL('http://[::1]/').hostname === '[::1]'` — and the bare
- * form does not even parse, so an arm comparing `'::1'` is unmatchable dead
- * code (fail-CLOSED: the IPv6-loopback dev origin simply lost its carve-out).
- * The bracketed literal IS the canonical spelling: WHATWG normalization folds
- * every IPv6 loopback writing (e.g. `http://[0:0:0:0:0:0:0:1]/`) onto it, so
- * one arm catches them all. Deliberately NOT matched: any other address,
- * including the IPv4-mapped spelling `[::ffff:127.0.0.1]` (normalizes to
- * `[::ffff:7f00:1]`) — the trust carve-outs stay ::1-loopback-only.
- *
- * Single source of the loopback HOST law for both trust sites: this module's
- * `isTrustedRequesterUrl` (permission carve-out — where it is additionally
- * PORT-bound to the dev server, see w10/L1 below) and index.ts's
- * `downloadUrlTrusted` (will-download default-deny — port-pinned to 5173;
- * other loopback origins only via persisted base).
+ * S-win-025 (windows-037): the loopback HOST law MOVED to
+ * src/shared/loopback.ts so the preload's dev trust gate can ride it too —
+ * the preload used to match the dev entry as one composite localhost
+ * host:port literal while this site (and downloadUrlTrusted) admitted every
+ * loopback spelling, so the two loops disagreed on which dev URL spelling was
+ * privileged. The law text and its I-w1 bracket-form reasoning live at the
+ * shared module; this re-export keeps this module the import site
+ * main/index.ts already reads (the download carve-out arm there is unchanged
+ * behavior — it simply now resolves through one hop).
  */
-export function isLoopbackHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
-}
+export { isLoopbackHostname };
 
 /**
  * m15 (review windows__crossfe 3): the permission table was origin-blind —
@@ -87,15 +80,20 @@ export function isLoopbackHostname(hostname: string): boolean {
  * held it, including this app's own media server ports. The grant is now
  * PORT-BOUND exactly like the preload's TRUSTED_BOOT_TARGETS
  * (src/preload/index.ts): `http://` on the vite strictPort 5173 and nothing
- * else. The host law still rides the shared isLoopbackHostname helper (the
- * I-w1 bracket-form parse law); only the port pairing is new.
+ * else. The host law still rides the shared loopback helper (the I-w1
+ * bracket-form parse law); only the port pairing was new. S-win-025
+ * (windows-037) folded the whole scheme+port+host pairing into
+ * `isDevServerUrl` (src/shared/loopback.ts) — the same call the preload gate
+ * now makes, so the two sites cannot drift on a dev spelling again. The
+ * port-ownership caveat (a host:port law is not a process identity) is
+ * documented there.
  */
 export function isTrustedRequesterUrl(rawUrl: unknown): boolean {
   if (typeof rawUrl !== 'string' || rawUrl.length === 0) return false;
   try {
     const url = new URL(rawUrl);
     if (url.protocol === 'app:') return url.host === '-';
-    return url.protocol === 'http:' && url.port === '5173' && isLoopbackHostname(url.hostname);
+    return isDevServerUrl(url);
   } catch {
     return false;
   }

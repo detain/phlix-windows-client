@@ -26,7 +26,27 @@ import { contextBridge, ipcRenderer } from 'electron';
  * Law: the bridge is exposed only for this shell's own boot documents, and
  * only in the main frame:
  *   - prod : 'app://-/app/'  (PROD_BOOT_URL,       src/main/index.ts)
- *   - dev  : 'http://localhost:5173' (vite dev server, strictPort)
+ *   - dev  : the vite dev server on its strict port, in EVERY loopback
+ *     spelling (localhost / 127.0.0.1 / [::1]).
+ * S-win-025 (windows-037) single-sourced that dev arm: it used to be one
+ * composite host:port literal here while the permission guard admitted all
+ * three spellings, so the same dev document was privileged at one site and
+ * inert at the other. The law now lives in src/shared/loopback.ts and reaches
+ * this sandboxed script through the window's additionalArguments — main stamps
+ * `--phlix-dev-origins=<origin,origin,…>` (devServerOrigins()) only when the
+ * shell is NOT packaged. argv is the only sanctioned synchronous main→
+ * sandboxed-preload channel (same reason R-WINDOWS-08's packaged flag rides
+ * it): a sandboxed preload's `require` resolves nothing but Electron's
+ * whitelist, so a relative import of the shared module here fails closed at
+ * runtime and would silently kill the bridge in dev AND prod.
+ * Caveat documented at the helper: the dev arm is a host:port law, not a
+ * process identity — whichever local service owns the strict port during dev
+ * receives the trust (vite's strictPort makes a mis-bind loud, not
+ * impossible). The shipped containment stays R-WINDOWS-08 below: a packaged
+ * shell denies every http: document and main stamps no dev-origin list in that
+ * mode, so this arm has no reach in a packaged build.
+ * An absent/empty stamp therefore trusts NO http: document: the dev arm fails
+ * closed, exactly like every other unreadable input here.
  * Same-origin child frames are NOT trusted either — the SPA never runs
  * framed, so no framed context has a legitimate need for the OS surface.
  * R-WINDOWS-08 (isPackaged-aware deny): in a PACKAGED shell the dev entry is
@@ -60,6 +80,14 @@ export interface PreloadContext {
    * full trust set. R-WINDOWS-08.
    */
   isPackagedShell?: boolean;
+  /**
+   * The dev boot origins main considered trustworthy (its
+   * PHLIX_DEV_ORIGINS_ARGV_PREFIX stamp, `URL.origin` form). S-win-025
+   * (windows-037): this is how the shared loopback/dev-port law in
+   * src/shared/loopback.ts feeds a sandboxed preload that cannot import it.
+   * Absent/empty = no http: document is trusted.
+   */
+  devOrigins?: readonly string[];
 }
 
 /**
@@ -70,10 +98,40 @@ export interface PreloadContext {
 export const PHLIX_PACKAGED_ARGV_FLAG = '--phlix-packaged';
 
 /**
+ * S-win-025 (windows-037): the second main→sandboxed-preload argv channel.
+ * Main stamps it (devServerOrigins() of src/shared/loopback.ts, comma-joined,
+ * `URL.origin` form) iff the shell is NOT packaged; the trust predicate below
+ * admits an http: document only when its origin is on that list. The literal
+ * duplicates the shared module's constant — a sandboxed preload cannot
+ * `require` a local file — so tests/unit/preloadTrustGate.test.ts pins the two
+ * spellings equal, the cross-file identity idiom PHLIX_PACKAGED_ARGV_FLAG
+ * already uses.
+ */
+export const PHLIX_DEV_ORIGINS_ARGV_PREFIX = '--phlix-dev-origins=';
+
+/** Parse the dev-origin stamp; anything unreadable yields NO trusted origin. */
+export function devOriginsFromArgv(argv: readonly string[]): string[] {
+  const a = argv.find((x) => x.startsWith(PHLIX_DEV_ORIGINS_ARGV_PREFIX));
+  if (!a) return [];
+  return a
+    .slice(PHLIX_DEV_ORIGINS_ARGV_PREFIX.length)
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/**
  * WIN-S30: main stamps `--phlix-launch-bg=#hex` (the mirrored theme --bg) into
  * additionalArguments; before first paint we expose it as the `--launch-bg`
  * custom property on <html> so index.html's html/body/#boot-splash ground
  * matches the window backgroundColor. Hex-only; anything else is ignored.
+ *
+ * S-win-025 (windows-044): the module-scope call site moved below the trust
+ * predicate and is now gated by it. Before this step the injector — a
+ * MutationObserver watching the whole document — ran on EVERY document the
+ * preload touched, including a foreign in-window page under the deliberate
+ * external-navigation posture: a theme-color leak and DOM observer code
+ * running on non-Phlix content.
  */
 export const PHLIX_LAUNCH_BG_ARGV_PREFIX = '--phlix-launch-bg=';
 export function launchBgFromArgv(argv: readonly string[]): string | null {
@@ -109,18 +167,24 @@ function applyLaunchBg(): void {
     /* cosmetic only */
   }
 }
-applyLaunchBg();
 
-/** Boot documents whose origin may hold the privileged bridge. */
+/**
+ * Boot documents whose origin may hold the privileged bridge — the table form
+ * of the law, which only fits a scheme whose trust is a bare host identity.
+ * The dev arm is deliberately NOT listed here: it is a host-set × port law
+ * (three loopback spellings on the strict port) whose single source is
+ * src/shared/loopback.ts, and it reaches this sandboxed script as the
+ * `devOrigins` argv stamp instead of an import (see the file header).
+ */
 export const TRUSTED_BOOT_TARGETS: ReadonlyArray<{ protocol: string; host: string }> = [
-  { protocol: 'app:', host: '-' },              // prod  (PROD_BOOT_URL 'app://-/app/')
-  { protocol: 'http:', host: 'localhost:5173' } // dev   (vite strictPort 5173)
+  { protocol: 'app:', host: '-' } // prod  (PROD_BOOT_URL 'app://-/app/')
 ];
 
 /**
  * Pure trust decision: may a document with this context receive electronAPI?
  * Exported for unit pinning (tests/unit/preloadTrustGate.test.ts); the
- * module-level gate below is its only production call site.
+ * module-level gates below are its only production call sites (the bridge
+ * expose and, since S-win-025/windows-044, the launch-bg injector).
  */
 export function isTrustedPreloadContext(context: PreloadContext): boolean {
   if (!context.isMainFrame) {
@@ -134,6 +198,14 @@ export function isTrustedPreloadContext(context: PreloadContext): boolean {
   }
   if (context.isPackagedShell && parsed.protocol === 'http:') {
     return false; // R-WINDOWS-08: packaged shells deny the dev-server entry
+  }
+  if (parsed.protocol === 'http:') {
+    // S-win-025 (windows-037): the dev arm is the loopback × strict-port set
+    // main handed down, so the bridge gate and the permission guard cannot
+    // drift on a dev spelling. `.origin` is safe for this scheme (special,
+    // non-opaque) — the app: arm above still compares protocol+host, since
+    // WHATWG origin is 'null' for non-special schemes.
+    return (context.devOrigins ?? []).includes(parsed.origin);
   }
   return TRUSTED_BOOT_TARGETS.some(
     (target) => target.protocol === parsed.protocol && target.host === parsed.host
@@ -154,7 +226,16 @@ function readPreloadContext(): PreloadContext {
     href,
     isMainFrame: process.isMainFrame === true,
     isPackagedShell: process.argv.includes(PHLIX_PACKAGED_ARGV_FLAG),
+    devOrigins: devOriginsFromArgv(process.argv),
   };
+}
+
+// S-win-025 (windows-044): the launch-bg injector rides the SAME trust law
+// as the bridge — inert on a foreign in-window page. Both helpers are
+// hoisted declarations and the call site sits after TRUSTED_BOOT_TARGETS
+// initialized, so this evaluation order is TDZ-safe.
+if (isTrustedPreloadContext(readPreloadContext())) {
+  applyLaunchBg();
 }
 
 // Expose protected methods to renderer — surface unchanged, but gated below.

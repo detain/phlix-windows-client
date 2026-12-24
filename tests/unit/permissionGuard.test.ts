@@ -21,6 +21,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import log from 'electron-log';
 import { allowPermission, installPermissionGuard, isTrustedRequesterUrl } from '../../src/main/permissionGuard';
+import { devServerOrigins } from '../../src/shared/loopback';
 
 vi.mock('electron-log', () => ({
   default: {
@@ -123,14 +124,34 @@ describe('m15/w10: the clipboard carve-out is origin- AND port-bound (review win
     expect(isTrustedRequesterUrl('app://[::1]/x')).toBe(false);
   });
 
-  it('I-w1 law pins: one shared loopback helper; the bare-"::1" arm is extinct at both trust sites', () => {
-    // Single source: the helper lives in permissionGuard.ts (electron-free pure
-    // module) and index.ts imports it — no second copy of the loopback law.
-    expect(guardSource).toMatch(/export function isLoopbackHostname\(hostname: string\): boolean/);
-    // w10/L1: the trust arm gained its port bound ahead of the shared loopback
-    // helper — the helper stays the single source of the HOST law, the seam
-    // pins the scheme + dev-port pairing the preload TRUSTED_BOOT_TARGETS uses.
-    expect(guardSource).toMatch(/return url\.protocol === 'http:' && url\.port === '5173' && isLoopbackHostname\(url\.hostname\);/);
+  it('S-win-025 law pins: one shared loopback/dev-port helper feeds BOTH trust sites', () => {
+    // windows-037 cure: the host/loopback law moved to src/shared/loopback.ts
+    // so the preload gate and this guard cannot drift again. permissionGuard
+    // stays the import site main/index.ts reads (re-export), and its trust
+    // arm now routes through the shared isDevServerUrl predicate. The preload
+    // consumes the SAME law as main's argv stamp (devServerOrigins()), pinned
+    // in tests/unit/preloadTrustGate.test.ts — a sandboxed preload cannot
+    // import this module, so the feed is the list, not an import.
+    const sharedSource = readFileSync(resolve(PROJECT_ROOT, 'src/shared/loopback.ts'), 'utf-8').replace(/\r\n/g, '\n');
+    expect(sharedSource).toMatch(/export function isLoopbackHostname\(hostname: string\): boolean/);
+    expect(sharedSource).toMatch(/export function isDevServerUrl\(url: URL\): boolean/);
+    expect(sharedSource).toMatch(/export const LOOPBACK_HOSTS: readonly string\[\] = \['localhost', '127\.0\.0\.1', '\[::1\]'\]/);
+    expect(guardSource).toMatch(/export \{ isLoopbackHostname \}/);
+    expect(guardSource).toMatch(/return isDevServerUrl\(url\);/);
+    expect(guardSource).toMatch(/import \{ isDevServerUrl, isLoopbackHostname \} from '\.\.\/shared\/loopback';/);
+    // The guard's dev arm and the preload's stamped set must agree exactly:
+    // every loopback spelling on the strict port is trusted at both sites.
+    for (const origin of devServerOrigins()) {
+      expect(isTrustedRequesterUrl(`${origin}/`), origin).toBe(true);
+    }
+    expect(isTrustedRequesterUrl('http://127.0.0.1:5173/')).toBe(true);
+    expect(isTrustedRequesterUrl('http://[::1]:5173/')).toBe(true);
+  });
+
+  it('I-w1 law pins: the bare-"::1" arm is extinct at every trust site', () => {
+    // Single-source law (S-win-025 rotation): the helper lives in
+    // src/shared/loopback.ts; permissionGuard re-exports it and index.ts
+    // imports through the re-export — no second copy of the loopback law.
     expect(mainSource).toMatch(/import \{ installPermissionGuard, isLoopbackHostname \} from '\.\/permissionGuard';/);
     // downloadUrlTrusted's loopback arm routes through the same helper...
     // S-windows-09 (38bfc8f) strengthened the carve-out to dev-only: the arm
@@ -138,9 +159,14 @@ describe('m15/w10: the clipboard carve-out is origin- AND port-bound (review win
     // host-helper routing, port binding and bare-"::1" extinction below are
     // unchanged by that hardening — re-blessed at the shape, not relaxed.
     expect(mainSource).toMatch(/if \(!app\.isPackaged && isLoopbackHostname\(url\.hostname\) && url\.port === '5173'\) return true;/);
-    // ...and the unmatchable bare comparison is gone from BOTH files (extinction).
+    // ...and the unmatchable bare comparison is gone from ALL THREE files
+    // (extinction), including the new shared module.
+    const sharedSource = readFileSync(resolve(PROJECT_ROOT, 'src/shared/loopback.ts'), 'utf-8').replace(/\r\n/g, '\n');
+    const preloadSource = readFileSync(resolve(PROJECT_ROOT, 'src/preload/index.ts'), 'utf-8').replace(/\r\n/g, '\n');
     expect(guardSource).not.toMatch(/hostname === '::1'/);
     expect(mainSource).not.toMatch(/hostname === '::1'/);
+    expect(sharedSource).not.toMatch(/hostname === '::1'/);
+    expect(preloadSource).not.toMatch(/hostname === '::1'/);
   });
 
   it('clipboard-sanitized-write is granted to the app document and denied to a hostile page', () => {

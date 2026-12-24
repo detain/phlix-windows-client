@@ -32,6 +32,7 @@ import {
 } from './windowBounds';
 import { validateNotificationText, createToastThrottle, createToastBudgets } from './notificationGuard';
 import { installPermissionGuard, isLoopbackHostname } from './permissionGuard';
+import { devServerOrigins, PHLIX_DEV_ORIGINS_ARGV_PREFIX } from '../shared/loopback';
 import { trayTooltipFor } from './trayTooltip';
 import { createSecretCustody, isVaultKeyAllowed } from './secretStore';
 import type { SettingsSink } from './secretStore';
@@ -739,8 +740,15 @@ function createWindow(): void {
       // can read packaged-ness from (its process.argv). The preload trust
       // gate denies every http: document when the flag is present — the dev
       // vite entry must be dead weight in a packaged shell.
+      // S-win-025 (windows-037): the dev trust set rides the same channel —
+      // main stamps the shared loopback × strict-port law (src/shared/
+      // loopback.ts) as comma-joined URL origins, and ONLY in a dev shell.
+      // The preload cannot import that module (a sandboxed preload's require
+      // resolves nothing local), so argv is how one law feeds both trust
+      // sites; an unstamped shell trusts no http: document at all.
       additionalArguments: [
         ...(app.isPackaged ? ['--phlix-packaged'] : []),
+        ...(app.isPackaged ? [] : [`${PHLIX_DEV_ORIGINS_ARGV_PREFIX}${devServerOrigins().join(',')}`]),
         // WIN-S30: pre-JS html/splash tint (read by the preload; hex-only).
         `--phlix-launch-bg=${resolveLaunchBackground(store.get('launchBackground'))}`
       ]
