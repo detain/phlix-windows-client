@@ -14,6 +14,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createPhlixApp } from '@phlix/ui';
 import { buildMenu, buildExtraRoutes } from '@/main';
 import { PLAYER_ROUTE_NAME } from '@/components/PlayerSupplement';
@@ -110,12 +113,15 @@ const DEEP_LINK_ALLOW_LIST: Array<{ pattern: RegExp; reason: string }> = [
   // now HAS a nav entry (buildMenu 'syncplay' + the boot-derived
   // window.__PHLIX__.wsUrl socket hint — the surface is LIVE), so this
   // carve-out exists for HUB mode only: the shell registers /app/syncplay in
-  // both routers, and leg 4 deliberately keeps the hub nav-less — the hub
-  // transport runs the :8804 relay and the same wsUrl seam would override
-  // relay dials wholesale (upstream hubRelay.ts); surfacing a watch party
-  // there needs relay-aware evidence. Live status is pinned by
-  // tests/unit/syncplayDesktopStatus.test.ts.
-  { pattern: /^\/app\/syncplay$/, reason: 'shell-registered route; nav entry is server-mode only (M-WINDOWS-04 leg 4) — hub mode stays withheld pending relay-aware transport evidence' },
+  // both routers, and the hub nav stays withheld — windows-033 (S-win-020)
+  // RE-DERIVED the premise at the v1.1.1 pin: hub watch-party runs over the
+  // :8804 relay via the hub-LOCAL HubWatchPartyPage (phlix-hub web-ui), which
+  // @phlix/ui v1.1.1 does not vendor (see the watch-party census below), and
+  // boot() cannot feed the wsUrl hint in hub mode because buildHubRelayUrl
+  // consults the same hint first (installed chunk) — any hint live enough for
+  // the room page would override every relay dial wholesale. Live status is
+  // pinned by tests/unit/syncplayDesktopStatus.test.ts.
+  { pattern: /^\/app\/syncplay$/, reason: 'shell-registered route; nav entry is server-mode only — hub watch-party needs the vendored surface (windows-033 census below): the hub-local relay page is not in @phlix/ui, and the wsUrl seam would override relay dials wholesale' },
 
   // Playlists (R13-01, @phlix/ui v0.99.12 — arrived with this pin's re-pin): the
   // shell registers /app/playlists + /app/playlists/:id in both routers. The
@@ -337,6 +343,113 @@ describe('player route-name tripwire (windows-047)', () => {
         `vendored ${appMode} router renamed the player route (overlay gates on ` +
           `PLAYER_ROUTE_NAME='${PLAYER_ROUTE_NAME}' — update it in the same commit)`
       ).toBe(PLAYER_ROUTE_NAME);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// windows-033 [S-win-020] — the WATCH-PARTY CENSUS arm. buildMenu('hub')
+// carries no watch-party entry, and the with-hold used to rest on a premise
+// that rotted: "the hub web client doesn't offer it". Measured at
+// phlix-hub/web-ui/src/main.ts, the hub web client DOES ship watch-party over
+// the :8804 relay — nav 'watch-party' → /app/watch-party plus the deep link
+// /app/party/:serverId/:code, both rendered by the hub-LOCAL
+// HubWatchPartyPage (never a @phlix/ui export). So the live blocker is
+// vendored-surface absence, and this census records it against the installed
+// pin: the v1.1.1 routers register NO watch-party route in either mode and
+// no installed ESM chunk carries a watch-party literal (proof dump below).
+// Thin-consumer law (AGENTS.md "Thin consumer, upstream first") forbids
+// forking the hub page here, so the desktop cannot honestly advertise a
+// surface it does not ship — and feeding the wsUrl hint in hub mode is no
+// shortcut: upstream buildHubRelayUrl consults the SAME hint first (verified
+// in the installed useSyncPlayStore chunk), so any hint live enough for the
+// room page would override every relay dial wholesale.
+//
+// The tripwire is RED-FIRST in the seat's sense: the moment a re-pin vends a
+// watch-party route into @phlix/ui, the conditional guard below reddens until
+// buildMenu('hub') advertises it — the same forcing function the player
+// route-name tripwire above provides for the overlay gate.
+// ---------------------------------------------------------------------------
+
+/** Path shapes a vended hub watch-party surface would plausibly register. */
+const WATCH_PARTY_PATH = /^\/app\/(watch-party|party(\/|$))/;
+
+/** Every installed ESM chunk of the vendored bundle, joined for whole-surface scans. */
+function readInstalledEsmChunks(): string[] {
+  const uiDistDir = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..', '..', 'node_modules', '@phlix', 'ui', 'dist'
+  );
+  expect(existsSync(uiDistDir), `vendored bundle missing at ${uiDistDir}`).toBe(true);
+  const chunks = readdirSync(uiDistDir)
+    .filter((name) => name.endsWith('.js'))
+    .map((name) => readFileSync(join(uiDistDir, name), 'utf8'));
+  // Chunk-count floor: an empty scan would make the literal-absence proof
+  // below pass vacuously (same law as syncplayDesktopStatus.test.ts).
+  expect(chunks.length, 'vendored bundle produced no .js chunks').toBeGreaterThan(10);
+  return chunks;
+}
+
+describe('watch-party census (windows-033)', () => {
+  const installedChunks = readInstalledEsmChunks();
+
+  it('the installed bundle carries no watch-party page — the census proof behind the hub with-hold', () => {
+    // RECORDED PROOF @v1.1.1 (2026-12-24 census): the literals below appear
+    // in ZERO of the installed .js chunks, and the route scan in the next
+    // test finds ZERO watch-party records in either mode's router — the hub
+    // routers carry only the server-direct /app/syncplay (name 'syncplay').
+    // If a re-pin flips either arm, it vended the surface: register the hub
+    // route + nav entry in the same commit (see the conditional guard).
+    const literals = ['watch-party', 'WatchParty', 'watchParty'];
+    const carriers = literals.filter((lit) =>
+      installedChunks.some((chunk) => chunk.includes(lit))
+    );
+    expect(
+      carriers,
+      `the installed @phlix/ui bundle now carries watch-party literals (${carriers.join(', ')}) ` +
+        '— the hub page looks vendored: buildMenu("hub") + buildExtraRoutes("hub") must advertise ' +
+        'it in the same commit (windows-033 census; AGENTS.md with-hold note).'
+    ).toEqual([]);
+  });
+
+  for (const appMode of ['server', 'hub'] as const) {
+    it(`${appMode} mode: no watch-party route is registered by the vendored shell (census)`, () => {
+      const app = createPhlixApp({
+        app: appMode,
+        apiBase: 'http://localhost:8096',
+        menu: [],
+        extraRoutes: buildExtraRoutes(appMode),
+        requireConnection: true,
+      });
+      const router = app.config.globalProperties.$router as import('vue-router').Router;
+      const records = router.getRoutes().filter((r) => WATCH_PARTY_PATH.test(r.path));
+
+      // RED-FIRST arm: green while the census holds (zero records); the
+      // moment the shell registers a watch-party route, the desktop must
+      // ship it — menu entry + route registration — or this stays red.
+      if (records.length > 0) {
+        const menuTargets = new Set(navTargetPaths(buildMenu('hub')));
+        const extraPaths = new Set(buildExtraRoutes('hub').map((r) => r.path));
+        for (const record of records) {
+          expect(
+            menuTargets.has(record.path) && extraPaths.has(record.path),
+            `vendored ${appMode} router registers watch-party route ${record.path} ` +
+              `(name '${String(record.name)}') but the desktop does not ship it — ` +
+              'windows-033: buildExtraRoutes("hub") must register it AND buildMenu("hub") ' +
+              'must advertise it, in the same commit, now that @phlix/ui ships the page'
+          ).toBe(true);
+        }
+      } else {
+        // The census as measured at the pin: assert the recorded absence so
+        // the proof is a tripwire, not a comment. Flip this expect when a
+        // re-pin vends the page and the conditional arm above takes over.
+        expect(
+          records.map((r) => r.path),
+          `census @v1.1.1 measured ZERO watch-party routes in ${appMode} mode; ` +
+            'a non-empty census means @phlix/ui vendored the hub page — register it ' +
+            '(menu + extraRoutes) in the same commit and rotate this expect out'
+        ).toEqual([]);
+      }
     });
   }
 });

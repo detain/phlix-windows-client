@@ -24,13 +24,13 @@ retired wrapper left behind both redden the suite.
 | `minimize-to-tray` | send | none | — | `ipcMain.on` (2110)| `minimizeToTray` | Not directly called by renderer; preload-only |
 | `tray:get-minimize-to-tray` | invoke | none | `boolean` | `ipcMain.handle` (2121)| `getMinimizeToTray` | Not directly called by renderer; preload-only |
 | `tray:set-minimize-to-tray` | send | `boolean` | — | `ipcMain.on` (2131)| `setMinimizeToTray` | Not directly called by renderer; preload-only |
-| `hub:get-config` | invoke | none | `HubConfig` | `ipcMain.handle` (2151)| `hubGetConfig` | `src/renderer/main.ts:661` & `src/renderer/resolveConfig.ts:17` |
+| `hub:get-config` | invoke | none | `HubConfig` | `ipcMain.handle` (2151)| `hubGetConfig` | `src/renderer/main.ts:679` & `src/renderer/resolveConfig.ts:17` |
 | `hub:set-config` | invoke | `HubConfigPartial` | `boolean` | `ipcMain.handle` (2176)| `hubSetConfig` | Not directly called by renderer; preload-only |
-| `app:get-server-url` | invoke | none | `string \| null` | `ipcMain.handle` (2213)| `getServerUrl` | `src/renderer/main.ts:663` & `src/renderer/resolveConfig.ts:19` |
-| `app:set-server-url` | invoke | `string` | `boolean` | `ipcMain.handle` (2221)| `setServerUrl` | `src/renderer/main.ts:924` (S-win-015: the boolean is consumed — the connect-screen persist awaits the verdict through `persistChosenBase`, which gates the sealed reseat stamp advance; the two recovery-screen "change server" arms await it directly at :582/:1236) |
-| `app:check-server-version` | invoke | `{ apiBase: string }` | `ServerVersionCheck` | `ipcMain.handle` (2241)| `checkServerVersion` | `src/renderer/main.ts:756, 873, 890` |
-| `app:get-device-id` | invoke | none | `string` | `ipcMain.handle` (2319)| `getDeviceId` | `src/renderer/main.ts:662` |  |
-| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2879)| `showNotification` | `src/renderer/main.ts:775, 886, 1099` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
+| `app:get-server-url` | invoke | none | `string \| null` | `ipcMain.handle` (2213)| `getServerUrl` | `src/renderer/main.ts:681` & `src/renderer/resolveConfig.ts:19` |
+| `app:set-server-url` | invoke | `string` | `boolean` | `ipcMain.handle` (2221)| `setServerUrl` | `src/renderer/main.ts:942` (S-win-015: the boolean is consumed — the connect-screen persist awaits the verdict through `persistChosenBase`, which gates the sealed reseat stamp advance; the two recovery-screen "change server" arms await it directly at :600/:1254) |
+| `app:check-server-version` | invoke | `{ apiBase: string }` | `ServerVersionCheck` | `ipcMain.handle` (2241)| `checkServerVersion` | `src/renderer/main.ts:774, 891, 908` |
+| `app:get-device-id` | invoke | none | `string` | `ipcMain.handle` (2319)| `getDeviceId` | `src/renderer/main.ts:680` |  |
+| `notification:show` | invoke | `{ title: string; body: string; clickAction?: string }` | `boolean` | `ipcMain.handle` (2879)| `showNotification` | `src/renderer/main.ts:793, 904, 1117` (M-WINDOWS-39: the incompatible-server boot reply is this channel's consumer; main-side gates per M-WINDOWS-33/40) |
 | `theme:set-launch-background` | invoke | `string` (validated `#rgb`/`#rrggbb`) | `boolean` | `ipcMain.handle` (2908)| `setLaunchBackground` | `src/renderer/launchThemeReporter.ts:22` (WIN-52: active theme `--bg` mirrored for the next launch's BrowserWindow backgroundColor) |
 | `gpu:get-disable-hardware-acceleration` | invoke | none | `boolean` | `ipcMain.handle` (2920)| `getDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
 | `gpu:set-disable-hardware-acceleration` | invoke | `boolean` | `void` | `ipcMain.handle` (2928)| `setDisableHardwareAcceleration` | Not directly called by renderer; preload-only |
@@ -41,13 +41,13 @@ retired wrapper left behind both redden the suite.
 | `playback:progress` | send | `{ current: number; total: number; live: boolean }` | — | `ipcMain.on` (2542)| `setPlaybackProgress` | `src/renderer/electronBridge.ts:228, 244, 429, 461, 472` |
 | `power:update` | send | `{ playing: boolean }` | — | `ipcMain.on` (2617)| `updatePowerBlocker` | `src/renderer/electronBridge.ts:214, 431, 510` |
 | `shell:renderer-error` | send | `{ kind: 'error' \| 'rejection'; message: string; source: string; lineno: number; colno: number }` | — | `ipcMain.on` (2668)| `reportRendererError` | `src/renderer/main.ts:120` (S-windows-08: module-scope window error/unhandledrejection listeners funnel through one forwarder; main validates m4/m5, caps message/source, dedups per a 60s suppression window with a capped fingerprint map, and persists via the electron-log file transport) |
-| `deeplink:ready` | send | none | — | `ipcMain.on` (434)| `notifyDeeplinkReady` | `src/renderer/main.ts:1129` (M-WINDOWS-06: fires only after `onDeeplink` subscribed; main drains its pending-deeplink queue on it) |
+| `deeplink:ready` | send | none | — | `ipcMain.on` (434)| `notifyDeeplinkReady` | `src/renderer/main.ts:1147` (M-WINDOWS-06: fires only after `onDeeplink` subscribed; main drains its pending-deeplink queue on it) |
 | `deeplink:teardown` | send | none | — | `ipcMain.on` (457)| `notifyDeeplinkTeardown` | `src/renderer/main.ts:73` (S-windows-11: `cleanupRenderer` announces receiver removal BEFORE unsubscribing; main flips readiness so later links park in the pending queue and replay on the next `deeplink:ready`) |
 | `vault:get` | sendSync | `{ key: string }` | `string \| null` | `ipcMain.on` (2392)| `vaultGet` | `src/renderer/safeStorageTokenStore.ts:78, 120, 135` — M-WINDOWS-11 DPAPI token vault (sendSync because the `@phlix/ui` `TokenStore` contract is synchronous; sender-pinned to the current main window) |
 | `vault:set` | sendSync | `{ key: string; value: string }` | `boolean` | `ipcMain.on` (2412)| `vaultSet` | `src/renderer/safeStorageTokenStore.ts:79, 150` — M-WINDOWS-11 |
 | `vault:delete` | sendSync | `{ key: string }` | `boolean` | `ipcMain.on` (2437)| `vaultDelete` | `src/renderer/safeStorageTokenStore.ts:80, 174` — M-WINDOWS-11 |
-| `vault:is-available` | sendSync | none | `boolean` | `ipcMain.on` (2458)| `vaultIsAvailable` | `src/renderer/safeStorageTokenStore.ts:81` & `src/renderer/main.ts:695, 698` — M-WINDOWS-11 |
-| `deeplink:open` | push | `string` | — | `webContents.send` (276)| `onDeeplink` | `src/renderer/main.ts:1119, 1120` |
+| `vault:is-available` | sendSync | none | `boolean` | `ipcMain.on` (2458)| `vaultIsAvailable` | `src/renderer/safeStorageTokenStore.ts:81` & `src/renderer/main.ts:713, 716` — M-WINDOWS-11 |
+| `deeplink:open` | push | `string` | — | `webContents.send` (276)| `onDeeplink` | `src/renderer/main.ts:1137, 1138` |
 | `media-play-pause` | push | none | — | `webContents.send` (1222,1662,1743)| `onMediaPlayPause` | `src/renderer/electronBridge.ts:414` |
 | `media-stop` | push | none | — | `webContents.send` (1663,1744)| `onMediaStop` | `src/renderer/electronBridge.ts:447` |
 | `media-rewind` | push | none | — | `webContents.send` (1216,1746)| `onMediaRewind` | `src/renderer/electronBridge.ts:453` |

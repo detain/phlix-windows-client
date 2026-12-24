@@ -334,10 +334,28 @@ export function buildMenu(appMode: 'server' | 'hub'): MenuItem[] {
     // M-WINDOWS-04 rider, second leg (v0.99.12 wave): the vendored shell
     // registers /app/syncplay and boot() now feeds the wsUrl socket hint the
     // app:// origin could never derive — the surface is LIVE in server mode.
-    // Hub mode deliberately has NO entry: its transport runs the :8804 hub
-    // relay, and the same wsUrl seam overrides relay dials wholesale
-    // (hubRelay.ts) — surfacing a watch party there needs relay-aware
-    // evidence first (rider leg 4).
+    // Hub mode still has NO entry, but windows-033 (S-win-020) RE-DERIVED
+    // why against the installed v1.1.1 pin — the old "needs relay-aware
+    // evidence" premise was stale: the hub web client DOES ship watch-party
+    // over the :8804 relay (phlix-hub web-ui nav 'watch-party' →
+    // /app/watch-party + deep link /app/party/:serverId/:code, the hub-local
+    // HubWatchPartyPage dials buildHubRelayUrl + bearer subprotocol). The
+    // real blocker is VENDORED-SURFACE ABSENCE: that page is hub-local, not
+    // @phlix/ui. The bundle census (tests/unit/routeReachability.test.ts,
+    // watch-party census arm) measures zero watch-party routes in either
+    // vendored router and zero watch-party strings in the installed ESM
+    // chunks; the hub router carries only the server-direct /app/syncplay
+    // (name 'syncplay'), whose room socket dials the wsUrl hint or the
+    // same-origin :8097 fallback — neither reaches a hub room from this
+    // shell: boot() must never feed the hint in hub mode because upstream
+    // buildHubRelayUrl consults the same hint FIRST (verified in the
+    // installed chunk), so any hint live enough for the room page would
+    // override every relay dial wholesale, while the app:// origin's
+    // fallback dials the dead host '-'. Thin-consumer law forbids forking
+    // the hub page locally: the cure is upstream — vend a relay-aware
+    // watch-party page into @phlix/ui. The census arm's absence-assertion
+    // reddens on the re-pin that lands it, forcing the hub nav entry +
+    // route registration then.
     { id: 'syncplay', label: tWin('nav.syncPlay'), to: '/app/syncplay' },
     { id: 'settings', label: tWin('nav.settings'), to: '/app/settings' },
     { id: 'admin', label: tWin('nav.admin'), to: '/app/admin/dashboard', requiresAdmin: true }
