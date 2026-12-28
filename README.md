@@ -566,6 +566,21 @@ The project uses GitHub Actions for continuous integration:
    - Verify the tag version matches `package.json` (drift fails the release)
    - Create the GitHub Release with the NSIS + APPX (x64 + ARM64) installers, `SHA256SUMS.txt`, and — attached verbatim, never hand-written — electron-builder's own `latest.yml` updater feed plus the installer's `.blockmap` (differential downloads)
    - Publish them **UNSIGNED**: no Authenticode certificate is provisioned for this repo yet (signing in `build.yml` is an annotated inactive sketch; `docs/signing.md` carries the status and the future path). SmartScreen reporting "Unknown Publisher" on downloaded installers is therefore the expected reality — see *First run: "Windows protected your PC"* above
+4. **The repo-side procedure stops here — CI is not the release sign-off.** A
+   plain `v*.*.*` tag publishes **stable** (only `-alpha`/`-beta`/`-rc` tags
+   come out pre-release-flagged) and the updater feed is exactly the newest
+   non-prerelease release, so the tag chain above is the moment unproven
+   behavior reaches every installed client. Windows-only surfaces — the
+   assisted-NSIS updater end-to-end, `phlix://` click-through, tray lifecycle,
+   DPI geometry, SMTC, `powercfg` sleep-blocker leaks, real DPAPI loss/roaming,
+   the SmartScreen report, renderer-death recovery, Action Center identity,
+   single-instance pairs — cannot be proven by any leg above: the suite boots
+   the app on headless Linux and on a CI runner where it is never installed.
+   **The owner completes [`docs/release-qa.md`](docs/release-qa.md) against the
+   packaged artifact on real hardware and signs it off before stable
+   promotion**; until that sign-off exists the release stays
+   pre-release-flagged (withdrawing a tag that published stable early is
+   *Bad release?* step 1).
 
 > **The versioned-release lane is unproven (tag census measured 2026-12-01).** The
 > tag-triggered chain was repaired on 2026-10-29 (see CHANGELOG — the release job had
