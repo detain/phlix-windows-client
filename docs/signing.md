@@ -27,7 +27,41 @@ Two types of artifacts are produced by this project:
 | Artifact | Signing Method |
 |---|---|
 | **NSIS installer** (`.exe`) | Authenticode (code signing certificate) |
-| **APPX package** (`.appx`) | APPX signing certificate (same identity used for Microsoft Store submission) |
+| **APPX package** (`.appx`) | **Two channels, two signers** — a self-signed sideload `.appx` carries our own APPX signing certificate (CN=Phlix); a **Microsoft Store submission is re-signed by Microsoft**, and Partner Center assigns the shipping Identity Name/Publisher. Our APPX certificate is never the Store channel's signer — see "Microsoft Store Submission Identity" below. |
+
+---
+
+## Microsoft Store Submission Identity — Reserved: `PhlixDesktop`
+
+The Store and the self-signed sideload channel do not share a signing story, and
+the docs used to claim they did ("same identity used for Microsoft Store
+submission"). The measured truth:
+
+- **Partner Center assigns the real Identity Name/Publisher on submission.**
+  Microsoft re-signs the package with Store-issued certificates; the `CN=Phlix`
+  publisher stamped by `build.appx` is a **non-shipping placeholder** on this
+  channel (it is real only for the self-signed sideload package, where the
+  manifest publisher must match the signing cert's subject CN — see the
+  APPX-signing note below).
+- **The package identity name is permanently fixed at the first Store
+  submission.** The Package Family Name (PFN) is derived from it, and it cannot
+  be renamed afterwards; a generic name like `Phlix` risks colliding with
+  another publisher's reservation and forecloses future rebrand/publisher
+  options. The decision therefore had to be recorded **before** the first
+  submission, not during it.
+- **OWNER decision (recorded 2026-12-28, windows-016 / S-win-032, before any
+  submission):** the finalPFN-safe name **`PhlixDesktop`** is reserved and set
+  in `build.appx.identityName` (`package.json`; pinned by
+  `tests/unit/buildAssetGate.test.mjs`). The first Store submission must
+  associate the package under this reserved name; it is irreversible from then
+  on.
+- **Scope of the WIN-08 "sole blocker" claim:** the missing signing certificate
+  is the sole remaining blocker of the **self-signed sideload channel** (an
+  unsigned `.appx` sideload needs Developer Mode or a trusted certificate; an
+  unsigned `.exe` shows SmartScreen "Unknown Publisher"). It was never the
+  Store channel's blocker — Microsoft re-signs there. The Store channel's
+  remaining steps are the Partner Center registration itself and this identity
+  decision, which is now made.
 
 ---
 

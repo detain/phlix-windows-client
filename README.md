@@ -83,7 +83,7 @@ Pick the asset that fits:
 | Asset | What it is | Use it if |
 |-------|-----------|-----------|
 | **`Phlix-Setup-1.0.0-latest.exe`** ([releases page](https://github.com/detain/phlix-windows-client/releases)) | NSIS desktop installer — per-user, no admin rights needed, lets you choose the install folder | you are almost everyone else |
-| **`Phlix.1.0.0-latest.appx`** | x64 APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest, but the Store channel itself is **prepared, not publishable**: the signing certificate is the one piece still missing (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
+| **`Phlix.1.0.0-latest.appx`** | x64 APPX package for Store/sideload distribution — built every run, with the repo's real Store tiles and a `phlix://` declaration in the package manifest. The **sideload** path is what the missing signing certificate blocks (unsigned — WIN-08; see [`docs/security-posture.md`](docs/security-posture.md)); the **Store** path is prepared but unsubmitted, and Microsoft re-signs there, so its remaining gate is the Partner Center submission itself — under the reserved package identity `PhlixDesktop` ([`docs/signing.md`](docs/signing.md)) | you know why you want this — installing an unsigned `.appx` requires a trusted certificate or Developer Mode; prefer the `.exe` otherwise |
 | **`Phlix.1.0.0-latest.arm64.appx`** | native **ARM64** APPX package for Windows-on-ARM devices (S-win-033) — same tile set, same `phlix://` manifest declaration, same **unsigned** posture (WIN-08) | you are on a Windows 11 ARM machine and want the native package; the same Developer Mode / trusted-certificate caveat applies |
 | **`SHA256SUMS.txt`** | SHA-256 hashes of the three installers you download | you want to verify the download (optional) |
 
@@ -237,7 +237,7 @@ and survive an install-over — nothing user-visible is lost.
 
 ## Security posture
 
-Accepted and deferred security postures (UX-only version gate, CSP breadth, updater trust, LAN http/ws, DPAPI fallback, unsigned releases / prepared-not-publishable Store channel — WIN-08) are recorded in [`docs/security-posture.md`](docs/security-posture.md).
+Accepted and deferred security postures (UX-only version gate, CSP breadth, updater trust, LAN http/ws, DPAPI fallback, unsigned releases / unsubmitted Store channel — WIN-08) are recorded in [`docs/security-posture.md`](docs/security-posture.md).
 
 ## Privacy & update checks
 
@@ -435,9 +435,12 @@ the repo ships the Store tile set under `build/appx/` (exact-set gated by
 runtime registry self-registration in `src/main/index.ts`; both arrival paths are
 documented in [`docs/deep-links.md`](docs/deep-links.md)). Since S-win-033 the channel
 publishes a native ARM64 package beside the x64 one (a dedicated `--arch arm64` CI leg),
-and `build.appx.maxVersionTested` tracks the current shipping SDK line. The Windows Store channel is
-still **prepared, not publishable** — for exactly one remaining reason: no signing
-certificate is provisioned (WIN-08). See
+and `build.appx.maxVersionTested` tracks the current shipping SDK line. The package identity is
+the reserved finalPFN-safe name `PhlixDesktop` (owner decision recorded 2026-12-28; fixed at
+first submission — see [`docs/signing.md`](docs/signing.md)). The Windows Store channel is
+still **prepared, not submitted** — its remaining step is the Partner Center submission itself
+(Microsoft re-signs there, so the missing certificate is not its blocker); the certificate is
+the sole remaining blocker of the **self-signed sideload** path (WIN-08). See
 [`docs/security-posture.md`](docs/security-posture.md) (WIN-08).
 
 ## Testing
@@ -651,9 +654,11 @@ The build workflow produces:
 - **NSIS Installer** - Traditional `.exe` installer (the recommended user-facing install; x64)
 - **APPX Packages** - Sideload/Store-format packages in native x64 and ARM64; built every
   run with the repo's real
-  Store tiles and a `phlix://` declaration in the package manifest, but the Windows
-  Store channel is **prepared, not publishable** — the signing certificate is the sole
-  remaining blocker (unsigned — WIN-08) — see
+  Store tiles and a `phlix://` declaration in the package manifest, but the **self-signed
+  sideload** path is unsigned — the signing certificate is its sole
+  remaining blocker (unsigned — WIN-08) — while the Store path awaits the Partner Center
+  submission itself (Microsoft re-signs; package identity reserved as `PhlixDesktop` — see
+  [`docs/signing.md`](docs/signing.md)). See
   [`docs/security-posture.md`](docs/security-posture.md)
 
 ## Hub Mode (not yet enterable)
@@ -838,7 +843,7 @@ MIT License - see project repository for details.
 - **System tray** — Minimize-to-tray, tray menu with media controls
 - **Native menus** — Full File/Edit/Playback/View/Help menu bar; the registered accelerators (`F11`, `Ctrl+,`) plus native Edit roles — see *Keyboard shortcuts*
 - **Media keys** — Thumbar buttons (Rewind / Play-Pause / Forward) and tray/menu transport entries (Play/Pause, Stop, Rewind/Forward 5s) routed into the player; the player's own `Space`/`←`/`→` stay focus-scoped on purpose
-- **Packaging** — NSIS installer (x64) and APPX packages (x64 + ARM64) via `electron-builder`; both ship unsigned and the Store channel is prepared, not publishable (WIN-08 — see `docs/security-posture.md`)
+- **Packaging** — NSIS installer (x64) and APPX packages (x64 + ARM64) via `electron-builder`; both ship unsigned — the certificate is the sole blocker of the self-signed sideload path, while the Store channel is prepared but unsubmitted (Microsoft re-signs there; identity reserved `PhlixDesktop` — WIN-08, see `docs/security-posture.md`)
 - **CI pipeline** — ESLint, vue-tsc, tsc -p tsconfig.main.json, vitest, npm audit, smoke test gate on every PR/push
 - **Coverage** — The authoritative coverage gate is vitest's `lines: 85` threshold, enforced on every CI test leg — the matrix `test` job in `.github/workflows/build.yml` runs the suite exactly once per OS with `npm test -- --coverage` (windows-066: the old bare `npm test` pass plus an ubuntu-only coverage re-run doubled the suite cost and left the threshold unable to fire on Windows); Codecov/Codacy uploads run best-effort on the ubuntu leg only (their tokens are not provisioned for this repo — uploads are known to 404; see `docs/ci-baseline.md`)
 

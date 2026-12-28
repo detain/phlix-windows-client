@@ -69,7 +69,7 @@
       }
     ],
     "appx": {
-      "identityName": "Phlix",
+      "identityName": "PhlixDesktop",
       "publisher": "CN=Phlix",
       "publisherDisplayName": "Phlix",
       "applicationId": "Phlix",

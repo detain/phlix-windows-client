@@ -183,7 +183,14 @@ describe('check-assets gates the APPX tileset (S-windows-36)', () => {
   it('package.json declares the appx user-asset dir and identity', () => {
     const pkg = JSON.parse(read('package.json'));
     expect(pkg.build.directories.buildResources).toBe('build');
-    expect(pkg.build.appx.identityName).toBe('Phlix');
+    // windows-016 / S-win-032: the reserved finalPFN-safe identity name. The
+    // Store package identity is permanently fixed at FIRST submission (the PFN
+    // derives from it — no rename afterwards), so the value owner decided
+    // before any submission is law here, not a free knob: docs/signing.md
+    // "Microsoft Store Submission Identity". A drift back to the generic
+    // 'Phlix' — or to any other name — after submission would brick the
+    // listing; reddening here is the point.
+    expect(pkg.build.appx.identityName).toBe('PhlixDesktop');
     expect(pkg.build.appx.applicationId).toBe('Phlix');
   });
 });
