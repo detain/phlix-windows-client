@@ -303,7 +303,10 @@ const electronApiSurface = {
 
   // M-WINDOWS-11: DPAPI token vault (secrets.json, main-side safeStorage custody).
   // SYNCHRONOUS by design — @phlix/ui's TokenStore contract is sync; the async
-  // alternative (invoke) would force an upstream interface change. Senders other
+  // alternative (invoke) would force an upstream interface change. That change is
+  // the tracked estate ask in docs/decisions/007-cross-repo-duplication-proposals.md
+  // (proposal 3): if ui grows an async TokenStore path, a funded follow-up flips
+  // these four channels to invoke and deletes this note. Senders other
   // than the current main window are refused in main (defense in depth behind
   // the M-WINDOWS-10 trust gate); every method here is therefore inert-but-safe
   // on documents the gate already excludes. See src/renderer/safeStorageTokenStore.ts.
