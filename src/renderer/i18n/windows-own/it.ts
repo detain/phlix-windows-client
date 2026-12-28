@@ -66,7 +66,11 @@ export const WIN_IT = {
     sealRefusalNotice: 'L’accesso non è stato salvato in modo sicuro su questo computer — questa sessione non sopravvivrà a un riavvio.',
     // S-win-027 (windows-036): divulgazione del testo in chiaro in transito — vedi la nota in en.ts.
     cleartextNotice: 'Questo server è raggiungibile tramite una connessione non crittografata — i token di accesso e i media vengono trasmessi in chiaro',
-    custodyDismiss: 'Chiudi'
+    custodyDismiss: 'Chiudi',
+    // S-win-043 (windows-075): GPU escape-hatch dialog labels (see en.ts).
+    gpuHatchTitle: 'Accelerazione hardware',
+    gpuHatchToggle: 'Disattiva l’accelerazione hardware — avrà effetto al prossimo avvio di Phlix',
+    gpuHatchClose: 'Chiudi'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

@@ -57,7 +57,11 @@ export const WIN_JA = {
     sealRefusalNotice: 'サインインをこのマシン上で安全に保存できませんでした — このセッションは再起動後も維持されません',
     // S-win-027 (windows-036): cleartext-in-transit disclosure — see en.ts law note.
     cleartextNotice: 'このサーバーは暗号化されていない接続で利用されています — サインイントークンとメディアは平文で送信されます',
-    custodyDismiss: '閉じる'
+    custodyDismiss: '閉じる',
+    // S-win-043 (windows-075): GPU escape-hatch dialog labels (see en.ts).
+    gpuHatchTitle: 'ハードウェアアクセラレーション',
+    gpuHatchToggle: 'ハードウェアアクセラレーションを無効化 — 次の Phlix 起動時に有効になります',
+    gpuHatchClose: '閉じる'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

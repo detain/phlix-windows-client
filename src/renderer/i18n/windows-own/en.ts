@@ -83,7 +83,15 @@ export const WIN_EN = {
     // its OWN id, Dismiss label shared), but it names the risk in transit
     // rather than at rest — the asymmetry the finding caught.
     cleartextNotice: 'This server is reached over an unencrypted connection — sign-in tokens and media travel in clear text',
-    custodyDismiss: 'Dismiss'
+    custodyDismiss: 'Dismiss',
+    // S-win-043 (windows-075): the GPU escape-hatch dialog mounted from the
+    // boot-failure panel — the first user-facing producer of the
+    // disableHardwareAcceleration preference. Labels are handed to
+    // mountGpuEscapeHatch (the bootScreenStyle contract: the module owns no
+    // prose of its own, chrome is fixed).
+    gpuHatchTitle: 'Hardware acceleration',
+    gpuHatchToggle: 'Disable hardware acceleration — takes effect the next time Phlix starts',
+    gpuHatchClose: 'Close'
   },
   // M-WINDOWS-11 (review windows__casualgamer m11): the player-overlay surface
   // (SleepTimer + PiPButton) shipped hardcoded English while everything else

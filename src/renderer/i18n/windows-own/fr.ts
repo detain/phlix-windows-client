@@ -65,7 +65,11 @@ export const WIN_FR = {
     sealRefusalNotice: 'La session n’a pas pu être enregistrée en toute sécurité sur cet appareil — elle ne survivra pas à un redémarrage.',
     // S-win-027 (windows-036): divulgation du cleartext en transit — voir la note de loi dans en.ts.
     cleartextNotice: 'Ce serveur est atteint via une connexion non chiffrée — les jetons de connexion et les médias transitent en clair',
-    custodyDismiss: 'Ignorer'
+    custodyDismiss: 'Ignorer',
+    // S-win-043 (windows-075): GPU escape-hatch dialog labels (see en.ts).
+    gpuHatchTitle: 'Accélération matérielle',
+    gpuHatchToggle: 'Désactivez l’accélération matérielle — prendra effet au prochain démarrage de Phlix',
+    gpuHatchClose: 'Fermer'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

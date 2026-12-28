@@ -63,7 +63,11 @@ export const WIN_DE = {
     sealRefusalNotice: 'Die Anmeldung konnte auf diesem Gerät nicht sicher gespeichert werden — diese Sitzung übersteht keinen Neustart.',
     // S-win-027 (windows-036): cleartext-in-transit disclosure — see en.ts law note.
     cleartextNotice: 'Dieser Server ist über eine unverschlüsselte Verbindung erreichbar — Anmeldetoken und Medien werden im Klartext übertragen',
-    custodyDismiss: 'Verwerfen'
+    custodyDismiss: 'Verwerfen',
+    // S-win-043 (windows-075): GPU escape-hatch dialog labels (see en.ts).
+    gpuHatchTitle: 'Hardwarebeschleunigung',
+    gpuHatchToggle: 'Hardwarebeschleunigung deaktivieren — wirksam beim nächsten Start von Phlix',
+    gpuHatchClose: 'Schließen'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

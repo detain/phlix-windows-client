@@ -100,7 +100,7 @@ main process reads or writes, measured from the code (M-WINDOWS-55):
 | `'windowBounds'` | main-window move/resize (debounced) | geometry restored on next launch |
 | `'minimizeToTray'` | tray context-menu checkbox + `tray:set-minimize-to-tray` | close-button-to-tray behavior |
 | `'notificationsEnabled'` | View-menu + tray-menu checkboxes (shared builder `makeToggleMenuItem`, both surfaces rebuilt by `refreshShellMenus()` so the two checkboxes never disagree) | gates every toast this process raises — `notifyUser()` reads the store live per notification (default `true`; gate order: platform support → preference → payload caps → rate limit → show), so a flip takes effect immediately |
-| `'disableHardwareAcceleration'` | `gpu:set-disable-hardware-acceleration` IPC | persisted counterpart of the `PHLIX_DISABLE_GPU=1` boot switch |
+| `'disableHardwareAcceleration'` | GPU escape-hatch dialog on the boot-failure screen (`src/renderer/gpuEscapeHatch.ts`, S-win-043 / windows-075) writing through the `gpu:set-disable-hardware-acceleration` IPC | persisted counterpart of the `PHLIX_DISABLE_GPU=1` boot switch — read at MODULE scope before `app.whenReady()` (M-WINDOWS-15: a disable call after ready is a silent no-op on Windows), so the toggle takes effect the next launch; the dialog reads the stored value back before it enables the checkbox and confirms the write with a second read |
 | `'launchBackground'` | `theme:set-launch-background` IPC (WIN-52; validated hex only) | persisted mirror of the active theme's `--bg` — seeds the next window's `backgroundColor` and the `--phlix-launch-bg` preload arg (default Nocturne when absent/invalid) |
 
 ### Preload Script (`src/preload/index.ts`)

@@ -1751,10 +1751,15 @@ describe('m7 boot-failure surface (renderBootFailure)', () => {
     try {
       mod.renderBootFailure();
       const buttons = document.querySelectorAll<HTMLButtonElement>('#boot-failure button');
-      expect(buttons.length).toBe(2);
+      expect(buttons.length).toBe(3);
       expect(buttons[0].textContent).toBe('Try again');
       expect(buttons[1].textContent).toBe('Use a different server');
       expect(buttons[1].dataset.variant).toBe('secondary');
+      // S-win-043 (windows-075): the GPU escape hatch is the panel's third
+      // arm — Retry/Change-server re-run the same boot; only this writes the
+      // disableHardwareAcceleration preference the module-scope arm reads.
+      expect(buttons[2].textContent).toBe('Hardware acceleration');
+      expect(buttons[2].dataset.variant).toBe('secondary');
       buttons[1].click();
       await Promise.resolve();
       expect(setServerUrl).toHaveBeenCalledWith('');

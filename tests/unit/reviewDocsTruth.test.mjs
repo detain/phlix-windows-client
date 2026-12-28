@@ -64,8 +64,16 @@ describe('GPU blank-window path ships to users (m23)', () => {
     expect(trouble).toMatch(/setx PHLIX_DISABLE_GPU 1/);
   });
 
-  it('it is honest that no settings-screen toggle writes the store key', () => {
-    expect(README).toMatch(/ships no toggle that writes it/);
+  it('it names the shipped control that writes the store key (S-win-043)', () => {
+    // Pre-rotation this leg pinned the OPPOSITE truth — "ships no toggle
+    // that writes it" — while the preference had no user-facing producer at
+    // all. The GPU escape-hatch dialog on the boot-failure panel retired
+    // that sentence in the same commit it shipped (review windows-075), so
+    // the copy must keep naming the control AND the env path's remaining
+    // job (a crash before the renderer paints shows no in-app control).
+    expect(README).toMatch(/Hardware acceleration\*\*\s*\n?\s*button/);
+    expect(README).toMatch(/setx PHLIX_DISABLE_GPU 1/);
+    expect(README).not.toMatch(/ships no toggle that writes it/);
   });
 });
 

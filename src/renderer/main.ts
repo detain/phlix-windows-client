@@ -35,6 +35,7 @@ import log from 'electron-log';
 import { installElectronBridge } from './electronBridge';
 import { setOverlayShared } from './overlayShared';
 import { applyFailureScreenContainer, CLEARTEXT_NOTICE_ID, mountBootShell, mountCleartextNotice, mountPlaintextCustodyNotice, removeBootShell, setRecoveryBusy, styleRecoveryButton } from './bootScreenStyle';
+import { mountGpuEscapeHatch, removeGpuEscapeHatch } from './gpuEscapeHatch';
 import { startLaunchThemeReporter } from './launchThemeReporter';
 import {
   SafeStorageTokenStore,
@@ -1333,6 +1334,9 @@ export function renderBootFailure(): void {
     // Deliberate re-run: config IPC + version gate are all re-readable, and
     // a panel is only still mounted while nothing else owns the window —
     // the same resumed-boot reasoning as the incompatible screen's Retry.
+    // S-win-043: the GPU dialog is a fixed overlay above this panel — a
+    // re-boot that lands on the Vue mount must never inherit it.
+    removeGpuEscapeHatch();
     setRecoveryBusy(retry, true, tWin('boot.checking'));
     setRecoveryBusy(change, true);
     void boot().catch((err: unknown) => {
@@ -1355,6 +1359,8 @@ export function renderBootFailure(): void {
   change.style.margin = '24px 0 0 12px';
   styleRecoveryButton(change, 'secondary');
   change.addEventListener('click', () => {
+    // S-win-043: same overlay-retirement rule as the Retry arm.
+    removeGpuEscapeHatch();
     setRecoveryBusy(change, true, tWin('boot.checking'));
     setRecoveryBusy(retry, true);
     const reseat = async (): Promise<void> => {
@@ -1368,10 +1374,41 @@ export function renderBootFailure(): void {
       renderBootFailure();
     });
   });
+  // S-win-043 (review windows-075): the GPU escape hatch. A boot that died
+  // on a poisoned GPU path used to offer only Retry / Change-server — both
+  // re-run the SAME crash — while the actual fix (the
+  // disableHardwareAcceleration preference, armed at module scope before
+  // app.whenReady per M-WINDOWS-15) had no user-facing producer at all: the
+  // IPC existed, the env var existed, the log line existed, the control did
+  // not. This button opens the dialog over the EXISTING IPC (no new channel,
+  // no new preload surface); the dialog reads the stored preference back
+  // before it lets the user touch it and confirms the write with a second
+  // read. It is inert when the bridge is incomplete (a browser-dev boot or
+  // the panel's own { setServerUrl }-only stubs show no control they cannot
+  // honour — mountGpuEscapeHatch returns null, exactly like the custody
+  // notice's no-vault posture).
+  const gpu = document.createElement('button');
+  gpu.type = 'button';
+  gpu.textContent = tWin('boot.gpuHatchTitle');
+  gpu.style.margin = '24px 0 0 12px';
+  styleRecoveryButton(gpu, 'secondary');
+  gpu.addEventListener('click', () => {
+    // The dialog focuses its own Close button on mount — the same
+    // focus-by-construction law the panel pins for Retry.
+    mountGpuEscapeHatch(
+      {
+        title: tWin('boot.gpuHatchTitle'),
+        toggle: tWin('boot.gpuHatchToggle'),
+        close: tWin('boot.gpuHatchClose')
+      },
+      window.electronAPI
+    );
+  });
   card.appendChild(title);
   card.appendChild(message);
   card.appendChild(retry);
   card.appendChild(change);
+  card.appendChild(gpu);
   panel.appendChild(card);
   document.body.appendChild(panel);
   // windows__gameux 5[m] (MW-089): the boot-failure counterpart of the

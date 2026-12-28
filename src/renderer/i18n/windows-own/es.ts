@@ -62,7 +62,11 @@ export const WIN_ES = {
     sealRefusalNotice: 'No se pudo guardar la sesión de forma segura en este equipo — esta sesión no sobrevivirá a un reinicio.',
     // S-win-027 (windows-036): disclosure of cleartext in transit — see the legal note in en.ts.
     cleartextNotice: 'Este servidor está conectado mediante una conexión sin cifrar — los tokens de inicio de sesión y los medios viajan en texto claro',
-    custodyDismiss: 'Descartar'
+    custodyDismiss: 'Descartar',
+    // S-win-043 (windows-075): GPU escape-hatch dialog labels (see en.ts).
+    gpuHatchTitle: 'Aceleración de hardware',
+    gpuHatchToggle: 'Desactiva la aceleración de hardware — se aplicará la próxima vez que inicies Phlix',
+    gpuHatchClose: 'Cerrar'
   },
   // M-WINDOWS-11: player-overlay labels (see en.ts law note; values are
   // this locale's translations of the shipped literals).

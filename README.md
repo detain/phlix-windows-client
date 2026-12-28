@@ -715,11 +715,16 @@ copy (Features + What works bullets, how-to steps), and retire the pins together
   `setx PHLIX_DISABLE_GPU 1` in PowerShell (takes effect for apps started from
   the next sign-in onward), or launch once from a terminal with
   `$env:PHLIX_DISABLE_GPU='1'` prepended. Hardware acceleration then stays off
-  for that install. A persisted `disableHardwareAcceleration` preference exists
-  in the app store and is applied at launch, but the bundled settings screen
-  currently ships no toggle that writes it — the environment variable is the
-  supported user entry path (a future renderer toggle is a `@phlix/ui`
-  feature request).
+  for that install. The `disableHardwareAcceleration` preference in the app
+  store is what that recovery path persists, and since the GPU escape-hatch
+  work the **Phlix could not start** screen carries a **Hardware acceleration**
+  button that writes it for you: the dialog reads back the stored value before
+  it lets you touch the checkbox and confirms the write with a second read, so
+  what stays on screen is what the store holds. It takes effect the next time
+  Phlix starts (the acceleration is switched before the first window exists —
+  that ordering is deliberate). The environment variable remains the entry
+  path for the harder case: a driver bad enough to die before the renderer
+  paints never shows that screen, so no in-app control can reach it.
 - Read the newest file in `%APPDATA%\Phlix\logs\` — main-process failures are
   recorded there by electron-log. Since the network-diagnostics work the file
   also records TLS rejections and failed page loads as URL summaries.

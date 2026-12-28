@@ -397,8 +397,10 @@ describe('preload consumer inventory (M-WINDOWS-39)', () => {
     getMinimizeToTray: 'paired read of the above; no settings UI consumes it yet (deferred with the toggle surface).',
     setMinimizeToTray: 'same deferred settings surface as getMinimizeToTray.',
     hubSetConfig: 'hub config is seeded by main/resolve paths; a hub-switcher UI is not implemented (read side hubGetConfig HAS a consumer).',
-    getDisableHardwareAcceleration: 'GPU settings UI never written (W4.12 pre-built the IPC); control today = env escape hatch + startup store arm (M-WINDOWS-15 law).',
-    setDisableHardwareAcceleration: 'same deferred GPU settings surface.',
+    // S-win-043 (windows-075): get/setDisableHardwareAcceleration RETIRED
+    // from this inventory in the same commit the GPU escape-hatch dialog
+    // landed — src/renderer/gpuEscapeHatch.ts calls both through the
+    // preload bridge (docs/ipc-channels.md rows carry the true cites).
     getGpuFeatureStatus: 'same deferred GPU diagnostics surface.',
     checkForUpdates: 'updater UX is main-driven (menu item + native toasts); no renderer update UI at v0.99.10 pin (@phlix/ui references no electronAPI — bundle-verified).',
     getUpdateStatus: 'same deferred updater-UI class as checkForUpdates.'
